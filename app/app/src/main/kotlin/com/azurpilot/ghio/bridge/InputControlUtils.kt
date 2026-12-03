@@ -332,6 +332,22 @@ object InputControlUtils {
     }
 
     /**
+     * 交接前同步取消手动预览手势；失败不允许外部任务取得设备。
+     *
+     * Cancels a manual-preview gesture synchronously before handoff. Failure must prevent
+     * the external task from acquiring the device.
+     */
+    @Synchronized
+    fun releaseTouchesForHandoff(displayId: Int): Boolean {
+        if (slots.isEmpty() || gestureDownTime == 0L) return true
+        val cancel = obtainFromSlots(gestureDownTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL)
+        if (!injectInputEvent(cancel, displayId, InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH)) return false
+        slots.clear()
+        gestureDownTime = 0
+        return true
+    }
+
+    /**
      * 用按下后取消的序列请求副屏窗口焦点；有进行中的手势时返回 false。
      *
      * Android 11 的部分 ROM 不会给已恢复的副屏 Activity 分发窗口焦点，Unity 因此停在

@@ -163,7 +163,7 @@ object BridgeServer {
             return
         }
         serverSocket = socket
-        SharedFrameServer.start()
+        if (!PhoneMaaHandoff.blocksAp()) SharedFrameServer.start()
         startedAtMs = SystemClock.elapsedRealtime()
         thread(isDaemon = true, name = "azurpilot-bridge-accept") { acceptLoop(socket) }
         Ln.i("$TAG: listening on $LISTEN_HOST:$LISTEN_PORT")
@@ -254,14 +254,18 @@ object BridgeServer {
                         .put("pong", true)
                         .put("capabilities", JSONObject().put("equipmentCode", true)
                             .put("appFocus", true)
+                            .put("phoneMaa", 1)
                             .put("nativeGameResolution", true)
                             .put("sharedMemoryScreencap", SharedFrameServer.isRunning()))
+                        .put("phoneMaa", PhoneMaaHandoff.summary())
                         .put("sharedFrameSocket", SharedFrameServer.SOCKET_NAME)
                         .put("displayId", VirtualDisplayManager.getDisplayId())
                         .put("capture", if (NativeBridgeLib.LOADED) NativeBridgeLib.getCaptureDiagnostics() else "native not loaded")
                         .put("uptime", (SystemClock.elapsedRealtime() - startedAtMs) / 1000.0)
                 )
 
+                "phone_maa_release", "phone_maa_run", "phone_maa_status", "phone_maa_restore" ->
+                    reply(PhoneMaaHandoff.handle(method, request))
                 "screencap" -> handleScreencap(conn, ::reply)
                 "click" -> handleClick(request, ::reply)
                 "swipe" -> handleSwipe(request, ::reply)
@@ -269,12 +273,14 @@ object BridgeServer {
                 "equipment_code_input" -> handleEquipmentCodeInput(request, ::reply)
                 "shell" -> handleShell(request, ::reply)
                 "app_prepare" -> DEVICE_LOCK.withLock {
+                    check(!PhoneMaaHandoff.blocksAp()) { "PhoneMaa handoff blocks AP device operations" }
                     GameResolutionController.prepare(
                         request.getString("package"), request.getInt("displayId")
                     )
                     reply(ok())
                 }
                 "app_focus" -> DEVICE_LOCK.withLock {
+                    check(!PhoneMaaHandoff.blocksAp()) { "PhoneMaa handoff blocks AP device operations" }
                     val packageName = request.getString("package")
                     val displayId = request.getInt("displayId")
                     if (packageName.isBlank() ||
@@ -304,6 +310,7 @@ object BridgeServer {
      */
     private fun handleScreencap(conn: Conn, reply: (JSONObject) -> Unit) {
         DEVICE_LOCK.withLock {
+            check(!PhoneMaaHandoff.blocksAp()) { "PhoneMaa handoff blocks AP device operations" }
             if (!NativeBridgeLib.LOADED) {
                 reply(err("native bridge not loaded"))
                 return@withLock
@@ -394,6 +401,7 @@ object BridgeServer {
         val x = request.getInt("x")
         val y = request.getInt("y")
         DEVICE_LOCK.withLock {
+            check(!PhoneMaaHandoff.blocksAp()) { "PhoneMaa handoff blocks AP device operations" }
             val displayId = VirtualDisplayManager.getDisplayId()
             if (displayId == VirtualDisplayManager.DISPLAY_NONE) {
                 reply(err("no active virtual display"))
@@ -419,6 +427,7 @@ object BridgeServer {
         val y2 = request.getInt("y2")
         val durationMs = request.optLong("duration", DEFAULT_SWIPE_MS).coerceAtLeast(0)
         DEVICE_LOCK.withLock {
+            check(!PhoneMaaHandoff.blocksAp()) { "PhoneMaa handoff blocks AP device operations" }
             val displayId = VirtualDisplayManager.getDisplayId()
             if (displayId == VirtualDisplayManager.DISPLAY_NONE) {
                 reply(err("no active virtual display"))
@@ -467,6 +476,7 @@ object BridgeServer {
      */
     private fun handleEquipmentCodeRead(reply: (JSONObject) -> Unit) {
         DEVICE_LOCK.withLock {
+            check(!PhoneMaaHandoff.blocksAp()) { "PhoneMaa handoff blocks AP device operations" }
             if (VirtualDisplayManager.getDisplayId() == VirtualDisplayManager.DISPLAY_NONE) {
                 reply(err("no active virtual display"))
                 return@withLock
@@ -492,6 +502,7 @@ object BridgeServer {
         val code = request.getString("code")
         require(validEquipmentCode(code)) { "invalid equipment code" }
         DEVICE_LOCK.withLock {
+            check(!PhoneMaaHandoff.blocksAp()) { "PhoneMaa handoff blocks AP device operations" }
             val displayId = VirtualDisplayManager.getDisplayId()
             if (displayId == VirtualDisplayManager.DISPLAY_NONE) {
                 reply(err("no active virtual display"))

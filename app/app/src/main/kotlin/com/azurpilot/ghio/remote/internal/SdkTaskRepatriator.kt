@@ -136,12 +136,18 @@ object SdkTaskRepatriator {
         job = scope.launch {
             var watch = Watch(DefaultDisplayConfig.DISPLAY_NONE)
             while (isActive) {
-                val displayId = VirtualDisplayManager.getDisplayId()
-                if (displayId != watch.displayId) watch = Watch(displayId)
-                if (displayId != DefaultDisplayConfig.DISPLAY_NONE) {
-                    runCatching { tick(watch) }.onFailure {
-                        Ln.w("SdkTaskRepatriator: tick failed: ${it.message}")
+                // stop 仅取消协程，既有设备锁还需排空已进入的搬屏调用。
+                BridgeServer.DEVICE_LOCK.lock()
+                try {
+                    val displayId = VirtualDisplayManager.getDisplayId()
+                    if (displayId != watch.displayId) watch = Watch(displayId)
+                    if (isActive && !PhoneMaaHandoff.blocksAp() && displayId != DefaultDisplayConfig.DISPLAY_NONE) {
+                        runCatching { tick(watch) }.onFailure {
+                            Ln.w("SdkTaskRepatriator: tick failed: ${it.message}")
+                        }
                     }
+                } finally {
+                    BridgeServer.DEVICE_LOCK.unlock()
                 }
                 delay(POLL_INTERVAL_MS)
             }

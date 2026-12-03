@@ -147,7 +147,13 @@ object AppWatchdog {
         job = scope.launch {
             while (isActive) {
                 delay(POLL_INTERVAL_MS)
-                tick()
+                // cancel 不会中断已进入的 Binder 调用；共用设备锁才能形成交接边界。
+                BridgeServer.DEVICE_LOCK.lock()
+                try {
+                    if (isActive && !PhoneMaaHandoff.blocksAp()) tick()
+                } finally {
+                    BridgeServer.DEVICE_LOCK.unlock()
+                }
             }
         }
     }
