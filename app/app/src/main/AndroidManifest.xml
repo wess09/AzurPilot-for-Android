@@ -64,6 +64,14 @@
         android:localeConfig="@xml/locales_config"
         tools:targetApi="33">
 
+        <receiver
+            android:name=".service.PhoneMaaResultReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.maafw.phone_maa.RESULT" />
+            </intent-filter>
+        </receiver>
+
         <activity android:name=".remoteaccess.QrScanActivity" android:exported="false" />
 
 

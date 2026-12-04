@@ -5,6 +5,7 @@ import android.net.LocalServerSocket
 import android.os.Build
 import android.os.Process
 import com.azurpilot.ghio.BuildConfig
+import com.azurpilot.ghio.constant.PhoneMaaGuard
 import com.azurpilot.ghio.constant.DefaultDisplayConfig.HEIGHT
 import com.azurpilot.ghio.constant.DefaultDisplayConfig.WIDTH
 import kotlinx.coroutines.runBlocking
@@ -25,7 +26,22 @@ import kotlin.concurrent.thread
 internal class PrimaryDisplayBridge(private val primarySelected: () -> Boolean) {
     @Volatile
     private var listener: LocalServerSocket? = null
-    private val device by lazy { PrimaryDisplayDevice(primarySelected) }
+    @Volatile
+    private var primaryEnabled = false
+    private val device by lazy { PrimaryDisplayDevice(::primaryReady) }
+
+    private fun primaryReady(): Boolean = primaryEnabled && primarySelected() && !PhoneMaaGuard.isBlocked()
+
+    /**
+     * 复用监听生命周期 monitor 排空已进入的主屏请求，后台建屏前必须先禁用。
+     *
+     * Reuses the listener's lifecycle monitor to drain entered primary requests. Disable before
+     * creating a background VD; enable only after that VD is stopped and no handoff is pending.
+     */
+    @Synchronized
+    fun setPrimaryEnabled(enabled: Boolean) {
+        primaryEnabled = enabled && !PhoneMaaGuard.isBlocked()
+    }
 
     /** 返回进程内的监听状态。 / Reports whether the in-process listener is running. */
     val isRunning: Boolean get() = listener != null
@@ -72,6 +88,7 @@ internal class PrimaryDisplayBridge(private val primarySelected: () -> Boolean) 
         }
     }
 
+    @Synchronized
     private fun serve(line: String, output: OutputStream) {
         val response = JSONObject().put("ok", true)
         var frame: ByteArray? = null
@@ -79,9 +96,10 @@ internal class PrimaryDisplayBridge(private val primarySelected: () -> Boolean) 
             val request = JSONObject(line)
             val method = request.getString("method")
             if (method == "ping") {
-                response.put("primary", primarySelected())
+                response.put("primary", primaryReady())
             } else {
-                check(primarySelected()) { "Primary display mode is not selected" }
+                check(!PhoneMaaGuard.isBlocked()) { "PhoneMaa handoff blocks AP automation" }
+                check(primaryReady()) { "Primary display mode is not ready" }
                 check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { "Primary display needs Android 11 or later" }
                 runBlocking {
                     when (method) {
