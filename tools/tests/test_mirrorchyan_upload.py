@@ -39,6 +39,16 @@ class VersionConflictTest(unittest.TestCase):
         }
         self.assertFalse(upload.upload("AzurPilotAndroid", "not-opened.apk", self.data, {}, "file.apk"))
 
+    @patch.object(upload.requests, "get")
+    def test_x86_64_request_matches_amd64_response(self, get):
+        get.return_value = Mock(status_code=200)
+        get.return_value.json.return_value = {
+            "code": 0,
+            "data": {"version_name": "1.3.292", "os": "android", "arch": "amd64", "channel": "stable"},
+        }
+        self.assertTrue(upload.is_public_version("AzurPilotAndroid", {**self.data, "arch": "x86_64"}))
+        self.assertFalse(upload.is_public_version("AzurPilotAndroid", {**self.data, "arch": ""}))
+
     @patch.object(upload.requests, "get", side_effect=upload.requests.Timeout)
     @patch.object(upload.requests, "post")
     def test_timeout_in_public_check_keeps_original_failure_path(self, post, get):

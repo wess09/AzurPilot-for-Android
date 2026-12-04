@@ -44,6 +44,11 @@ class PublishedVersionConflict(Exception):
     """The version is already public; the local bytes cannot be assumed to match."""
 
 
+def canonical_arch(value: str) -> str:
+    # Public API normalizes request x86_64 to amd64.
+    return "amd64" if value == "x86_64" else value
+
+
 def is_public_version(rid: str, data: dict) -> bool:
     """Check the exact public platform tuple without sending the upload token."""
     try:
@@ -62,7 +67,9 @@ def is_public_version(rid: str, data: dict) -> bool:
         return (
             payload.get("code") == 0
             and release.get("version_name") == data["name"]
-            and all(release.get(key, "") == data[key] for key in ("os", "arch", "channel"))
+            and release.get("os", "") == data["os"]
+            and release.get("channel", "") == data["channel"]
+            and canonical_arch(release.get("arch", "")) == canonical_arch(data["arch"])
         )
     except (requests.RequestException, AttributeError, TypeError, ValueError):
         return False
