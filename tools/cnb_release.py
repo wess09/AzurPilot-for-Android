@@ -246,6 +246,10 @@ class _UploadStream:
         return self.stream.read(size)
 
 
+class CnbAccessDenied(RuntimeError):
+    """The configured CNB token cannot access the release."""
+
+
 class CnbClient:
     """按官方 Release API 流式上传，在全部校验后发布草稿。
 
@@ -298,7 +302,7 @@ class CnbClient:
             if missing_ok and error.code == 404:
                 return None
             if error.code in (401, 403):
-                raise RuntimeError("CNB access denied; CNB_TOKEN requires repo-release:rw") from None
+                raise CnbAccessDenied("CNB access denied; CNB_TOKEN requires repo-release:rw") from None
             raise RuntimeError(f"CNB API request failed (HTTP {error.code})") from None
         except URLError:
             raise RuntimeError("CNB API connection failed") from None
@@ -308,18 +312,23 @@ class CnbClient:
 
         Obtains a fresh signed URL per retry, streams the file, and confirms permanent retention.
         """
-        for attempt in range(3):
-            ticket = self.request("POST", f"{self.base}/{quote(release_id, safe='')}/asset-upload-url",
-                                  {"asset_name": path.name, "size": path.stat().st_size,
-                                   "overwrite": True, "ttl": 0})
-            upload_url, verify_url = ticket["upload_url"], ticket["verify_url"]
-            if urlsplit(upload_url).scheme != "https":
-                raise ValueError("CNB upload URL must use HTTPS")
-            verify_url = urljoin(API_ENDPOINT + "/", verify_url)
-            if not self._api_path(verify_url).startswith(
-                    f"/releases/{quote(release_id, safe='')}/asset-upload-confirmation/"):
-                raise ValueError("Unexpected CNB upload confirmation URL")
+        for attempt in range(1, 4):
+            stage = "ticket"
+            started = time.monotonic()
             try:
+                ticket = self.request(
+                    "POST", f"{self.base}/{quote(release_id, safe='')}/asset-upload-url",
+                    {"asset_name": path.name, "size": path.stat().st_size,
+                     "overwrite": True, "ttl": 0},
+                )
+                upload_url, verify_url = ticket["upload_url"], ticket["verify_url"]
+                if urlsplit(upload_url).scheme != "https":
+                    raise ValueError("CNB upload URL must use HTTPS")
+                verify_url = urljoin(API_ENDPOINT + "/", verify_url)
+                if not self._api_path(verify_url).startswith(
+                        f"/releases/{quote(release_id, safe='')}/asset-upload-confirmation/"):
+                    raise ValueError("Unexpected CNB upload confirmation URL")
+                stage = "PUT"
                 with path.open("rb") as stream:
                     # 签名地址自带授权，不能把 CNB_TOKEN 转发到对象存储。
                     request = Request(upload_url, data=_UploadStream(stream), method="PUT", headers={
@@ -328,14 +337,31 @@ class CnbClient:
                     })
                     with self.opener.open(request, timeout=UPLOAD_SOCKET_SECONDS) as response:
                         response.read(1024)
+                stage = "confirmation"
                 self.request("POST", verify_url)
                 return
             except (HTTPError, URLError, TimeoutError, ConnectionError, RuntimeError) as error:
+                # 不记录原异常内容或 reason 字符串，避免把签名 URL 写进 CI 日志。
                 if isinstance(error, HTTPError):
+                    reason = f"HTTP {error.code}"
                     error.close()
-                if attempt == 2:
-                    raise RuntimeError(f"CNB upload failed after 3 attempts: {path.name}") from None
-                time.sleep(2 ** (attempt + 1))
+                elif isinstance(error, URLError) and isinstance(error.reason, BaseException):
+                    reason = f"{type(error).__name__}/{type(error.reason).__name__}"
+                else:
+                    reason = type(error).__name__
+                elapsed = round(time.monotonic() - started, 1)
+                print(f"CNB upload attempt {attempt}/3: {path.name}: "
+                      f"{stage} failed ({reason}; {elapsed}s)", flush=True)
+                # 对象储存拒绝文件大小或类型，换一张上传票据也不会改变请求。
+                if isinstance(error, CnbAccessDenied):
+                    raise
+                if isinstance(error, HTTPError) and error.code in (413, 415):
+                    raise RuntimeError(f"CNB {stage} rejected {path.name} ({reason})") from None
+                if attempt == 3:
+                    raise RuntimeError(
+                        f"CNB upload failed after 3 attempts: {path.name}; {stage}: {reason}"
+                    ) from None
+                time.sleep(2 ** attempt)
 
     def verify(self, release: dict, output: Path, include_index: bool = True) -> None:
         """核对服务端附件大小及可用的哈希，不接受缺失或不完整的发布。

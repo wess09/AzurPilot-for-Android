@@ -40,6 +40,34 @@ def get_suffix(path):
     return ospkg.path.splitext(path)[1]
 
 
+class PublishedVersionConflict(Exception):
+    """The version is already public; the local bytes cannot be assumed to match."""
+
+
+def is_public_version(rid: str, data: dict) -> bool:
+    """Check the exact public platform tuple without sending the upload token."""
+    try:
+        response = requests.get(
+            f"https://{BASE}/api/resources/{rid}/latest",
+            params={"os": data["os"], "arch": data["arch"],
+                    "channel": data["channel"], "user_agent": "AzurPilotRelease"},
+            verify=True,
+            allow_redirects=False,
+            timeout=15,
+        )
+        if response.status_code != 200:
+            return False
+        payload = response.json()
+        release = payload.get("data") or {}
+        return (
+            payload.get("code") == 0
+            and release.get("version_name") == data["name"]
+            and all(release.get(key, "") == data[key] for key in ("os", "arch", "channel"))
+        )
+    except (requests.RequestException, AttributeError, TypeError, ValueError):
+        return False
+
+
 def upload(rid: str, file: str, data: dict, headers: dict, download_name: str) -> bool:
     log("start upload")
 
@@ -54,6 +82,12 @@ def upload(rid: str, file: str, data: dict, headers: dict, download_name: str) -
     )
     log(f"step 1: {response_1.status_code}")
 
+    if response_1.status_code == 409 and is_public_version(rid, data):
+        raise PublishedVersionConflict(
+            "This version is already public for the requested platform. "
+            "The public API does not verify the local APK bytes; "
+            "publish a new version for changed packages or distribute fresh runtime separately."
+        )
     if response_1.status_code != 200:
         return False
 
@@ -185,6 +219,9 @@ def main():
     for i in range(retries):
         try:
             uploaded = upload(rid, file, data, headers, download_name)
+        except PublishedVersionConflict as error:
+            log(str(error))
+            sys.exit(1)
         except (OSError, KeyError, TypeError, ValueError) as error:
             # 传输异常可能包含临时存储链接，日志只保留异常类型。
             log(f"upload failed: {describe(error)}")

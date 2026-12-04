@@ -327,6 +327,40 @@ class CnbReleaseTest(unittest.TestCase):
         self.assertEqual(len(api.tickets), 3)
         self.assertFalse(api.confirmed)
 
+    def test_upload_failure_identifies_stage_without_exposing_signed_url(self):
+        api = FakeApi()
+        original = api.open
+
+        def open_request(request, timeout):
+            if request.get_method() == "PUT":
+                raise URLError(TimeoutError("https://example.invalid/signed?token=secret"))
+            return original(request, timeout)
+
+        output = io.StringIO()
+        client = cnb.CnbClient("test-access-token", cnb.CNB_REPOSITORY, api)
+        with patch.object(api, "open", side_effect=open_request), patch.object(cnb.time, "sleep"):
+            with redirect_stdout(output), self.assertRaisesRegex(RuntimeError, "PUT: URLError/TimeoutError"):
+                client.upload("release-1", self.source / "latest.json")
+        self.assertIn("attempt 3/3", output.getvalue())
+        self.assertNotIn("secret", output.getvalue())
+        self.assertEqual(len(api.tickets), 3)
+
+    def test_oversized_object_does_not_repeat_upload(self):
+        api = FakeApi()
+        original = api.open
+
+        def open_request(request, timeout):
+            if request.get_method() == "PUT":
+                raise HTTPError(request.full_url, 413, "too large", None, None)
+            return original(request, timeout)
+
+        client = cnb.CnbClient("test-access-token", cnb.CNB_REPOSITORY, api)
+        with patch.object(api, "open", side_effect=open_request), patch.object(cnb.time, "sleep") as delay:
+            with self.assertRaisesRegex(RuntimeError, "PUT rejected.*HTTP 413"):
+                client.upload("release-1", self.source / "latest.json")
+        delay.assert_not_called()
+        self.assertEqual(len(api.tickets), 1)
+
     def test_failed_upload_or_remote_checksum_leaves_a_draft(self):
         mirror = self.prepare()
         for failure in ("upload", "checksum"):
