@@ -9,6 +9,7 @@ import com.azurpilot.ghio.BuildConfig
 import com.azurpilot.ghio.AppDispatchers
 import com.azurpilot.ghio.R
 import com.azurpilot.ghio.constant.DefaultDisplayConfig
+import com.azurpilot.ghio.constant.PhoneMaaGuard
 import com.azurpilot.ghio.domain.RemoteBackend
 import com.azurpilot.ghio.domain.RunMode
 import com.azurpilot.ghio.settings.AppSettingsManager
@@ -113,6 +114,9 @@ class HostState internal constructor(
     suspend fun probeBridgeNow(): Boolean = withContext(AppDispatchers.IO) {
         probeMutex.withLock {
             primaryBridge.start()
+            val handoff = PhoneMaaGuard.isBlocked()
+            _snapshot.update { it.copy(phoneMaaBlocked = handoff,
+                vdDisplayId = if (handoff) DefaultDisplayConfig.DISPLAY_NONE else it.vdDisplayId) }
             val mode = _snapshot.value.runMode
             val primary = mode == RunMode.FOREGROUND
             val issue = if (primary) primaryDisplayIssue() else null
@@ -137,6 +141,10 @@ class HostState internal constructor(
      */
     suspend fun ensureEnvironmentStarted(): Boolean {
         appSettings.loaded.first { it }
+        if (PhoneMaaGuard.isBlocked()) {
+            _snapshot.update { it.copy(phoneMaaBlocked = true, vdDisplayId = DefaultDisplayConfig.DISPLAY_NONE) }
+            return false
+        }
         val mode = envMutex.withLock {
             val selected = appSettings.runMode.value
             syncMode(selected)
@@ -145,13 +153,14 @@ class HostState internal constructor(
         }
         probeBridgeNow()
         val current = _snapshot.value
-        return current.runMode == mode && when (mode) {
+        return !current.phoneMaaBlocked && !PhoneMaaGuard.isBlocked() && current.runMode == mode && when (mode) {
             RunMode.FOREGROUND -> current.environmentUp
             RunMode.BACKGROUND -> current.vdDisplayId != DefaultDisplayConfig.DISPLAY_NONE
         }
     }
 
     private suspend fun ensureVirtualDisplay() {
+        if (PhoneMaaGuard.isBlocked()) return
         if (_snapshot.value.vdDisplayId != DefaultDisplayConfig.DISPLAY_NONE) return
         val service = servicePort.serviceOrNull() ?: run {
             // 用户可能关闭过首启引导；通过统一入口，未授权时仍能弹出 Shizuku 授权。
@@ -178,6 +187,7 @@ class HostState internal constructor(
         var displayId = startDisplay(service)
         // 部分云 ROM 的 Shizuku 是 uid=0，无法使用 com.android.shell 建屏；已授权 Root 时可尝试恢复。
         if (displayId == DefaultDisplayConfig.DISPLAY_NONE &&
+            !PhoneMaaGuard.isBlocked() &&
             !rootFallbackAttempted &&
             servicePort.currentBackend == RemoteBackend.SHIZUKU &&
             runCatching { service.processUid() }.getOrNull() == 0
@@ -195,11 +205,15 @@ class HostState internal constructor(
     }
 
     private fun syncMode(mode: RunMode) {
+        if (PhoneMaaGuard.isBlocked()) return
         if (_snapshot.value.runMode == mode) return
-        if (mode == RunMode.FOREGROUND && _snapshot.value.vdDisplayId != DefaultDisplayConfig.DISPLAY_NONE) {
-            stopVirtualDisplay()
+        primaryBridge.setPrimaryEnabled(false)
+        if (mode == RunMode.FOREGROUND) {
+            // 先经特权设备锁停 VD，再开放主屏；不能只根据可能已过期的快照判断。
+            if (!stopVirtualDisplay() || PhoneMaaGuard.isBlocked()) return
         }
         _snapshot.update { it.copy(runMode = mode, bridgeReachable = false, environmentIssue = null) }
+        primaryBridge.setPrimaryEnabled(mode == RunMode.FOREGROUND)
     }
 
     private fun primaryDisplayIssue(): HostEnvironmentIssue? {
@@ -297,10 +311,11 @@ class HostState internal constructor(
         }
     }
 
-    private fun stopVirtualDisplay() {
-        runCatching { servicePort.serviceOrNull()?.stopVirtualDisplay() }
-            .onFailure { Timber.w(it, "stopVirtualDisplay failed") }
-        _snapshot.update { it.copy(vdDisplayId = DefaultDisplayConfig.DISPLAY_NONE) }
+    private fun stopVirtualDisplay(): Boolean {
+        val stopped = runCatching { servicePort.serviceOrNull()?.stopVirtualDisplay() }
+            .onFailure { Timber.w(it, "stopVirtualDisplay failed") }.isSuccess
+        if (stopped) _snapshot.update { it.copy(vdDisplayId = DefaultDisplayConfig.DISPLAY_NONE) }
+        return stopped
     }
 
     /**
@@ -370,7 +385,15 @@ class HostState internal constructor(
             val request = """{"id":${pingSeq.incrementAndGet()},"method":"ping"}"""
             socket.getOutputStream().write((request + "\n").toByteArray(Charsets.UTF_8))
             val line = readLine(BufferedInputStream(socket.getInputStream()))
-            return JSONObject(line).optBoolean("pong", false)
+            val response = JSONObject(line)
+            val handoff = response.optJSONObject("phoneMaa")?.optBoolean("blocked", false) == true ||
+                PhoneMaaGuard.isBlocked()
+            _snapshot.update { it.copy(
+                phoneMaaBlocked = handoff,
+                vdDisplayId = if (handoff) DefaultDisplayConfig.DISPLAY_NONE else
+                    response.optInt("displayId", DefaultDisplayConfig.DISPLAY_NONE),
+            ) }
+            return response.optBoolean("pong", false)
         }
     }
 
@@ -434,6 +457,8 @@ data class HostSnapshot(
     val vdDisplayId: Int = DefaultDisplayConfig.DISPLAY_NONE,
     val environmentIssue: HostEnvironmentIssue? = null,
     val runMode: RunMode = RunMode.BACKGROUND,
+    /** 外部任务或孤立交接禁止 AP 操作。 / External or orphaned handoff blocks AP operations. */
+    val phoneMaaBlocked: Boolean = false,
 ) {
     /**
      * 环境整体活着：屏在且桥通；悬浮球与 FGS 的「活着」判据
@@ -442,7 +467,7 @@ data class HostSnapshot(
      * reachable — the "alive" criterion for the floating ball and the FGS.
      */
     val environmentUp: Boolean
-        get() = bridgeReachable &&
+        get() = !phoneMaaBlocked && bridgeReachable &&
             (runMode == RunMode.FOREGROUND || vdDisplayId != DefaultDisplayConfig.DISPLAY_NONE)
 }
 

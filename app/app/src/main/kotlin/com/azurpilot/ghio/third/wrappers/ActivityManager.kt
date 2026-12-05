@@ -229,6 +229,16 @@ class ActivityManager private constructor(private val manager: IInterface) {
     }
 
     /**
+     * 为外部任务保留启动异常，不记录可能含 nonce 的 Intent，也不吞错为成功。
+     *
+     * Starts an external task without logging its secret-bearing Intent or turning reflection
+     * errors into success. The caller must treat uncertain delivery as an unresolved handoff.
+     */
+    fun startExternalActivityOrThrow(intent: Intent): Int = getStartActivityAsUserMethod().invoke(
+        manager, null, "com.android.shell", intent, null, null, null, 0, 0, null, null, -2,
+    ) as Int
+
+    /**
      * 懒解析并缓存 `forceStopPackage` 的反射 Method
      *
      * Lazily resolves and caches the reflective `forceStopPackage` Method.

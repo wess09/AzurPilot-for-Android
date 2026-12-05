@@ -338,4 +338,11 @@ interface RemoteService {
      * not pass through Binder or TCP.
      */
     void openSharedFrameChannel(in ParcelFileDescriptor connection) = 78;
+
+    /**
+     * 仅真实 App UID 可转发外部任务结果；runId 不替代每次随机 nonce。
+     * Only the real app UID may relay a result; runId never substitutes for the random nonce.
+     */
+    boolean reportPhoneMaaResult(String runId, String nonce, boolean success, boolean drained,
+                                String error, int senderUid) = 79;
 }

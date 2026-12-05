@@ -59,6 +59,7 @@ object SharedFrameServer {
     private const val SCREENCAP_RETRY_INTERVAL_MS = 200L
     private val clients = mutableSetOf<LocalSocket>()
 
+    @Volatile
     private var accepting = false
 
     /**
@@ -79,7 +80,7 @@ object SharedFrameServer {
      */
     @Synchronized
     fun open(descriptor: ParcelFileDescriptor) {
-        check(accepting) { "shared capture unavailable" }
+        check(accepting && !PhoneMaaHandoff.blocksAp()) { "shared capture unavailable" }
         check(clients.size < MAX_CLIENTS) { "too many capture clients" }
         val owned = ParcelFileDescriptor.dup(descriptor.fileDescriptor)
         val socket = try {
@@ -91,7 +92,9 @@ object SharedFrameServer {
         }
         clients.add(socket)
         thread(isDaemon = true, name = "azurpilot-shared-client") {
-            owned.use { serve(socket) }
+            runCatching { owned.use { serve(socket) } }
+                .onSuccess { synchronized(this) { clients.remove(socket) } }
+                .onFailure { Ln.w("SharedFrameServer cleanup failed; drain remains unconfirmed") }
         }
     }
 
@@ -126,6 +129,21 @@ object SharedFrameServer {
         clients.toList().forEach { runCatching { it.shutdownInput() }; runCatching { it.shutdownOutput() } }
     }
 
+    /**
+     * 有界等待旧连接完成 memcpy、解除映射并退出；等待时不持本对象 monitor。
+     *
+     * Waits boundedly for old clients to finish copying, unmap and exit, without holding this
+     * object's monitor. Call after stop and before another start; false is not a drain proof.
+     */
+    fun awaitStopped(timeoutMs: Long): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (true) {
+            synchronized(this) { if (!accepting && clients.isEmpty()) return true }
+            if (SystemClock.uptimeMillis() >= deadline) return false
+            Thread.sleep(10)
+        }
+    }
+
     /** 返回是否可协商共享内存；可在任意线程查询。 / Reports channel availability from any thread. */
     @Synchronized
     fun isRunning(): Boolean = accepting
@@ -137,7 +155,7 @@ object SharedFrameServer {
             // SharedFrameHost 已在 App 域设置超时；交付后 shell 域可能无 setopt 权限。
             val input = BufferedInputStream(socket.inputStream)
             val output = socket.outputStream
-            while (true) {
+            while (accepting) {
                 val line = ByteArrayOutputStream()
                 while (true) {
                     val value = input.read()
@@ -189,6 +207,7 @@ object SharedFrameServer {
                         else -> response.put("ok", false).put("error", "unknown method")
                     }
                     // 完成 memcpy 后才发送响应；同连接的下次请求是下一次写入许可。
+                    if (!accepting) return
                     output.write((response.toString() + "\n").toByteArray(Charsets.UTF_8))
                 } finally {
                     if (descriptor != null) socket.setFileDescriptorsForSend(null)
@@ -199,9 +218,11 @@ object SharedFrameServer {
             Ln.w("SharedFrameServer client closed: ${error.message}")
         } finally {
             runCatching { socket.close() }
-            mapping?.let { SharedMemory.unmap(it) }
-            memory?.close()
-            synchronized(this) { clients.remove(socket) }
+            try {
+                mapping?.let { SharedMemory.unmap(it) }
+            } finally {
+                memory?.close()
+            }
         }
     }
 
@@ -217,6 +238,7 @@ object SharedFrameServer {
         val deadline = SystemClock.uptimeMillis() + SCREENCAP_RETRY_BUDGET_MS
         var attempts = 0
         while (true) {
+            if (!accepting) return null
             attempts++
             // 先看帧计数再 memcpy：首帧未发布时 native 必返 null，省掉空转的整帧拷贝
             if (NativeBridgeLib.getFrameCount() > 0) {

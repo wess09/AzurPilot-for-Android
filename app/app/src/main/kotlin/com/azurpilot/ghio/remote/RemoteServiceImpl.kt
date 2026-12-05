@@ -3,6 +3,10 @@ package com.azurpilot.ghio.remote
 import com.azurpilot.ghio.IRunnerCallback
 import com.azurpilot.ghio.ITouchEventCallback
 import com.azurpilot.ghio.RemoteService
+import com.azurpilot.ghio.BuildConfig
+import com.azurpilot.ghio.remote.internal.PhoneMaaHandoff
+import android.os.Binder
+import kotlin.concurrent.withLock
 import com.azurpilot.ghio.bridge.InputControlUtils
 import com.azurpilot.ghio.bridge.NativeBridgeLib
 import com.azurpilot.ghio.constant.DefaultDisplayConfig
@@ -65,6 +69,18 @@ class RemoteServiceImpl : RemoteService.Stub() {
         connection.use { SharedFrameServer.open(it) }
     }
 
+    /** 验证真实 App 的 Binder UID 后转发终态。 / Relays a terminal result after checking the real app UID. */
+    override fun reportPhoneMaaResult(runId: String, nonce: String, success: Boolean, drained: Boolean,
+                                     error: String, senderUid: Int): Boolean {
+        val appUid = runCatching {
+            FakeContext.get().packageManager.getApplicationInfo(BuildConfig.APPLICATION_ID, 0).uid
+        }.getOrDefault(-1)
+        if (appUid < 0 || Binder.getCallingUid() != appUid || runId.length > 128 ||
+            nonce.length != 43 || error.length > 1024
+        ) return false
+        return PhoneMaaHandoff.complete(runId, nonce, success, drained, error, senderUid)
+    }
+
     private val appPid = AtomicInteger(0)
     private val destroyed = AtomicBoolean(false)
 
@@ -74,6 +90,7 @@ class RemoteServiceImpl : RemoteService.Stub() {
         // Ln 文件 sink：特权进程的 logcat 用户拿不到，落进 debug 目录随 launcher_logs
         // 导出（搬屏盯防、看门狗、启动校验的行为因此可在用户日志包里直接核对）
         runCatching { Ln.initFileSink(RemoteBootTrace.debugDir) }
+        PhoneMaaHandoff.configure(::stopVirtualDisplay, ::startVirtualDisplayInternal)
         runCatching { BridgeServer.start() }.onFailure { Ln.e("$TAG: BridgeServer start failed", it) }
         // 非 destroy 路径退出（进程被杀等）时兜底撤残留：主屏强改尺寸、桥服务、电源状态
         Runtime.getRuntime().addShutdownHook(
@@ -152,12 +169,13 @@ class RemoteServiceImpl : RemoteService.Stub() {
      * Force-stops the target app inferred by the watchdog; false when no target was ever
      * acquired.
      */
-    override fun stopTargetApp(): Boolean {
+    override fun stopTargetApp(): Boolean = BridgeServer.DEVICE_LOCK.withLock {
+        if (PhoneMaaHandoff.blocksAp()) return@withLock false
         val target = AppWatchdog.targetPackage ?: run {
             Ln.i("$TAG: stopTargetApp skipped, watchdog never acquired a target")
-            return false
+            return@withLock false
         }
-        return runCatching {
+        runCatching {
             ServiceManager.getActivityManager().forceStopPackage(target)
             Ln.i("$TAG: force-stopped $target")
             true
@@ -199,13 +217,13 @@ class RemoteServiceImpl : RemoteService.Stub() {
     override fun setVirtualDisplayMode(mode: Int): Boolean = mode == DisplayMode.BACKGROUND
 
     /** 改虚拟屏分辨率，采集中的屏会重启 / Changes the virtual display resolution, restarting a live display */
-    override fun setVirtualDisplayResolution(width: Int, height: Int, dpi: Int) {
-        VirtualDisplayManager.setResolution(width, height, dpi)
+    override fun setVirtualDisplayResolution(width: Int, height: Int, dpi: Int) = BridgeServer.DEVICE_LOCK.withLock {
+        if (!PhoneMaaHandoff.blocksAp()) VirtualDisplayManager.setResolution(width, height, dpi)
     }
 
     /** 改虚拟屏刷新率，下次建屏生效 / Sets the virtual display refresh rate; applies on the next display creation */
-    override fun setVirtualDisplayRefreshRate(rate: Float) {
-        VirtualDisplayManager.setRefreshRate(rate)
+    override fun setVirtualDisplayRefreshRate(rate: Float) = BridgeServer.DEVICE_LOCK.withLock {
+        if (!PhoneMaaHandoff.blocksAp()) VirtualDisplayManager.setRefreshRate(rate)
     }
 
     /**
@@ -213,7 +231,12 @@ class RemoteServiceImpl : RemoteService.Stub() {
      *
      * Creates the virtual display and starts privileged wakefulness and watchdogs.
      */
-    override fun startVirtualDisplay(): Int = synchronized(displayLifecycleLock) {
+    override fun startVirtualDisplay(): Int = BridgeServer.DEVICE_LOCK.withLock {
+        if (PhoneMaaHandoff.blocksAp()) return@withLock DefaultDisplayConfig.DISPLAY_NONE
+        startVirtualDisplayInternal()
+    }
+
+    private fun startVirtualDisplayInternal(): Int = synchronized(displayLifecycleLock) {
         if (destroyed.get()) return@synchronized DefaultDisplayConfig.DISPLAY_NONE
         VirtualDisplayManager.start().also { displayId ->
             if (displayId != DefaultDisplayConfig.DISPLAY_NONE) {
@@ -225,11 +248,13 @@ class RemoteServiceImpl : RemoteService.Stub() {
     }
 
     /** 停显示：连同看门狗、SDK 弹页盯防与 userActivity 保活一起撤 / Stops the display along with the watchdog, the SDK-popup watcher and the userActivity keep-alive */
-    override fun stopVirtualDisplay() = synchronized(displayLifecycleLock) {
-        AppWatchdog.stopWatching()
-        SdkTaskRepatriator.stop()
-        PowerController.stopUserActivityKeepAlive()
-        VirtualDisplayManager.stop()
+    override fun stopVirtualDisplay() = BridgeServer.DEVICE_LOCK.withLock {
+        synchronized(displayLifecycleLock) {
+            AppWatchdog.stopWatching()
+            SdkTaskRepatriator.stop()
+            PowerController.stopUserActivityKeepAlive()
+            VirtualDisplayManager.stop()
+        }
     }
 
     /**
@@ -245,13 +270,14 @@ class RemoteServiceImpl : RemoteService.Stub() {
     }
 
     /** 把目标 app 的任务固定到虚拟屏；无活动屏时返回 false / Pins the target app onto the virtual display; false with no active display */
-    override fun moveAppToVirtualDisplay(packageName: String): Boolean {
+    override fun moveAppToVirtualDisplay(packageName: String): Boolean = BridgeServer.DEVICE_LOCK.withLock {
+        if (PhoneMaaHandoff.blocksAp()) return@withLock false
         val displayId = VirtualDisplayManager.getDisplayId()
         if (displayId == DefaultDisplayConfig.DISPLAY_NONE) {
             Ln.w("$TAG: moveAppToVirtualDisplay: no active virtual display")
-            return false
+            return@withLock false
         }
-        return ActivityUtils.repinAppToDisplay(packageName, displayId)
+        ActivityUtils.repinAppToDisplay(packageName, displayId)
     }
 
     /** 虚拟屏启动是否强制 FULLSCREEN 窗口模式（漂移拉回用）/ Whether launches onto the virtual display force FULLSCREEN windowing (used for drift repin) */
@@ -288,7 +314,11 @@ class RemoteServiceImpl : RemoteService.Stub() {
     }
 
     /** 预览 surface：同时喂给虚拟屏与 native 预览路径 / Preview surface, fed to both the virtual display and the native preview path */
-    override fun setMonitorSurface(surface: Surface?) {
+    override fun setMonitorSurface(surface: Surface?) = BridgeServer.DEVICE_LOCK.withLock {
+        if (PhoneMaaHandoff.blocksAp()) {
+            surface?.release()
+            return@withLock
+        }
         Ln.i("$TAG: setMonitorSurface(${surface != null})")
         VirtualDisplayManager.setMonitorSurface(surface)
         NativeBridgeLib.setPreviewSurface(surface)
@@ -309,7 +339,8 @@ class RemoteServiceImpl : RemoteService.Stub() {
     override fun touchUp(x: Int, y: Int) = withVirtualDisplay { InputControlUtils.up(x, y, 0, it) }
 
     /** 无虚拟屏时不注入触摸。 / Touches are dropped when there is no virtual display. */
-    private inline fun withVirtualDisplay(action: (Int) -> Unit) {
+    private inline fun withVirtualDisplay(action: (Int) -> Unit) = BridgeServer.DEVICE_LOCK.withLock {
+        if (PhoneMaaHandoff.blocksAp()) return@withLock
         val displayId = VirtualDisplayManager.getDisplayId()
         if (displayId != DefaultDisplayConfig.DISPLAY_NONE) action(displayId)
     }
