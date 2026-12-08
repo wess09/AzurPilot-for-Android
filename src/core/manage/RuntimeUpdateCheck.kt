@@ -19,7 +19,8 @@ data class RuntimeUpdateCheck(
 
     val commitOnly: Boolean
         get() = available && installedVersion != null && latestVersion != null &&
-            installedVersion.substringAfterLast('-') == latestVersion.substringAfterLast('-')
+            installedVersion.substringBeforeLastHash().substringAfter('-') == latestVersion.substringBeforeLastHash().substringAfter('-') &&
+            installedVersion.substringBefore('-') != latestVersion.substringBefore('-')
 }
 
 internal fun runtimeUpdateNeeded(
@@ -28,11 +29,6 @@ internal fun runtimeUpdateNeeded(
     deployedVersion: String? = installedVersion,
 ): Boolean {
     if (latestVersion == null || latestVersion == installedVersion || latestVersion == deployedVersion) return false
-    if (installedVersion != null && ROOTFS_VERSION.matches(installedVersion) &&
-        ROOTFS_VERSION.matches(latestVersion)
-    ) {
-        return installedVersion.substringBefore('-') != latestVersion.substringBefore('-')
-    }
     return true
 }
 
@@ -41,14 +37,15 @@ internal fun runtimeVersionWithSource(
     manifestVersion: String?,
     sourceCommit: String?,
 ): String? {
-    if (deployedVersion == null || deployedVersion != manifestVersion ||
+    if (deployedVersion == null || deployedVersion.substringBeforeLastHash() != manifestVersion ||
         !ROOTFS_VERSION.matches(deployedVersion) || sourceCommit == null ||
         !SOURCE_COMMIT.matches(sourceCommit)
     ) {
         return deployedVersion
     }
-    return "${sourceCommit.take(12)}-${deployedVersion.substringAfterLast('-')}"
+    return "${sourceCommit.take(12)}-${deployedVersion.substringAfter('-')}"
 }
 
-private val ROOTFS_VERSION = Regex("[0-9a-f]{12}-[0-9a-f]{10}")
+private fun String.substringBeforeLastHash() = split('-').take(2).joinToString("-")
+private val ROOTFS_VERSION = Regex("[0-9a-f]{12}-[0-9a-f]{10}(?:-[0-9a-f]{16})?")
 private val SOURCE_COMMIT = Regex("[0-9a-f]{40}")

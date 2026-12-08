@@ -61,6 +61,11 @@ class MainActivity : FlutterFragmentActivity() {
     private var engine: FlutterEngine? = null
     private var permission: MethodChannel.Result? = null
     private var uiErrorDialog: AlertDialog? = null
+    private var notificationPermissionResult: MethodChannel.Result? = null
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notificationPermissionResult?.success(if (granted) "true" else "false")
+        notificationPermissionResult = null
+    }
 
     /** CPU 写入的预览纹理及其 Surface。 / Preview texture and its CPU-writable Surface. */
     private class PreviewTexture(val entry: TextureRegistry.SurfaceTextureEntry) {
@@ -192,6 +197,23 @@ class MainActivity : FlutterFragmentActivity() {
                 return
             }
             "system.accessibility" -> { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); result.success("null"); return }
+            "system.developerSettings" -> {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                result.success("null")
+                return
+            }
+            "system.notificationPermission" -> {
+                if (android.os.Build.VERSION.SDK_INT < 33 ||
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                    result.success("true")
+                } else if (notificationPermissionResult != null) {
+                    result.error("BUSY", "正在等待通知授权", null)
+                } else {
+                    notificationPermissionResult = result
+                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                return
+            }
             "system.openUrl" -> {
                 val raw = runCatching { Json.parseToJsonElement(call.arguments as? String ?: "{}").jsonObject }.getOrNull()
                 val url = raw?.get("url")?.jsonPrimitive?.contentOrNull
@@ -257,6 +279,8 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        notificationPermissionResult?.error("CANCELLED", "界面已关闭", null)
+        notificationPermissionResult = null
         stream?.cancel(); channel?.setMethodCallHandler(null); events?.setStreamHandler(null)
         uiErrorDialog?.dismiss(); uiErrorDialog = null
         releasePreview(); engine = null

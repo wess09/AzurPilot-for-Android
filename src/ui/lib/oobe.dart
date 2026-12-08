@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:prism_ui/prism_ui.dart' as p;
 
 import 'app_font.dart';
+import 'embedded_shizuku.dart';
 import 'fl_ui/fl_ui.dart' as fl;
 import 'host.dart';
 import 'l10n.dart';
@@ -369,8 +370,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final localeTag = host.state['localeTag'] as String?;
-    final l10n = L10n.of(context, localeTag);
+    final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     final bg = p.Theme.of(context).scaffoldBackgroundColor;
 
@@ -421,7 +421,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
 
   Widget _buildWelcomeLayer(
     BuildContext context,
-    L10n l10n,
+    AppLocalizations l10n,
     p.ColorScheme cs,
     double reveal,
   ) {
@@ -493,7 +493,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
                               child: KeyedSubtree(
                                 key: _welcomeNextKey,
                                 child: _OobeNextButton(
-                                  label: l10n.tr('oobe_continue'),
+                                  label: l10n.oobeContinue,
                                   enabled: step == 0 && v >= 0.99,
                                   onPressed: _next,
                                 ),
@@ -510,7 +510,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
                       left: 12,
                       child: AppTextButton(
                         onPressed: widget.onDismiss,
-                        child: Text(l10n.tr('close')),
+                        child: Text(l10n.close),
                       ),
                     ),
                 ],
@@ -538,7 +538,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
 
   Widget _buildRevealTransformedPagedLayer({
     required BuildContext context,
-    required L10n l10n,
+    required AppLocalizations l10n,
     required p.ColorScheme cs,
     required Color bg,
     required Size screenSize,
@@ -640,12 +640,12 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
 
   Widget _buildPagedStep(
     BuildContext context,
-    L10n l10n,
+    AppLocalizations l10n,
     p.ColorScheme cs,
     int currentStep,
   ) {
     final canAdvance = currentStep != 2 || communityAck;
-    final nextLabel = l10n.tr(currentStep == _stepCount - 1 ? 'done' : 'next');
+    final nextLabel = currentStep == _stepCount - 1 ? l10n.done : l10n.next;
 
     return SafeArea(
       key: ValueKey('oobe_step_$currentStep'),
@@ -662,7 +662,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
                     alignment: Alignment.centerLeft,
                     child: Semantics(
                       button: true,
-                      label: l10n.tr('back'),
+                      label: l10n.back,
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: _previous,
@@ -758,17 +758,17 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
 
   Widget _buildStepHeader(
     BuildContext context,
-    L10n l10n,
+    AppLocalizations l10n,
     p.ColorScheme cs,
     int currentStep,
   ) {
     final (glyph, title) = switch (currentStep) {
-      1 => ('language', l10n.tr('oobe_lang_title')),
-      2 => ('terms', l10n.tr('oobe_terms_title')),
-      3 => ('settings', l10n.tr('oobe_preferences_title')),
-      4 => ('password', l10n.tr('oobe_privilege_title')),
-      5 => ('tour', l10n.tr('oobe_tutorial_title')),
-      _ => (null, l10n.tr('oobe_ready_title')),
+      1 => ('language', l10n.oobeLangTitle),
+      2 => ('terms', l10n.oobeTermsTitle),
+      3 => ('settings', l10n.oobePreferencesTitle),
+      4 => ('password', l10n.oobePrivilegeTitle),
+      5 => ('tour', l10n.oobeTutorialTitle),
+      _ => (null, l10n.oobeReadyTitle),
     };
 
     return Padding(
@@ -802,7 +802,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
 
   Widget _buildLanguageBody(
     BuildContext context,
-    L10n l10n,
+    AppLocalizations l10n,
     p.ColorScheme cs,
   ) {
     final current = '${host.state['localeTag'] ?? 'system'}';
@@ -810,7 +810,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
     return Column(
       children: [
         for (final lang in [
-          ('system', l10n.tr('oobe_follow_system')),
+          ('system', l10n.oobeFollowSystem),
           ('zh-CN', '简体中文'),
           ('en', 'English'),
           ('ja', '日本語'),
@@ -867,7 +867,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
 
   Widget _buildAgreementBody(
     BuildContext context,
-    L10n l10n,
+    AppLocalizations l10n,
     p.ColorScheme cs,
   ) {
     return Column(
@@ -876,7 +876,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
         p.generateSection(
           items: [
             fl.ListItem(
-              title: Text(l10n.tr('oobe_terms')),
+              title: Text(l10n.oobeTerms),
               trailing: Icon(
                 Icons.arrow_forward_rounded,
                 size: 18,
@@ -885,11 +885,11 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
               onTap: () => _openLegalModal(
                 context,
                 'terms',
-                l10n.tr('oobe_terms'),
+                l10n.oobeTerms,
               ),
             ),
             fl.ListItem(
-              title: Text(l10n.tr('oobe_privacy')),
+              title: Text(l10n.oobePrivacy),
               trailing: Icon(
                 Icons.arrow_forward_rounded,
                 size: 18,
@@ -898,7 +898,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
               onTap: () => _openLegalModal(
                 context,
                 'privacy',
-                l10n.tr('oobe_privacy'),
+                l10n.oobePrivacy,
               ),
             ),
           ],
@@ -915,7 +915,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
                 children: [
                   Expanded(
                     child: Text(
-                      l10n.tr('oobe_agreement_ack'),
+                      l10n.oobeAgreementAck,
                       style: const TextStyle(
                         fontSize: 14,
                         height: 20 / 14,
@@ -962,7 +962,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
       await _loadLegal();
     }
     if (!context.mounted) return;
-    final l10n = L10n.of(context, host.state['localeTag'] as String?);
+    final l10n = AppLocalizations.of(context);
     await p.showFloatingDialog<void>(
       context: context,
       child: Builder(
@@ -979,7 +979,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
           actions: [
             AppTextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(l10n.tr('close')),
+              child: Text(l10n.close),
             ),
           ],
         ),
@@ -987,19 +987,19 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildLegalContent(BuildContext context, L10n l10n) {
+  Widget _buildLegalContent(BuildContext context, AppLocalizations l10n) {
     if (loadingLegal) {
-      return Text(l10n.tr('loading'), style: p.AppTextStyle.body.of(context));
+      return Text(l10n.loading, style: p.AppTextStyle.body.of(context));
     }
     if (legalContent.isEmpty) {
-      return Text(l10n.tr('oobe_no_legal'), style: p.AppTextStyle.body.of(context));
+      return Text(l10n.oobeNoLegal, style: p.AppTextStyle.body.of(context));
     }
     return Text(legalContent, style: p.AppTextStyle.body.of(context));
   }
 
   Widget _buildPreferencesBody(
     BuildContext context,
-    L10n l10n,
+    AppLocalizations l10n,
     p.ColorScheme cs,
   ) {
     // 主题与镜像都由宿主回推，订阅 state 才能在点击后刷新勾选。
@@ -1015,12 +1015,12 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             p.generateSection(
-              title: l10n.tr('oobe_theme_mode'),
+              title: l10n.oobeThemeMode,
               items: [
                 for (final mode in [
-                  ('system', l10n.tr('theme_system')),
-                  ('light', l10n.tr('theme_light')),
-                  ('dark', l10n.tr('theme_dark')),
+                  ('system', l10n.themeSystem),
+                  ('light', l10n.themeLight),
+                  ('dark', l10n.themeDark),
                 ])
                   fl.ListItem(
                     title: Text(mode.$2),
@@ -1037,12 +1037,12 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
             ),
             const SizedBox(height: 16),
             p.generateSection(
-              title: l10n.tr('oobe_mirror_source'),
+              title: l10n.oobeMirrorSource,
               items: [
                 for (final m in [
                   ('direct', 'GitHub'),
-                  ('cnb', l10n.tr('oobe_mirror_cnb')),
-                  ('mirrorchyan', l10n.tr('oobe_mirror_chyan')),
+                  ('cnb', l10n.oobeMirrorCnb),
+                  ('mirrorchyan', l10n.oobeMirrorChyan),
                 ])
                   fl.ListItem(
                     title: Text(m.$2),
@@ -1059,11 +1059,11 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
                 // The CDK only matters with MirrorChyan selected, so offer it inline.
                 if (mirrorChyan)
                   fl.ListItem(
-                    title: Text(l10n.tr('oobe_mirror_cdk')),
+                    title: Text(l10n.oobeMirrorCdk),
                     subtitle: Text(
-                      l10n.tr(
-                        hasCdk ? 'oobe_mirror_cdk_set' : 'oobe_mirror_cdk_unset',
-                      ),
+                      hasCdk
+                          ? l10n.oobeMirrorCdkSet
+                          : l10n.oobeMirrorCdkUnset,
                     ),
                     onTap: () => _openCdkDialog(context, l10n),
                   ),
@@ -1080,7 +1080,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
   Future<void> _selectMirror(
     String id,
     BuildContext context,
-    L10n l10n,
+    AppLocalizations l10n,
   ) async {
     if (id == 'mirrorchyan') {
       await host.command('setReleaseSource', {'mirrorChyanEnabled': true});
@@ -1102,16 +1102,16 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
 
   /// 弹出 Mirror酱 CDK 输入框；无 CDK 时框下直接给出领取入口。
   /// Prompts for the MirrorChyan CDK, with the place to get one right below.
-  Future<void> _openCdkDialog(BuildContext context, L10n l10n) async {
+  Future<void> _openCdkDialog(BuildContext context, AppLocalizations l10n) async {
     final value = await p.showFloatingDialog<String>(
       context: Navigator.of(context, rootNavigator: true).context,
       child: CdkDialog(
-        title: l10n.tr('oobe_mirror_cdk'),
-        hintText: l10n.tr('oobe_mirror_cdk_hint'),
-        tip: l10n.tr('oobe_mirror_cdk_tip'),
-        getLabel: l10n.tr('oobe_mirror_cdk_get'),
-        cancelLabel: l10n.tr('cancel'),
-        submitLabel: l10n.tr('save'),
+        title: l10n.oobeMirrorCdk,
+        hintText: l10n.oobeMirrorCdkHint,
+        tip: l10n.oobeMirrorCdkTip,
+        getLabel: l10n.oobeMirrorCdkGet,
+        cancelLabel: l10n.cancel,
+        submitLabel: l10n.save,
         onGet: () => unawaited(host.openUrl(_mirrorChyanSite)),
       ),
     );
@@ -1124,7 +1124,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
 
   Widget _buildPrivilegedBody(
     BuildContext context,
-    L10n l10n,
+    AppLocalizations l10n,
     p.ColorScheme cs,
   ) {
     // 授权结果由宿主异步推回，订阅 state 才能把「待授权」换成已授权。
@@ -1137,16 +1137,16 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
             ? 'rootGranted'
             : 'shizukuGranted';
         final granted = device[grantedKey] == true;
-        final statusText = l10n.tr(granted ? 'oobe_granted' : 'oobe_pending');
+        final statusText = granted ? l10n.oobeGranted : l10n.oobePending;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             p.generateSection(
-              title: l10n.tr('oobe_backend_title'),
+              title: l10n.oobeBackendTitle,
               items: [
                 fl.ListItem(
-                  title: Text(l10n.tr('oobe_backend_shizuku')),
+                  title: Text(l10n.oobeBackendShizuku),
                   trailing: _selectedPrivilege == 'SHIZUKU'
                       ? CustomPaint(
                           size: const Size(20, 20),
@@ -1159,7 +1159,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
                   },
                 ),
                 fl.ListItem(
-                  title: Text(l10n.tr('oobe_backend_root')),
+                  title: Text(l10n.oobeBackendRoot),
                   trailing: _selectedPrivilege == 'ROOT'
                       ? CustomPaint(
                           size: const Size(20, 20),
@@ -1176,11 +1176,16 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
             const SizedBox(height: 14),
             p.generateSection(
               items: [
+                if (_selectedPrivilege == 'SHIZUKU')
+                  fl.ListItem.open(
+                    title: Text(AppLocalizations.of(context).embeddedShizukuTitle),
+                    builder: (_) => EmbeddedShizukuPage(host: host),
+                  ),
                 fl.ListItem(
                   title: Text(
                     granted
-                        ? l10n.tr('oobe_privilege_ready')
-                        : '${l10n.tr('oobe_privilege_status')}: $statusText',
+                        ? l10n.oobePrivilegeReady
+                        : '${l10n.oobePrivilegeStatus}: $statusText',
                   ),
                   trailing: granted
                       ? Icon(
@@ -1203,9 +1208,9 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
                                   setState(() => _granting = false);
                                 },
                           child: Text(
-                            l10n.tr(
-                              _granting ? 'oobe_granting' : 'oobe_grant_now',
-                            ),
+                            _granting
+                                ? l10n.oobeGranting
+                                : l10n.oobeGrantNow,
                           ),
                         ),
                 ),
@@ -1219,20 +1224,20 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
 
   Widget _buildTutorialBody(
     BuildContext context,
-    L10n l10n,
+    AppLocalizations l10n,
     p.ColorScheme cs,
   ) {
     return p.generateSection(
       items: [
         for (final item in [
-          (Icons.screenshot_monitor_outlined, 'oobe_tutorial_1_title'),
-          (Icons.playlist_play_rounded, 'oobe_tutorial_2_title'),
-          (Icons.layers_outlined, 'oobe_tutorial_3_title'),
-          (Icons.bedtime_outlined, 'oobe_tutorial_4_title'),
+          (Icons.screenshot_monitor_outlined, l10n.oobeTutorial1Title),
+          (Icons.playlist_play_rounded, l10n.oobeTutorial2Title),
+          (Icons.layers_outlined, l10n.oobeTutorial3Title),
+          (Icons.bedtime_outlined, l10n.oobeTutorial4Title),
         ])
           fl.ListItem(
             leading: Icon(item.$1, size: 22, color: cs.primary),
-            title: Text(l10n.tr(item.$2)),
+            title: Text(item.$2),
           ),
       ],
     );
@@ -1240,7 +1245,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
 
   Widget _buildReadyBody(
     BuildContext context,
-    L10n l10n,
+    AppLocalizations l10n,
     p.ColorScheme cs,
   ) {
     // 同上：后端授权状态随宿主异步更新，须订阅 state。
@@ -1256,32 +1261,32 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
             : 'shizukuGranted';
         final granted = device[grantedKey] == true;
         final langLabel = lang == 'system'
-            ? l10n.tr('oobe_follow_system')
+            ? l10n.oobeFollowSystem
             : lang;
         final themeLabel = switch (theme) {
-          'system' => l10n.tr('theme_system'),
-          'light' => l10n.tr('theme_light'),
-          'dark' => l10n.tr('theme_dark'),
+          'system' => l10n.themeSystem,
+          'light' => l10n.themeLight,
+          'dark' => l10n.themeDark,
           _ => theme,
         };
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             p.generateSection(
-              title: l10n.tr('oobe_summary_title'),
+              title: l10n.oobeSummaryTitle,
               items: [
                 fl.ListItem(
-                  title: Text(l10n.tr('oobe_summary_language')),
+                  title: Text(l10n.oobeSummaryLanguage),
                   trailing: Text(langLabel),
                 ),
                 fl.ListItem(
-                  title: Text(l10n.tr('oobe_summary_theme')),
+                  title: Text(l10n.oobeSummaryTheme),
                   trailing: Text(themeLabel),
                 ),
                 fl.ListItem(
-                  title: Text(l10n.tr('oobe_summary_backend')),
+                  title: Text(l10n.oobeSummaryBackend),
                   trailing: Text(
-                    '$_selectedPrivilege (${l10n.tr(granted ? 'oobe_granted' : 'oobe_pending')})',
+                    '$_selectedPrivilege (${granted ? l10n.oobeGranted : l10n.oobePending})',
                   ),
                 ),
               ],

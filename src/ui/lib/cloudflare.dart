@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'fl_ui/fl_ui.dart' as fl;
 import 'data.dart';
 import 'host.dart';
+import 'l10n.dart';
 import 'press_buttons.dart';
 
 /// 发布、配对和撤销全部调用 AP 自身 API，不在宿主另存业务设置。
@@ -36,8 +37,11 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
   late final target = widget.host.state['target'];
 
   Future<dynamic> api(String method, [Map<String, dynamic> params = const {}]) {
-    if (!mounted || widget.host.state['target'] != target) {
-      throw StateError('连接目标已改变，请重新操作');
+    if (widget.host.state['target'] != target) {
+      // 目标已切换才提示;未挂载时无 UI 可展示,直接给占位错误即可。
+      throw mounted
+          ? StateError(AppLocalizations.of(context).targetChangedError)
+          : StateError('connection target changed');
     }
     return widget.host.call('api', {
       'target': target,
@@ -74,7 +78,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
     try {
       final result = await api('remote.clients');
       if (mounted && current == generation) {
-        if (result is! List) throw const FormatException('客户端列表暂不可用，请重试');
+        if (result is! List) throw FormatException(AppLocalizations.of(context).clientsUnavailable);
         setState(
           () =>
               clients = dataRecords(result)
@@ -103,6 +107,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
   }
 
   Future<void> configure(bool enabled) => run(() async {
+    final l10n = AppLocalizations.of(context);
     await api('settings.patch', {
       'values': {
         'EnableRemoteAccess': enabled,
@@ -110,7 +115,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
       },
     });
     if (!mounted) return;
-    setState(() => message = '设置已保存，重启此 AzurPilot 后生效。');
+    setState(() => message = l10n.settingsSavedRestart);
     await widget.reload();
   });
 
@@ -128,7 +133,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
         result['client_id'] is! String ||
         result['expires_at'] is! num ||
         !(result['expires_at'] as num).isFinite) {
-      throw const FormatException('AP 返回了无效配对信息');
+      throw FormatException(AppLocalizations.of(context).invalidPairInfo);
     }
     setState(() {
       pairing = result;
@@ -155,7 +160,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
       if (!mounted || current != generation) return;
       final next = '${result['state']}';
       if (!['pending', 'claimed', 'expired'].contains(next)) {
-        throw const FormatException('AP 返回了无效配对状态');
+        throw FormatException(AppLocalizations.of(context).invalidPairState);
       }
       setState(() {
         state = next;
@@ -170,12 +175,13 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
   }
 
   Future<void> _editPassword() async {
+    final l10n = AppLocalizations.of(context);
     final next = await p.showFloatingDialog<String>(
       context: Navigator.of(context, rootNavigator: true).context,
-      child: const p.InputDialog(
-        title: '保存 AP 访问密码',
+      child: p.InputDialog(
+        title: l10n.saveApPassword,
         value: '',
-        labelText: 'AzurPilot 访问密码（留空保持原值）',
+        labelText: l10n.apPasswordHint,
         obscureText: true,
       ),
     );
@@ -185,19 +191,20 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
         'values': {'Password': next},
       });
       if (mounted) {
-        setState(() => message = '密码已保存，重启此 AzurPilot 后生效。');
+        setState(() => message = l10n.passwordSavedRestart);
       }
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     final statusText = remote['state'] == 'cloudflare_ready'
-        ? 'Cloudflare 隧道已就绪'
+        ? l10n.cfTunnelReady
         : canPair
-        ? '设备已注册，连接时建立 Cloudflare 隧道'
-        : '当前状态：${remote['state'] ?? 'stopped'}';
+        ? l10n.cfDeviceRegistered
+        : l10n.cfCurrentState('${remote['state'] ?? 'stopped'}');
     final address = '${remote['address'] ?? ''}';
     final remoteError = '${remote['error'] ?? ''}';
 
@@ -205,7 +212,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         p.generateSection(
-          title: 'Cloudflare 远程访问',
+          title: l10n.cfRemoteAccess,
           items: [
             fl.ListItem(
               title: Text(statusText),
@@ -216,12 +223,12 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
                   : null,
               trailing: AppTextButton(
                 onPressed: busy ? null : widget.reload,
-                child: const Text('刷新状态'),
+                child: Text(l10n.refreshStatus),
               ),
             ),
             fl.ListItem(
               title: Text(
-                remote['enabled'] == true ? '关闭远程访问' : '启用 Cloudflare',
+                remote['enabled'] == true ? l10n.disableRemote : l10n.enableCloudflare,
               ),
               subtitle: message.isNotEmpty ? Text(message) : null,
               trailing: p.Switch(
@@ -232,7 +239,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
             ),
             if (message.isNotEmpty && widget.host.local)
               fl.ListItem(
-                title: const Text('重启本机运行环境'),
+                title: Text(l10n.restartLocalRuntime),
                 trailing: const GlyphIcon(Glyphs.chevronForward),
                 onTap: busy
                     ? null
@@ -242,19 +249,19 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
                       }),
               ),
             fl.ListItem(
-              title: const Text('保存 AP 访问密码'),
-              subtitle: const Text('AzurPilot 访问密码（留空保持原值）'),
+              title: Text(l10n.saveApPassword),
+              subtitle: Text(l10n.apPasswordHint),
               trailing: const GlyphIcon(Glyphs.chevronForward),
               onTap: busy ? null : () => unawaited(_editPassword()),
             ),
             fl.ListItem(
-              title: Text(pairing == null ? '生成配对二维码' : '重新生成二维码'),
+              title: Text(pairing == null ? l10n.createPairQr : l10n.recreatePairQr),
               subtitle: state == 'claimed'
-                  ? const Text('配对成功')
+                  ? Text(l10n.pairSuccess)
                   : state == 'expired'
-                  ? const Text('二维码已过期，请重新生成。')
+                  ? Text(l10n.qrExpired)
                   : pairing != null && state == 'pending'
-                  ? const Text('用另一台设备扫码配对，二维码五分钟内有效。')
+                  ? Text(l10n.pairWithOtherDevice)
                   : null,
               trailing: const GlyphIcon(Glyphs.chevronForward),
               onTap: canPair && !busy ? () => unawaited(createPairing()) : null,
@@ -271,7 +278,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
                       padding: const EdgeInsets.all(20),
                       backgroundColor: const Color(0xffffffff),
                       errorCorrectionLevel: QrErrorCorrectLevel.M,
-                      semanticsLabel: 'AzurPilot 一次性配对二维码',
+                      semanticsLabel: l10n.pairQrSemantic,
                     ),
                   ),
                 ),
@@ -280,10 +287,10 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
           footer: error.isNotEmpty ? error : null,
         ),
         p.generateSection(
-          title: '已授权客户端',
+          title: l10n.authorizedClients,
           items: [
             if (clients.isEmpty)
-              const fl.ListItem(title: Text('暂无已授权客户端'))
+              fl.ListItem(title: Text(l10n.noAuthorizedClients))
             else
               for (final client in clients)
                 fl.ListItem(
@@ -300,7 +307,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
                             }
                             await readClients();
                           }),
-                    child: Text('撤销授权', style: TextStyle(color: cs.error)),
+                    child: Text(l10n.revokeAuth, style: TextStyle(color: cs.error)),
                   ),
                 ),
           ],

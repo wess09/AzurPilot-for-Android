@@ -10,6 +10,7 @@ import 'package:prism_ui/prism_ui.dart' as p;
 
 import 'dashboard_kit.dart';
 import 'data.dart';
+import 'embedded_shizuku.dart';
 import 'fl_ui/fl_ui.dart' as fl;
 import 'host.dart';
 import 'l10n.dart';
@@ -64,11 +65,23 @@ class _DevicePageState extends State<DevicePage> {
       device['ready'] == true &&
       device['mode'] == 'VIRTUAL_DISPLAY';
 
+  bool _initialSyncDone = false;
+
   @override
   void initState() {
     super.initState();
     host.addListener(changed);
-    changed();
+    // changed() 内部提示文案依赖 Localizations（inherited），
+    // 首次同步放到 didChangeDependencies 中执行，避免 initState 期间访问。
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialSyncDone) {
+      _initialSyncDone = true;
+      changed();
+    }
   }
 
   @override
@@ -162,8 +175,8 @@ class _DevicePageState extends State<DevicePage> {
           _lastDevice = currentDevice;
         });
       }
-      if (!wasLoginOnPrimary && isLoginOnPrimary) {
-        _showTip('游戏授权正在主屏进行');
+      if (mounted && !wasLoginOnPrimary && isLoginOnPrimary) {
+        _showTip(AppLocalizations.of(context).authOnPrimaryTip);
       }
       if (displayChanged && live) unawaited(attach());
       return;
@@ -247,7 +260,7 @@ class _DevicePageState extends State<DevicePage> {
         setState(() {
           image = data;
         });
-        _showTip('已更新截图帧');
+        _showTip(AppLocalizations.of(context).captureUpdatedTip);
       }
     } catch (error) {
       if (mounted && revision == _previewRevision) {
@@ -368,7 +381,7 @@ class _DevicePageState extends State<DevicePage> {
           context: context,
           child: Builder(
             builder: (dialogContext) => p.AlertDialog(
-              title: '选择游戏版本',
+              title: AppLocalizations.of(context).selectGameVersion,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -382,7 +395,7 @@ class _DevicePageState extends State<DevicePage> {
               actions: [
                 AppTextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('取消'),
+                  child: Text(AppLocalizations.of(context).cancel),
                 ),
               ],
             ),
@@ -401,11 +414,11 @@ class _DevicePageState extends State<DevicePage> {
       if (mounted) {
         switch (verified) {
           case true:
-            _showTip('游戏已在虚拟屏打开');
+            _showTip(AppLocalizations.of(context).gameLaunchedTip);
           case 'loginOnPrimary':
-            _showTip('游戏授权正在主屏进行');
+            _showTip(AppLocalizations.of(context).authOnPrimaryTip);
           default:
-            _showTip('已发起启动，请查看虚拟屏画面');
+            _showTip(AppLocalizations.of(context).launchRequestedTip);
         }
       }
     } catch (e) {
@@ -423,77 +436,83 @@ class _DevicePageState extends State<DevicePage> {
           texture = null;
           image = null;
         });
-        _showTip('已关闭游戏');
+        _showTip(AppLocalizations.of(context).gameClosedTip);
       }
     } catch (error) {
       _showTip(_errorMessage(error), isError: true);
     }
   }
 
-  Future<void> _confirmStopGame() => p.showFloatingDialog<void>(
-    context: context,
-    child: Builder(
-      builder: (dialogContext) => p.AlertDialog(
-        title: '关闭游戏？',
-        child: const Text('将关闭游戏窗口，等待收尾后关闭虚拟屏。正在下载或解包时，请等待完成后再关闭。'),
-        actions: [
-          AppTextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              unawaited(_confirmForceStop());
-            },
-            child: const Text('强制结束…'),
-          ),
-          AppTextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          AppTextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              unawaited(_stopGameAndDisplay());
-            },
-            child: const Text('正常退出'),
-          ),
-        ],
-        destructive: true,
+  Future<void> _confirmStopGame() {
+    final l10n = AppLocalizations.of(context);
+    return p.showFloatingDialog<void>(
+      context: context,
+      child: Builder(
+        builder: (dialogContext) => p.AlertDialog(
+          title: l10n.closeGameTitle,
+          child: Text(l10n.closeGameBody),
+          actions: [
+            AppTextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                unawaited(_confirmForceStop());
+              },
+              child: Text(l10n.forceQuitEllipsis),
+            ),
+            AppTextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(l10n.cancel),
+            ),
+            AppTextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                unawaited(_stopGameAndDisplay());
+              },
+              child: Text(l10n.exitNormally),
+            ),
+          ],
+          destructive: true,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
-  Future<void> _confirmForceStop() => p.showFloatingDialog<void>(
-    context: context,
-    child: Builder(
-      builder: (dialogContext) => p.AlertDialog(
-        title: '强制结束游戏？',
-        child: const Text('仅在游戏卡死时使用。正在下载或解包资源时，请等待完成。'),
-        destructive: true,
-        actions: [
-          AppTextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          AppTextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              unawaited(_stopGameAndDisplay(force: true));
-            },
-            child: const Text('强制结束'),
-          ),
-        ],
+  Future<void> _confirmForceStop() {
+    final l10n = AppLocalizations.of(context);
+    return p.showFloatingDialog<void>(
+      context: context,
+      child: Builder(
+        builder: (dialogContext) => p.AlertDialog(
+          title: l10n.forceQuitTitle,
+          child: Text(l10n.forceQuitBody),
+          destructive: true,
+          actions: [
+            AppTextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(l10n.cancel),
+            ),
+            AppTextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                unawaited(_stopGameAndDisplay(force: true));
+              },
+              child: Text(l10n.forceQuit),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Future<void> _runToolTask(String taskKey, String label) async {
     final instance = host.state['instance'];
     if (!host.connected || instance == null) {
-      _showTip('请先等待 AzurPilot 服务连接', isError: true);
+      _showTip(AppLocalizations.of(context).connectServiceFirstTip, isError: true);
       return;
     }
     try {
       await host.api('tasks.run', {'instance': instance, 'task': taskKey});
-      if (mounted) _showTip('已触发：$label');
+      if (mounted) _showTip(AppLocalizations.of(context).taskTriggeredTip(label));
     } catch (e) {
       if (mounted) _showTip('$e', isError: true);
     }
@@ -531,7 +550,7 @@ class _DevicePageState extends State<DevicePage> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = L10n.of(context, host.state['localeTag'] as String?);
+    final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     if (!host.local) {
       return _buildRemoteScaffold(context, l10n, cs);
@@ -574,19 +593,19 @@ class _DevicePageState extends State<DevicePage> {
 
   Widget _buildRemoteScaffold(
     BuildContext context,
-    L10n l10n,
+    AppLocalizations l10n,
     p.ColorScheme cs,
   ) {
     final instance = host.state['instance'];
     final canRefresh = host.connected && instance != null && !_remoteLoading;
 
     return fl.Scaffold(
-      title: '设备控制',
+      title: l10n.deviceTitle,
       isLoading: _remoteLoading && _remoteImage == null,
       actions: [
         if (host.connected && instance != null)
           AppIconButton(
-            tooltip: l10n.tr('refresh'),
+            tooltip: l10n.refresh,
             onPressed: canRefresh ? () => unawaited(_captureRemote()) : null,
             icon: const Icon(Icons.refresh_rounded, size: 20),
           ),
@@ -606,7 +625,7 @@ class _DevicePageState extends State<DevicePage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${l10n.tr('remote_prefix')} · ${host.state['name'] ?? '远程设备'}',
+                        '${l10n.remotePrefix} · ${host.state['name'] ?? l10n.remoteDevice}',
                         style: p.AppTextStyle.subheadline.of(
                           context,
                           emphasized: true,
@@ -614,7 +633,7 @@ class _DevicePageState extends State<DevicePage> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '远程连接仅支持画面预览，触控控制请在宿主设备使用',
+                        l10n.remotePreviewOnlyHint,
                         style: p.AppTextStyle.caption1
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -627,21 +646,21 @@ class _DevicePageState extends State<DevicePage> {
           ),
           const SizedBox(height: 12),
           p.generateSection(
-            title: '远程画面预览',
+            title: l10n.remotePreviewTitle,
             items: [
               fl.ListItem(
-                title: Text(instance != null ? '当前实例：$instance' : '未选择实例'),
+                title: Text(instance != null ? l10n.currentInstance('$instance') : l10n.noInstanceSelected),
                 subtitle: Text(
                   _remoteCapturedAt != null
-                      ? '更新于 ${_formatCapturedAt(_remoteCapturedAt!)}'
-                      : (host.connected ? '运行任务时自动回传最近截图' : '等待远程连接恢复…'),
+                      ? l10n.updatedAt(_formatCapturedAt(_remoteCapturedAt!))
+                      : (host.connected ? l10n.autoCaptureHint : l10n.waitingRemoteReconnect),
                 ),
                 trailing: DashChip(
                   label: !host.connected
-                      ? '未连接'
+                      ? l10n.notConnectedShort
                       : _remoteImage != null
-                      ? '预览中'
-                      : '等待画面',
+                      ? l10n.previewing
+                      : l10n.waitingFrame,
                   tone: !host.connected
                       ? DashChipTone.idle
                       : _remoteImage != null
@@ -651,8 +670,8 @@ class _DevicePageState extends State<DevicePage> {
                 ),
               ),
               fl.ListItem.toggle(
-                title: const Text('自动刷新预览'),
-                subtitle: const Text('每 3 秒通过 preview.capture 拉取最新帧'),
+                title: Text(l10n.autoRefreshPreview),
+                subtitle: Text(l10n.autoRefreshExplain),
                 value: _remoteAutoPoll,
                 onChanged: (next) {
                   setState(() => _remoteAutoPoll = next);
@@ -660,7 +679,7 @@ class _DevicePageState extends State<DevicePage> {
                 },
               ),
               fl.ListItem(
-                title: const Text('立即刷新画面'),
+                title: Text(l10n.refreshNow),
                 trailing: Icon(
                   Icons.refresh_rounded,
                   size: 18,
@@ -684,7 +703,7 @@ class _DevicePageState extends State<DevicePage> {
                         gaplessPlayback: true,
                         fit: BoxFit.contain,
                         errorBuilder: (_, _, _) =>
-                            const Center(child: Text('画面解码失败，请刷新')),
+                            Center(child: Text(l10n.decodeFailed)),
                       )
                     : Center(
                         child: Padding(
@@ -700,10 +719,10 @@ class _DevicePageState extends State<DevicePage> {
                               const SizedBox(height: 8),
                               Text(
                                 !host.connected
-                                    ? '远程设备未连接，请先检查连接状态'
+                                    ? l10n.remoteNotConnected
                                     : instance == null
-                                    ? '请先在概览或配置中选择实例'
-                                    : '暂无预览画面，宿主运行任务后将在此显示',
+                                    ? l10n.selectInstanceFirst
+                                    : l10n.noPreviewYet,
                                 textAlign: TextAlign.center,
                                 style: p.AppTextStyle.footnote
                                     .of(context)
@@ -726,6 +745,7 @@ class _DevicePageState extends State<DevicePage> {
     p.ColorScheme cs, {
     required bool ready,
   }) {
+    final l10n = AppLocalizations.of(context);
     return SizedBox(
       width: 44,
       child: Center(
@@ -734,7 +754,7 @@ class _DevicePageState extends State<DevicePage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               AppIconButton(
-                tooltip: '启动游戏',
+                tooltip: l10n.launchGame,
                 onPressed: _launchingGame
                     ? null
                     : () => unawaited(_launchGame()),
@@ -745,7 +765,16 @@ class _DevicePageState extends State<DevicePage> {
                 ),
               ),
               AppIconButton(
-                tooltip: device['loginOnPrimary'] == true ? '返回虚拟屏' : '在主屏登录',
+                tooltip: l10n.embeddedShizukuTitle,
+                icon: const Icon(Icons.shield_outlined, size: 22),
+                onPressed: () => Navigator.of(context).push(
+                  p.CardPageRoute<void>(
+                    builder: (_) => EmbeddedShizukuPage(host: host),
+                  ),
+                ),
+              ),
+              AppIconButton(
+                tooltip: device['loginOnPrimary'] == true ? l10n.backToVirtual : l10n.loginOnPrimary,
                 onPressed: _launchingGame
                     ? null
                     : () {
@@ -761,7 +790,7 @@ class _DevicePageState extends State<DevicePage> {
               ),
               if (ready)
                 AppIconButton(
-                  tooltip: '关闭游戏',
+                  tooltip: l10n.closeGame,
                   onPressed: _launchingGame
                       ? null
                       : () => unawaited(_confirmStopGame()),
@@ -769,14 +798,14 @@ class _DevicePageState extends State<DevicePage> {
                 ),
               const SizedBox(height: 8),
               AppIconButton(
-                tooltip: '半自动点击',
-                onPressed: () => unawaited(_runToolTask('SemiAuto', '半自动点击')),
+                tooltip: l10n.semiAuto,
+                onPressed: () => unawaited(_runToolTask('SemiAuto', l10n.semiAuto)),
                 icon: const Icon(Icons.touch_app_outlined, size: 20),
               ),
               const SizedBox(height: 8),
               AppIconButton(
-                tooltip: '活动剧情',
-                onPressed: () => unawaited(_runToolTask('EventStory', '活动剧情')),
+                tooltip: l10n.eventStory,
+                onPressed: () => unawaited(_runToolTask('EventStory', l10n.eventStory)),
                 icon: const Icon(Icons.auto_stories_outlined, size: 20),
               ),
             ],
@@ -794,6 +823,7 @@ class _DevicePageState extends State<DevicePage> {
     required int devW,
     required int devH,
   }) {
+    final l10n = AppLocalizations.of(context);
     final aspect = (devW > 0 && devH > 0) ? devW / devH : 16 / 9;
     final hasFeed =
         isVirtualDisplay && ((ready && texture != null) || image != null);
@@ -818,7 +848,7 @@ class _DevicePageState extends State<DevicePage> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        '当前为主屏无障碍模式，任务直接在手机主屏运行',
+                        l10n.primaryAccessibilityHint,
                         textAlign: TextAlign.center,
                         style: p.AppTextStyle.footnote
                             .of(context)
@@ -847,7 +877,7 @@ class _DevicePageState extends State<DevicePage> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          ready ? '虚拟屏已就绪，等待游戏画面' : '游戏未启动，点击下方启动游戏与虚拟屏',
+                          ready ? l10n.vdReadyWaiting : l10n.gameNotStartedHint,
                           textAlign: TextAlign.center,
                           style: p.AppTextStyle.footnote
                               .of(context)
@@ -863,12 +893,12 @@ class _DevicePageState extends State<DevicePage> {
                               onPressed: _launchingGame
                                   ? null
                                   : () => unawaited(_launchGame()),
-                              child: const Text('启动游戏'),
+                              child: Text(l10n.launchGame),
                             ),
                             if (ready)
                               AppOutlinedButton(
                                 onPressed: () => unawaited(capture()),
-                                child: const Text('刷新画面'),
+                                child: Text(l10n.refreshFrame),
                               ),
                           ],
                         ),
@@ -975,7 +1005,7 @@ class _DevicePageState extends State<DevicePage> {
                           gaplessPlayback: true,
                           fit: BoxFit.contain,
                           errorBuilder: (_, _, _) =>
-                              const Center(child: Text('画面暂不可用，请刷新')),
+                              Center(child: Text(l10n.frameUnavailable)),
                         ),
                 ),
               ),

@@ -159,7 +159,10 @@ class _AzurPilotState extends State<AzurPilot> {
     };
     final textScale = (host.state['textScale'] as num?)?.toDouble() ?? 0.0;
     final localeTag = host.state['localeTag'] as String?;
-    final resolvedLocale = L10n.resolveLocale(localeTag);
+    // null（未设置/宿主未下发，如测试环境）兜底中文；显式 'system' 才真正跟随系统。
+    final resolvedLocale = (localeTag == null || localeTag.isEmpty)
+        ? const Locale('zh', 'CN')
+        : L10n.resolveLocale(localeTag);
 
     return p.PrismApp(
       title: 'AzurPilot',
@@ -174,18 +177,11 @@ class _AzurPilotState extends State<AzurPilot> {
         'dark' => p.ThemeMode.dark,
         _ => p.ThemeMode.system,
       },
-      supportedLocales: const [
-        Locale('zh', 'CN'),
-        Locale('en', 'US'),
-        Locale('ja', 'JP'),
-        Locale.fromSubtags(
-          languageCode: 'zh',
-          scriptCode: 'Hant',
-          countryCode: 'TW',
-        ),
-      ],
-      locale: resolvedLocale ?? const Locale('zh', 'CN'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      // 语言偏好为"跟随系统"时 resolvedLocale 为 null,交给系统 locale 解析。
+      locale: resolvedLocale,
       localizationsDelegates: const [
+        AppLocalizations.delegate,
         WordsDelegate(),
         GlobalWidgetsLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
@@ -262,6 +258,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   String? _lastNoticeShown;
   String? _lastFailureShown;
+  bool _startupNoticeShown = false;
 
   void _onHostChanged() {
     final failure = host.failure;
@@ -286,6 +283,32 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     }
   }
 
+  void _showStartupNotice() {
+    if (_startupNoticeShown || !mounted) return;
+    _startupNoticeShown = true;
+    // 首帧后再弹窗，确保 PrismApp 的浮层导航已就绪。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !context.mounted) return;
+      final l10n = AppLocalizations.of(context);
+      unawaited(p.showFloatingDialog<void>(
+        context: Navigator.of(context, rootNavigator: true).context,
+        dismissible: false,
+        child: Builder(
+          builder: (dialogContext) => p.AlertDialog(
+            title: l10n.devBuildNoticeTitle,
+            child: Text(l10n.devBuildNoticeBody),
+            actions: [
+              AppTextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text(l10n.devBuildNoticeAck),
+              ),
+            ],
+          ),
+        ),
+      ));
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -294,6 +317,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     host.addListener(_onHostChanged);
     shortcutSub = host.shortcuts.listen(_handleShortcut);
     _updateOrientation();
+    _showStartupNotice();
   }
 
   @override
@@ -322,7 +346,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     } else if (id == 'open_runner_log') {
       _selectPage(0);
       unawaited(host.consumeShortcut());
-      final l10n = L10n.of(context, host.state['localeTag'] as String?);
+      final l10n = AppLocalizations.of(context);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(openHostLogViewer(context, host, l10n));
       });
@@ -353,13 +377,13 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _unlockApp(L10n l10n) async {
+  Future<void> _unlockApp(AppLocalizations l10n) async {
     if (promptingLock) return;
     promptingLock = true;
     try {
       await host.authenticateAppLock(
-        title: l10n.tr('locked_title'),
-        subtitle: l10n.tr('locked_subtitle'),
+        title: l10n.lockedTitle,
+        subtitle: l10n.lockedSubtitle,
       );
     } finally {
       promptingLock = false;
@@ -368,8 +392,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final localeTag = host.state['localeTag'] as String?;
-    final l10n = L10n.of(context, localeTag);
+    final l10n = AppLocalizations.of(context);
 
     if (host.state['loaded'] == true && host.state['oobeCompleted'] == false) {
       return OobeWizard(host: host);
@@ -381,15 +404,15 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         host.state['appLockUnlocked'] != true;
 
     final tabs = [
-      (l10n.tr('nav_overview'), _glyphOverview),
-      (l10n.tr('nav_config'), _glyphConfig),
-      (l10n.tr('nav_stats'), _glyphStats),
-      (l10n.tr('nav_device'), _glyphDevice),
-      (l10n.tr('nav_manage'), _glyphManage),
+      (l10n.navOverview, _glyphOverview),
+      (l10n.navConfig, _glyphConfig),
+      (l10n.navStats, _glyphStats),
+      (l10n.navDevice, _glyphDevice),
+      (l10n.navManage, _glyphManage),
     ];
 
     final rawPage = host.state['loaded'] != true
-        ? Center(child: Text(l10n.tr('init_core')))
+        ? Center(child: Text(l10n.initCore))
         : switch (selected) {
             0 => Overview(
               host: host,
@@ -491,13 +514,13 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                         constraints: const BoxConstraints(maxWidth: 360),
                         child: Panel(
                           icon: Icons.lock_rounded,
-                          title: l10n.tr('locked_title'),
+                          title: l10n.lockedTitle,
                           children: [
-                            Text(l10n.tr('locked_subtitle')),
+                            Text(l10n.lockedSubtitle),
                             const SizedBox(height: 18),
                             AppFilledButton(
                               onPressed: () => _unlockApp(l10n),
-                              child: Text(l10n.tr('locked_button')),
+                              child: Text(l10n.lockedButton),
                             ),
                           ],
                         ),

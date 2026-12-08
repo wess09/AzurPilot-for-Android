@@ -63,8 +63,9 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RES_DIR = PROJECT_ROOT / "src" / "core" / "resources"
 VALUES_DEFAULT = RES_DIR / "values" / "strings.xml"   # 中文源(source of truth)
-VALUES_EN = RES_DIR / "values-en" / "strings.xml"     # 英文翻译
 VALUES_ZH = RES_DIR / "values-zh" / "strings.xml"     # 冗余中文副本
+# 其余语言目录:与默认 values 做 key/占位符一致性校验
+TRANSLATED_DIRS = ("values-en", "values-ja", "values-zh-rTW")
 
 # Android 带序号占位符:%1$s、%2$d、%1$04d、%1$dx%2$d 等
 PLACEHOLDER_RE = re.compile(r"%\d+\$[-#+ 0-9.]*[a-zA-Z]")
@@ -153,58 +154,62 @@ def clean_redundant_zh() -> bool:
 
 
 def check() -> int:
-    """校验默认 values(中文)与 values-en(英文),打印报告,返回错误条数。"""
+    """校验默认 values(中文)与各翻译语言,打印报告,返回错误条数。"""
     zh, zh_dups = parse_strings(VALUES_DEFAULT)
-    en, en_dups = parse_strings(VALUES_EN)
     errors = 0
     warns = 0
 
-    # 1) 单文件内重复 key
-    for label, dups in (("values/strings.xml", zh_dups), ("values-en/strings.xml", en_dups)):
+    # 1) 默认文件内重复 key
+    if zh_dups:
+        errors += len(zh_dups)
+        print(f"[错误] values/strings.xml 重复定义 {len(zh_dups)} 个 key:")
+        for k in zh_dups:
+            print(f"    - {k}")
+
+    # 2) 逐语言校验:key 缺失/多余、占位符不匹配、英文残留中文
+    for loc in TRANSLATED_DIRS:
+        path = RES_DIR / loc / "strings.xml"
+        if not path.exists():
+            print(f"[错误] 缺少翻译文件 {loc}/strings.xml")
+            errors += 1
+            continue
+        vals, dups = parse_strings(path)
+        label = f"{loc}/strings.xml"
+
         if dups:
             errors += len(dups)
             print(f"[错误] {label} 重复定义 {len(dups)} 个 key:")
             for k in dups:
                 print(f"    - {k}")
 
-    # 2) key 缺失 / 多余
-    missing_in_en = sorted(set(zh) - set(en))   # 英文漏翻
-    extra_in_en = sorted(set(en) - set(zh))     # 英文残留
-    if missing_in_en:
-        errors += len(missing_in_en)
-        print(f"[错误] 英文漏翻(values-en 缺失,运行时会 fallback 成中文)共 {len(missing_in_en)} 条:")
-        for k in missing_in_en:
-            print(f"    - {k}")
-    if extra_in_en:
-        warns += len(extra_in_en)
-        print(f"[警告] 英文残留(values-en 多余,中文源已无此 key)共 {len(extra_in_en)} 条:")
-        for k in extra_in_en:
-            print(f"    - {k}")
+        missing = sorted(set(zh) - set(vals))
+        extra = sorted(set(vals) - set(zh))
+        if missing:
+            errors += len(missing)
+            print(f"[错误] {label} 漏翻(缺失 {len(missing)} 条,运行时会 fallback):")
+            for k in missing:
+                print(f"    - {k}")
+        if extra:
+            warns += len(extra)
+            print(f"[警告] {label} 残留(中文源已无此 key)共 {len(extra)} 条:")
+            for k in extra:
+                print(f"    - {k}")
 
-    # 3) 占位符不匹配 / 4) 英文里残留中文(仅检查共有 key)
-    ph_mismatch: list[str] = []
-    cjk_in_en: list[str] = []
-    for k in sorted(set(zh) & set(en)):
-        if placeholders(zh[k]) != placeholders(en[k]):
-            ph_mismatch.append(k)
-        if k not in CJK_ALLOWED and CJK_RE.search(en[k]):
-            cjk_in_en.append(k)
+        for k in sorted(set(zh) & set(vals)):
+            if placeholders(zh[k]) != placeholders(vals[k]):
+                errors += 1
+                print(f"[错误] {label} 占位符不匹配: {k}")
+                print(f"        zh: {zh[k]}")
+                print(f"        {loc}: {vals[k]}")
+            # 仅对英文做残留中文检测;ja/zh-rTW 本身就是 CJK 文案
+            if loc == "values-en" and k not in CJK_ALLOWED and CJK_RE.search(vals[k]):
+                warns += 1
+                print(f"[警告] 英文值里含中文(疑似漏翻) {k}: {vals[k]}")
 
-    if ph_mismatch:
-        errors += len(ph_mismatch)
-        print(f"[错误] 占位符不匹配(中英文 %n$X 不一致,格式化可能崩溃)共 {len(ph_mismatch)} 条:")
-        for k in ph_mismatch:
-            print(f"    - {k}")
-            print(f"        zh: {zh[k]}")
-            print(f"        en: {en[k]}")
-    if cjk_in_en:
-        warns += len(cjk_in_en)
-        print(f"[警告] 英文值里含中文(疑似漏翻)共 {len(cjk_in_en)} 条:")
-        for k in cjk_in_en:
-            print(f"    - {k}: {en[k]}")
+        print(f"  {loc}: {len(vals)} 条")
 
     print()
-    print(f"校验完成:中文 {len(zh)} 条,英文 {len(en)} 条;错误 {errors},警告 {warns}。")
+    print(f"校验完成:中文 {len(zh)} 条;错误 {errors},警告 {warns}。")
     return errors
 
 
@@ -221,7 +226,7 @@ def main() -> int:
         clean_redundant_zh()
         print()
 
-    print("== 校验 values(中文) vs values-en(英文) ==")
+    print("== 校验 values(中文) vs 各翻译语言 ==")
     errors = check()
 
     return 1 if (errors and not args.no_fail) else 0

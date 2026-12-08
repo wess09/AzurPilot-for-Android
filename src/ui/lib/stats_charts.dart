@@ -7,6 +7,7 @@ import 'package:prism_ui/prism_ui.dart' as p;
 import 'package:prism_ui/shapes/shapes.dart' show MaterialShapes;
 
 import 'app_font.dart';
+import 'l10n.dart';
 import 'dashboard_kit.dart';
 import 'fl_ui/fl_ui.dart' as fl;
 import 'widgets.dart' show copyTextToClipboard;
@@ -713,7 +714,7 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
     final value = await p.showFloatingDialog<String>(
       context: Navigator.of(context, rootNavigator: true).context,
       child: p.InputDialog(
-        title: isStart ? '设置起始时间' : '设置结束时间',
+        title: isStart ? AppLocalizations.of(context).setStartTime : AppLocalizations.of(context).setEndTime,
         value: current,
         hintText: 'YYYY-MM-DD HH:MM',
         resetValue: '',
@@ -815,12 +816,12 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
               children: [
                 DashHeader(
                   icon: Icons.tune_rounded,
-                  title: '指标选择',
+                  title: AppLocalizations.of(context).metricSelect,
                   trailing: [
                     if (widget.multiSelect && _selected.length > 1)
                       AppTextButton(
                         onPressed: () => _selectOnly(_selected.first),
-                        child: const Text('仅看首项'),
+                        child: Text(AppLocalizations.of(context).onlyFirstItem),
                       ),
                     if (widget.multiSelect &&
                         _selected.length <
@@ -839,7 +840,7 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
                           });
                           widget.onSelectionChanged?.call(_selected);
                         },
-                        child: const Text('全选'),
+                        child: Text(AppLocalizations.of(context).selectAll),
                       ),
                   ],
                 ),
@@ -876,7 +877,7 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
                 trailing: [
                   if (!widget.expanded)
                     AppIconButton(
-                      tooltip: '全屏查看',
+                      tooltip: AppLocalizations.of(context).fullscreenView,
                       onPressed: _openFullscreen,
                       icon: const Icon(Icons.open_in_full_rounded, size: 18),
                     ),
@@ -927,7 +928,7 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
                   height: widget.expanded ? 280 : 180,
                   child: Center(
                     child: Text(
-                      '暂无采样数据，运行任务后自动记录',
+                      AppLocalizations.of(context).noSampleData,
                       style: p.AppTextStyle.subheadline
                           .of(context)
                           .copyWith(color: cs.onSurfaceVariant),
@@ -1022,7 +1023,7 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
                       vertical: 8,
                     ),
                     child: Text(
-                      '起始时间不能晚于结束时间',
+                      AppLocalizations.of(context).startAfterEndError,
                       style: p.AppTextStyle.caption1
                           .of(context, emphasized: true)
                           .copyWith(color: cs.error),
@@ -1031,7 +1032,7 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
                 ),
               const SizedBox(height: 6),
               Text(
-                '点按或左右滑动图表可查看精确点位；双击清除准线，长按芯片可单独查看。',
+                AppLocalizations.of(context).chartHint,
                 style: p.AppTextStyle.caption1
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
@@ -1044,13 +1045,13 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
         p.generateSection(
           items: [
             fl.ListItem<String>.options(
-              title: const Text('图类型'),
+              title: Text(AppLocalizations.of(context).chartType),
               options: const ['line', 'candlestick', 'stackedRise'],
               value: _chartMode,
               textBuilder: (v) => switch (v) {
-                'candlestick' => view.isSingle ? 'K 线（开高低收）' : 'K 线 + 折线叠加',
-                'stackedRise' => '涨跌染色曲线',
-                _ => '折线',
+                'candlestick' => view.isSingle ? AppLocalizations.of(context).candlestickOHLC : AppLocalizations.of(context).candlestickPlusLine,
+                'stackedRise' => AppLocalizations.of(context).coloredRise,
+                _ => AppLocalizations.of(context).lineChart,
               },
               onChanged: (next) => setState(() {
                 _scrubTimeMs = null;
@@ -1062,23 +1063,23 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
             ),
             if (!view.isSingle)
               fl.ListItem<String>.options(
-                title: const Text('纵轴模式'),
+                title: Text(AppLocalizations.of(context).yAxisMode),
                 options: const ['separate', 'unified'],
                 value: _axisMode,
-                textBuilder: (v) => v == 'unified' ? '统一纵轴' : '双 Y 轴分列',
+                textBuilder: (v) => v == 'unified' ? AppLocalizations.of(context).unifiedAxis : AppLocalizations.of(context).dualAxis,
                 onChanged: (next) => setState(() => _axisMode = next),
               ),
             fl.ListItem<int>.options(
-              title: const Text('采样粒度'),
+              title: Text(AppLocalizations.of(context).sampleGranularity),
               options: isCandlestick
                   ? const [5, 60, 1440]
                   : const [0, 5, 60, 1440],
               value: view.effectiveBucket,
               textBuilder: (v) => switch (v) {
-                0 => '每次记录',
-                5 => '5 分钟',
-                1440 => '1 天',
-                _ => '1 小时',
+                0 => AppLocalizations.of(context).perRecord,
+                5 => AppLocalizations.of(context).fiveMinutes,
+                1440 => AppLocalizations.of(context).oneDay,
+                _ => AppLocalizations.of(context).oneHour,
               },
               onChanged: (next) => setState(() {
                 _scrubTimeMs = null;
@@ -1086,34 +1087,34 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
               }),
             ),
             fl.ListItem.toggle(
-              title: const Text('纵轴从 0 开始'),
+              title: Text(AppLocalizations.of(context).yAxisFromZero),
               value: _zeroBase,
               onChanged: (next) => setState(() => _zeroBase = next),
             ),
             fl.ListItem(
-              title: const Text('时间范围筛选'),
+              title: Text(AppLocalizations.of(context).timeRangeFilter),
               subtitle: Text(
                 (_from.isEmpty && _to.isEmpty)
-                    ? '全部时间'
-                    : '${_from.isEmpty ? '最早' : _from} ~ ${_to.isEmpty ? '最新' : _to}',
+                    ? AppLocalizations.of(context).allTime
+                    : '${_from.isEmpty ? AppLocalizations.of(context).earliest : _from} ~ ${_to.isEmpty ? AppLocalizations.of(context).latest : _to}',
               ),
               trailing: p.PopupAnchor(
                 targetBuilder: (open) => AppTextButton(
                   onPressed: open,
-                  child: const Text('调整'),
+                  child: Text(AppLocalizations.of(context).adjust),
                 ),
                 popupBuilder: (_) => p.PopupMenu(
                   items: [
                     p.PopupMenuItem(
-                      label: '设置开始时间',
+                      label: AppLocalizations.of(context).setStartTime,
                       onPressed: () => _editRangeBound(isStart: true),
                     ),
                     p.PopupMenuItem(
-                      label: '设置结束时间',
+                      label: AppLocalizations.of(context).setEndTime,
                       onPressed: () => _editRangeBound(isStart: false),
                     ),
                     p.PopupMenuItem(
-                      label: '全部时间',
+                      label: AppLocalizations.of(context).allTime,
                       onPressed: () {
                         setState(() {
                           _scrubTimeMs = null;
@@ -1148,11 +1149,11 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
     final isOverlayLine =
         active && isCandlestick && !view.isSingle && selectedIdx > 0;
     final suffix = isCandlePrimary
-        ? ' · 主K线'
+        ? AppLocalizations.of(context).mainCandleSuffix
         : isOverlayLine
-        ? ' · 叠加线'
+        ? AppLocalizations.of(context).overlaySuffix
         : empty
-        ? ' (无数据)'
+        ? AppLocalizations.of(context).noDataSuffix
         : '';
 
     return GestureDetector(
@@ -1169,7 +1170,7 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
             const SizedBox(width: 4),
             AppTextButton(
               onPressed: () => _setAsPrimary(item.key),
-              child: const Text('设为主K'),
+              child: Text(AppLocalizations.of(context).setAsMainCandle),
             ),
           ],
         ],
@@ -1184,9 +1185,9 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
   ) {
     final hasData = d.points.isNotEmpty;
     final items = [
-      ('最新值', d.latest != null ? formatStatNumber(d.latest!) : '—', null),
+      (AppLocalizations.of(context).latestValue, d.latest != null ? formatStatNumber(d.latest!) : '—', null),
       (
-        '区间变化',
+        AppLocalizations.of(context).rangeChange,
         hasData ? formatStatSigned(d.change) : '—',
         !hasData
             ? null
@@ -1196,10 +1197,10 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
             ? const Color(0xFFC94A38)
             : null,
       ),
-      ('最高值', hasData ? formatStatNumber(d.maximum) : '—', null),
-      ('最低值', hasData ? formatStatNumber(d.minimum) : '—', null),
-      ('平均值', hasData ? formatStatNumber(d.average) : '—', null),
-      ('原始记录', '${d.points.length}', null),
+      (AppLocalizations.of(context).maxValue, hasData ? formatStatNumber(d.maximum) : '—', null),
+      (AppLocalizations.of(context).minValue, hasData ? formatStatNumber(d.minimum) : '—', null),
+      (AppLocalizations.of(context).avgValue, hasData ? formatStatNumber(d.average) : '—', null),
+      (AppLocalizations.of(context).rawRecords, '${d.points.length}', null),
     ];
 
     return DashCard(
@@ -1264,12 +1265,12 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
         children: [
           DashHeader(
             icon: Icons.analytics_outlined,
-            title: '多指标对比 (${seriesData.length})',
+            title: AppLocalizations.of(context).multiCompare(seriesData.length),
             trailing: [
               AppTextButton(
                 onPressed: () =>
                     setState(() => _compactMetrics = !_compactMetrics),
-                child: Text(_compactMetrics ? '卡片视图' : '紧凑行'),
+                child: Text(_compactMetrics ? AppLocalizations.of(context).cardView : AppLocalizations.of(context).compactRows),
               ),
             ],
           ),
@@ -1424,7 +1425,7 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '${d.series.label}${isCandlePrimary ? ' (主K线)' : ''}',
+                    '${d.series.label}${isCandlePrimary ? AppLocalizations.of(context).mainCandleTag : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: p.AppTextStyle.caption1.of(
@@ -1443,8 +1444,8 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
             const SizedBox(height: 2),
             Text(
               d.points.isNotEmpty
-                  ? '变化 ${formatStatSigned(d.change)} · ${formatStatNumber(d.minimum)}~${formatStatNumber(d.maximum)}'
-                  : '无数据',
+                  ? AppLocalizations.of(context).changeWithRange(formatStatSigned(d.change), formatStatNumber(d.minimum), formatStatNumber(d.maximum))
+                  : AppLocalizations.of(context).noDataShort,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: p.AppTextStyle.caption2
@@ -1500,7 +1501,7 @@ class _TrendChartPanelState extends State<TrendChartPanel> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
-                  '${shownData.first.series.label}: 开 ${formatStatNumber(primaryBucket.open)} · 高 ${formatStatNumber(primaryBucket.high)} · 低 ${formatStatNumber(primaryBucket.low)} · 收 ${formatStatNumber(primaryBucket.close)} (${formatStatSigned(primaryBucket.close - primaryBucket.open)})',
+                  AppLocalizations.of(context).ohlcSummary(shownData.first.series.label, formatStatNumber(primaryBucket.open), formatStatNumber(primaryBucket.high), formatStatNumber(primaryBucket.low), formatStatNumber(primaryBucket.close), formatStatSigned(primaryBucket.close - primaryBucket.open)),
                   style: p.AppTextStyle.caption1
                       .of(context)
                       .copyWith(color: cs.onSurfaceVariant),
@@ -1966,14 +1967,15 @@ class SankeyFlowChart extends StatefulWidget {
     super.key,
     required this.flows,
     required this.onPick,
-    this.stockLabel = '库存补足',
-    this.balanceLabel = '净结余',
+    this.stockLabel,
+    this.balanceLabel,
   });
 
   final List<SankeyFlowRow> flows;
   final void Function(String resource, String? task) onPick;
-  final String stockLabel;
-  final String balanceLabel;
+  /// 缺省时按界面语言回退。/ Falls back to localized labels when null.
+  final String? stockLabel;
+  final String? balanceLabel;
 
   @override
   State<SankeyFlowChart> createState() => _SankeyFlowChartState();
@@ -2089,7 +2091,7 @@ class _SankeyFlowChartState extends State<SankeyFlowChart> {
       if (totalOut > totalIn) {
         addFlow(
           'stock:$resKey',
-          widget.stockLabel,
+          widget.stockLabel ?? AppLocalizations.of(context).stockLabel,
           totalOut - totalIn,
           true,
         );
@@ -2097,7 +2099,7 @@ class _SankeyFlowChartState extends State<SankeyFlowChart> {
       if (totalIn > totalOut) {
         addFlow(
           'balance:$resKey',
-          widget.balanceLabel,
+          widget.balanceLabel ?? AppLocalizations.of(context).balanceLabel,
           totalIn - totalOut,
           false,
         );
@@ -2114,7 +2116,7 @@ class _SankeyFlowChartState extends State<SankeyFlowChart> {
       return DashCard(
         padding: const EdgeInsets.all(16),
         child: Text(
-          '当前筛选区间暂无资源流向数据',
+          AppLocalizations.of(context).noFlowData,
           style: p.AppTextStyle.subheadline
               .of(context)
               .copyWith(color: cs.onSurfaceVariant),
@@ -2133,9 +2135,9 @@ class _SankeyFlowChartState extends State<SankeyFlowChart> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const DashHeader(
+          DashHeader(
             icon: Icons.account_tree_outlined,
-            title: '资源流向桑基图',
+            title: AppLocalizations.of(context).flowSankey,
           ),
           const SizedBox(height: 12),
           GestureDetector(
@@ -2184,7 +2186,7 @@ class _SankeyFlowChartState extends State<SankeyFlowChart> {
                   ),
                   AppTextButton(
                     onPressed: () => setState(() => _selectedNode = null),
-                    child: const Text('清除高亮'),
+                    child: Text(AppLocalizations.of(context).clearHighlight),
                   ),
                 ],
               ),
@@ -2486,7 +2488,7 @@ class _StructuredStatTableState extends State<StructuredStatTable> {
             trailing: [
               if (hasIcons)
                 AppIconButton(
-                  tooltip: _plainMode ? '标准表格' : '紧凑行视图',
+                  tooltip: _plainMode ? AppLocalizations.of(context).standardTable : AppLocalizations.of(context).compactRowsView,
                   onPressed: () => setState(() => _plainMode = !_plainMode),
                   icon: Icon(
                     _plainMode
@@ -2498,13 +2500,13 @@ class _StructuredStatTableState extends State<StructuredStatTable> {
               p.PopupAnchor(
                 targetBuilder: (open) => AppTextButton(
                   onPressed: open,
-                  child: Text('$_pageSize行/页'),
+                  child: Text(AppLocalizations.of(context).rowsPerPage(_pageSize)),
                 ),
                 popupBuilder: (_) => p.PopupMenu(
                   items: [
                     for (final size in const [10, 20, 50, 100])
                       p.PopupMenuItem(
-                        label: '每页 $size 行',
+                        label: AppLocalizations.of(context).rowsPerPageN(size),
                         checked: _pageSize == size,
                         onPressed: () => setState(() {
                           _pageSize = size;
@@ -2516,14 +2518,14 @@ class _StructuredStatTableState extends State<StructuredStatTable> {
               ),
               p.PopupAnchor(
                 targetBuilder: (open) => AppIconButton(
-                  tooltip: '导出表格',
+                  tooltip: AppLocalizations.of(context).exportTable,
                   onPressed: filtered.isEmpty ? null : open,
                   icon: const Icon(Icons.download_rounded, size: 18),
                 ),
                 popupBuilder: (_) => p.PopupMenu(
                   items: [
                     p.PopupMenuItem(
-                      label: '复制 CSV',
+                      label: AppLocalizations.of(context).copyCsv,
                       onPressed: () async {
                         await copyTextToClipboard(
                           buildCsvText([
@@ -2532,12 +2534,12 @@ class _StructuredStatTableState extends State<StructuredStatTable> {
                           ]),
                         );
                         if (mounted) {
-                          setState(() => _exportFeedback = '已复制 CSV 到剪贴板');
+                          setState(() => _exportFeedback = AppLocalizations.of(context).csvCopied);
                         }
                       },
                     ),
                     p.PopupMenuItem(
-                      label: '复制 JSON',
+                      label: AppLocalizations.of(context).copyJson,
                       onPressed: () async {
                         final list = [
                           for (final entry in filtered)
@@ -2552,7 +2554,7 @@ class _StructuredStatTableState extends State<StructuredStatTable> {
                           const JsonEncoder.withIndent('  ').convert(list),
                         );
                         if (mounted) {
-                          setState(() => _exportFeedback = '已复制表格数据到剪贴板');
+                          setState(() => _exportFeedback = AppLocalizations.of(context).tableCopied);
                         }
                       },
                     ),
@@ -2564,7 +2566,7 @@ class _StructuredStatTableState extends State<StructuredStatTable> {
           if (widget.rows.length > 4) ...[
             const SizedBox(height: 10),
             p.SearchField(
-              hintText: '搜索表格内容…',
+              hintText: AppLocalizations.of(context).searchTable,
               onChanged: (v) => setState(() {
                 _query = v;
                 _page = 0;
@@ -2584,7 +2586,7 @@ class _StructuredStatTableState extends State<StructuredStatTable> {
           if (filtered.isEmpty)
             DashBlock(
               child: Text(
-                '暂无匹配记录',
+                AppLocalizations.of(context).noMatchingRecords,
                 style: p.AppTextStyle.subheadline
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
@@ -2768,10 +2770,10 @@ class _StructuredStatTableState extends State<StructuredStatTable> {
                   onPressed: currentPage > 0
                       ? () => setState(() => _page = currentPage - 1)
                       : null,
-                  child: const Text('上一页'),
+                  child: Text(AppLocalizations.of(context).prevPage),
                 ),
                 Text(
-                  '第 ${currentPage + 1} / $totalPages 页',
+                  AppLocalizations.of(context).pageIndicator(currentPage + 1, totalPages),
                   style: p.AppTextStyle.caption1
                       .of(context)
                       .copyWith(color: cs.onSurfaceVariant),
@@ -2780,7 +2782,7 @@ class _StructuredStatTableState extends State<StructuredStatTable> {
                   onPressed: currentPage + 1 < totalPages
                       ? () => setState(() => _page = currentPage + 1)
                       : null,
-                  child: const Text('下一页'),
+                  child: Text(AppLocalizations.of(context).nextPage),
                 ),
               ],
             ),
@@ -3007,21 +3009,21 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
             children: [
               DashHeader(
                 icon: Icons.inventory_2_outlined,
-                title: '仓库库存盘点',
+                title: AppLocalizations.of(context).storageInventory,
                 trailing: [
                   AppTextButton(
                     onPressed: () =>
                         setState(() => _filtersOpen = !_filtersOpen),
                     child: Text(
                       activeFilterCount > 0
-                          ? '筛选 ($activeFilterCount)'
-                          : '筛选',
+                          ? AppLocalizations.of(context).filterWithCount(activeFilterCount)
+                          : AppLocalizations.of(context).filterLabel,
                     ),
                   ),
                   if (activeFilterCount > 0 || _query.isNotEmpty)
                     AppTextButton(
                       onPressed: clearFilters,
-                      child: const Text('清空'),
+                      child: Text(AppLocalizations.of(context).clearAction),
                     ),
                 ],
               ),
@@ -3044,7 +3046,7 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '在库存 / 总计',
+                                AppLocalizations.of(context).inStockTotal,
                                 style: p.AppTextStyle.caption2
                                     .of(context)
                                     .copyWith(color: cs.onSurfaceVariant),
@@ -3072,7 +3074,7 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '未发现',
+                                AppLocalizations.of(context).notFound,
                                 style: p.AppTextStyle.caption2
                                     .of(context)
                                     .copyWith(color: cs.onSurfaceVariant),
@@ -3100,7 +3102,7 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '物品分类',
+                                AppLocalizations.of(context).itemCategories,
                                 style: p.AppTextStyle.caption2
                                     .of(context)
                                     .copyWith(color: cs.onSurfaceVariant),
@@ -3124,7 +3126,7 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
               if (_filtersOpen) ...[
                 const SizedBox(height: 12),
                 Text(
-                  '库存状态（多选）',
+                  AppLocalizations.of(context).stockStatusMulti,
                   style: p.AppTextStyle.caption1
                       .of(context, emphasized: true)
                       .copyWith(color: cs.onSurfaceVariant),
@@ -3135,17 +3137,17 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
                   runSpacing: 8,
                   children: [
                     p.Chip(
-                      label: '全部',
+                      label: AppLocalizations.of(context).filterAll,
                       selected: _selectedScopes.isEmpty,
                       onPressed: () => setState(() {
                         _selectedScopes.clear();
                         _scopeEdited = true;
                       }),
                     ),
-                    for (final scope in const [
-                      ('owned', '在库 (>0)'),
-                      ('unseen', '未发现'),
-                      ('zero', '数量为 0'),
+                    for (final scope in [
+                      ('owned', AppLocalizations.of(context).inStockPositive),
+                      ('unseen', AppLocalizations.of(context).notFound),
+                      ('zero', AppLocalizations.of(context).zeroQuantity),
                     ])
                       p.Chip(
                         label: scope.$2,
@@ -3162,7 +3164,7 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
                 if (groups.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Text(
-                    '物品分类（多选）',
+                    AppLocalizations.of(context).categoriesMulti,
                     style: p.AppTextStyle.caption1
                         .of(context, emphasized: true)
                         .copyWith(color: cs.onSurfaceVariant),
@@ -3173,7 +3175,7 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
                     runSpacing: 8,
                     children: [
                       p.Chip(
-                        label: '全部分类',
+                        label: AppLocalizations.of(context).allCategories,
                         selected: _selectedCategories.isEmpty,
                         onPressed: () =>
                             setState(() => _selectedCategories.clear()),
@@ -3198,7 +3200,7 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
                   Expanded(
                     child: p.SearchField(
                       controller: _searchController,
-                      hintText: '搜索物品名称或分类…',
+                      hintText: AppLocalizations.of(context).searchItems,
                       onChanged: (v) => setState(() => _query = v),
                     ),
                   ),
@@ -3206,9 +3208,9 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
                   p.PopupAnchor(
                     targetBuilder: (open) => p.Chip(
                       label: switch (_sortMode) {
-                        'amount' => '按数量',
-                        'name' => '按名称',
-                        _ => '默认排序',
+                        'amount' => AppLocalizations.of(context).sortByAmount,
+                        'name' => AppLocalizations.of(context).sortByName,
+                        _ => AppLocalizations.of(context).defaultSort,
                       },
                       opensMenu: true,
                       onPressed: open,
@@ -3216,19 +3218,19 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
                     popupBuilder: (_) => p.PopupMenu(
                       items: [
                         p.PopupMenuItem(
-                          label: '默认排序',
+                          label: AppLocalizations.of(context).defaultSort,
                           checked: _sortMode == 'default',
                           onPressed: () =>
                               setState(() => _sortMode = 'default'),
                         ),
                         p.PopupMenuItem(
-                          label: '按数量降序',
+                          label: AppLocalizations.of(context).sortAmountDesc,
                           checked: _sortMode == 'amount',
                           onPressed: () =>
                               setState(() => _sortMode = 'amount'),
                         ),
                         p.PopupMenuItem(
-                          label: '按名称排序',
+                          label: AppLocalizations.of(context).sortByNameLabel,
                           checked: _sortMode == 'name',
                           onPressed: () => setState(() => _sortMode = 'name'),
                         ),
@@ -3242,16 +3244,16 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    '匹配物品 ${shown.length} 项',
+                    AppLocalizations.of(context).matchedItems(shown.length),
                     style: p.AppTextStyle.caption1
                         .of(context)
                         .copyWith(color: cs.onSurfaceVariant),
                   ),
                   p.SegmentedControl<String>(
                     size: p.TonalButtonSize.compact,
-                    segments: const [
-                      ('cards', '网格'),
-                      ('list', '列表'),
+                    segments: [
+                      ('cards', AppLocalizations.of(context).gridView),
+                      ('list', AppLocalizations.of(context).listView),
                     ],
                     value: _viewMode,
                     onChanged: (next) => setState(() => _viewMode = next),
@@ -3267,12 +3269,12 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
             items: [
               fl.ListItem(
                 title: Text(
-                  '没有匹配的库存物品',
+                  AppLocalizations.of(context).noMatchingItems,
                   style: TextStyle(color: cs.onSurfaceVariant),
                 ),
                 trailing: AppTextButton(
                   onPressed: clearFilters,
-                  child: const Text('重置筛选'),
+                  child: Text(AppLocalizations.of(context).resetFilters),
                 ),
               ),
             ],
@@ -3315,7 +3317,7 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
                                   Expanded(
                                     child: DashChip(
                                       label: item.group.isEmpty
-                                          ? '物品'
+                                          ? AppLocalizations.of(context).itemLabel
                                           : item.group,
                                       tone: DashChipTone.idle,
                                     ),
@@ -3360,7 +3362,7 @@ class _StorageInventoryPanelState extends State<StorageInventoryPanel> {
           )
         else
           p.generateSection(
-            title: '库存物品 (${shown.length})',
+            title: AppLocalizations.of(context).storageItems(shown.length),
             items: [
               for (final item in shown)
                 fl.ListItem(

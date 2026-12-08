@@ -8,8 +8,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+/** 下载错误仅携带安全的业务状态，不包含带凭据的链接。 / Download errors carry safe business status without credential-bearing URLs. */
+class ArtifactDownloadException(val notice: MirrorChyanNotice?, status: Int) :
+    IllegalStateException(notice?.let { "Mirror 酱下载失败：${it.name}" } ?: "Download HTTP $status")
 
 /** 下载和校验是一项事务，完整校验前不发布可安装文件。 / Download and verification form one transaction; unverified files are never installable. */
 class ArtifactDownloader(private val directory: File, private val client: OkHttpClient = OkHttpClient()) {
@@ -27,7 +32,12 @@ class ArtifactDownloader(private val directory: File, private val client: OkHttp
         _progress.value = Progress(0, expectedSize)
         try {
             client.newCall(request).execute().use { response ->
-                check(response.isSuccessful) { "Download HTTP ${response.code}" }
+                if (!response.isSuccessful) {
+                    val code = runCatching {
+                        Json.parseToJsonElement(response.peekBody(16_384).string()).jsonObject["code"]?.jsonPrimitive?.intOrNull
+                    }.getOrNull()
+                    throw ArtifactDownloadException(code?.takeIf { it != 0 }?.let(MirrorChyanNotice::fromCode), response.code)
+                }
                 val total = expectedSize ?: response.body.contentLength().takeIf { it >= 0 }
                 val digest = MessageDigest.getInstance("SHA-256")
                 var downloaded = 0L

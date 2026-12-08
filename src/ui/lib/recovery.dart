@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:prism_ui/prism_ui.dart' as p;
 
 import 'app_font.dart';
+import 'l10n.dart';
 import 'press_buttons.dart';
 
 typedef _UiReport = ({String message, String stack, bool needsReload});
@@ -74,7 +75,7 @@ class UiDiagnostics extends ChangeNotifier {
 
   _UiReport _record(String message, StackTrace? stack, bool needsReload) => (
     message: message,
-    stack: stack?.toString() ?? '无可用堆栈',
+    stack: stack?.toString() ?? '',
     needsReload: needsReload,
   );
 
@@ -227,21 +228,42 @@ class _DiagnosticDialog extends StatefulWidget {
   State<_DiagnosticDialog> createState() => _DiagnosticDialogState();
 }
 
+/// 降级界面文案：Localizations 不可用（早期构建异常或裸环境）时回退中文，
+/// 避免错误页自身再抛空指针。
+class _RecoveryText {
+  const _RecoveryText(this._l10n);
+
+  final AppLocalizations? _l10n;
+
+  String get recoveryTitle => _l10n?.recoveryTitle ?? '界面发生错误';
+  String get close => _l10n?.close ?? '关闭';
+  String get reloadUi => _l10n?.reloadUi ?? '重新加载界面';
+  String get copyStack => _l10n?.copyStack ?? '复制堆栈';
+  String get viewStack => _l10n?.viewStack ?? '查看堆栈';
+  String get collapseStack => _l10n?.collapseStack ?? '收起堆栈';
+  String get noStackAvailable => _l10n?.noStackAvailable ?? '无可用堆栈';
+  String get copiedDetails => _l10n?.copiedDetails ?? '已复制错误详情';
+  String get clipboardUnavailable => _l10n?.clipboardUnavailable ?? '无法访问剪贴板';
+}
+
 class _DiagnosticDialogState extends State<_DiagnosticDialog> {
   String? _copyStatus;
 
   Future<void> _copy() async {
     final report = widget.report;
+    final l10n = _RecoveryText(
+      Localizations.of<AppLocalizations>(context, AppLocalizations),
+    );
     String status;
     try {
       await Clipboard.setData(
         ClipboardData(text: '${report.message}\n\n${report.stack}'),
       );
-      status = '已复制错误详情';
+      status = l10n.copiedDetails;
     } on PlatformException {
-      status = '无法访问剪贴板';
+      status = l10n.clipboardUnavailable;
     } on MissingPluginException {
-      status = '无法访问剪贴板';
+      status = l10n.clipboardUnavailable;
     }
     if (mounted) setState(() => _copyStatus = status);
   }
@@ -250,6 +272,9 @@ class _DiagnosticDialogState extends State<_DiagnosticDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = _RecoveryText(
+      Localizations.of<AppLocalizations>(context, AppLocalizations),
+    );
     final colors = p.Theme.of(context).colorScheme;
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -277,7 +302,7 @@ class _DiagnosticDialogState extends State<_DiagnosticDialog> {
                           scopesRoute: true,
                           explicitChildNodes: true,
                           child: p.AlertDialog(
-                            title: '界面发生错误',
+                            title: l10n.recoveryTitle,
                             trailing: Icon(
                               Icons.error_outline_rounded,
                               color: colors.error,
@@ -286,11 +311,11 @@ class _DiagnosticDialogState extends State<_DiagnosticDialog> {
                               if (!widget.report.needsReload)
                                 AppTextButton(
                                   onPressed: widget.onClose,
-                                  child: const Text('关闭'),
+                                  child: Text(l10n.close),
                                 ),
                               AppTextButton(
                                 onPressed: widget.onReload,
-                                child: const Text('重新加载界面'),
+                                child: Text(l10n.reloadUi),
                               ),
                             ],
                             child: _PresentationProbe(
@@ -314,12 +339,12 @@ class _DiagnosticDialogState extends State<_DiagnosticDialog> {
                                               !_detailsExpanded,
                                         ),
                                         child: Text(
-                                          _detailsExpanded ? '收起堆栈' : '查看堆栈',
+                                          _detailsExpanded ? l10n.collapseStack : l10n.viewStack,
                                         ),
                                       ),
                                       AppTextButton(
                                         onPressed: _copy,
-                                        child: const Text('复制堆栈'),
+                                        child: Text(l10n.copyStack),
                                       ),
                                     ],
                                   ),
@@ -342,7 +367,9 @@ class _DiagnosticDialogState extends State<_DiagnosticDialog> {
                                           primary: false,
                                           padding: const EdgeInsets.all(12),
                                           child: Text(
-                                            widget.report.stack,
+                                            widget.report.stack.isEmpty
+                                                ? l10n.noStackAvailable
+                                                : widget.report.stack,
                                             style: TextStyle(
                                               fontSize: 12,
                                               height: 1.45,
@@ -405,6 +432,8 @@ class _FailureView extends StatelessWidget {
     final retry = context
         .dependOnInheritedWidgetOfExactType<_RecoveryScope>()
         ?.retry;
+    // 降级恢复页刻意用可空本地化查找:本地化层自身故障时仍能显示兜底文案。
+    final l10n = Localizations.of<AppLocalizations>(context, AppLocalizations);
     final colors = p.Theme.of(context).colorScheme;
     // 错误页只依赖基础组件，避免主题或本地化本身失败时再次抛错。
     return Directionality(
@@ -433,19 +462,19 @@ class _FailureView extends StatelessWidget {
                         color: colors.error,
                       ),
                       const SizedBox(height: 8),
-                      const Text('此处暂时无法显示，请重试。', textAlign: TextAlign.center),
+                      Text(l10n?.failureViewText ?? '此处暂时无法显示，请重试。', textAlign: TextAlign.center),
                       Wrap(
                         alignment: WrapAlignment.center,
                         children: [
                           if (retry != null)
                             _RecoveryAction(
-                              label: '重新加载',
+                              label: l10n?.reloadAction ?? '重新加载',
                               onTap: retry,
                               color: colors.primary,
                             ),
                           if (onDetails case final show?)
                             _RecoveryAction(
-                              label: '查看错误',
+                              label: l10n?.viewError ?? '查看错误',
                               onTap: show,
                               color: colors.primary,
                             ),

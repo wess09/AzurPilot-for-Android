@@ -1,0 +1,1111 @@
+{
+  "@@locale": "zh",
+  "appName": "AzurPilot",
+  "navOverview": "概览",
+  "navConfig": "配置",
+  "navStats": "统计",
+  "navDevice": "设备",
+  "navManage": "管理",
+  "localHost": "本机",
+  "remotePrefix": "远程",
+  "initCore": "正在初始化 Core…",
+  "devBuildNoticeTitle": "开发测试版",
+  "devBuildNoticeBody": "此版本为开发测试版，可能完全无法使用，建议回退到稳定版本。",
+  "devBuildNoticeAck": "我知道了",
+  "close": "关闭",
+  "cancel": "取消",
+  "confirm": "确定",
+  "save": "保存",
+  "refresh": "刷新",
+  "copy": "复制",
+  "clear": "清理",
+  "share": "分享",
+  "back": "返回",
+  "next": "下一步",
+  "done": "开始使用",
+  "skip": "跳过",
+  "loading": "加载中…",
+  "lockedTitle": "AzurPilot 已锁定",
+  "lockedSubtitle": "请验证生物识别或设备锁屏凭据以继续",
+  "lockedButton": "立即解锁",
+  "oobeWelcomeTitle": "欢迎使用 AzurPilot for Android",
+  "oobeWelcomeDesc": "无需电脑与 Root，在本地 PRoot Ubuntu 运行环境与虚拟屏中自动化碧蓝航线。",
+  "oobeLangTitle": "选择语言",
+  "oobeLegalTitle": "服务条款与隐私声明",
+  "oobeTerms": "服务条款",
+  "oobePrivacy": "隐私政策",
+  "oobeCommunityTitle": "重要社区约定",
+  "oobeCommunityDesc": "严禁在 AzurPilot 上游仓库（wess09/AzurPilot）及非本客户端交流群内反馈或咨询任何安卓端问题，违者将被相应社区封禁。",
+  "oobeCommunityAck": "我已阅读并理解上述说明",
+  "oobeThemeTitle": "外观与权限",
+  "oobeThemeDesc": "稍后在「管理 → 设备」中授与内置无线 ADB、Shizuku、Root 或主屏无障碍权限即可启动画面采集与触控。",
+  "themeSystem": "跟随系统",
+  "themeLight": "浅色",
+  "themeDark": "深色",
+  "oobeContinue": "继续",
+  "oobeTermsTitle": "使用须知与条款",
+  "oobePreferencesTitle": "偏好设置",
+  "oobePreferencesSubtitle": "随时可在管理页修改主题、外观与下载镜像",
+  "oobePrivilegeTitle": "运行权限",
+  "oobePrivilegeSubtitle": "用于创建虚拟屏及注入触控操作",
+  "oobeTutorialTitle": "快速上手",
+  "oobeTutorialSubtitle": "四个核心模块助你高效运行",
+  "oobeReadyTitle": "准备就绪",
+  "oobeReadySubtitle": "一切配置已完成，随时可以开始使用",
+  "oobeFollowSystem": "跟随系统",
+  "oobeAgreementIntro": "在开始使用前，请阅读以下使用条款与隐私说明。本应用完全免费开源，所有脚本与图像识别均在本地设备运行。",
+  "oobeAgreementRisk": "使用自动化工具可能存在账号合规风险，请自行评估并承担使用后果。",
+  "oobeAgreementAck": "我已阅读并同意《用户协议》与《隐私政策》",
+  "oobeNoLegal": "暂无协议文本。",
+  "oobeThemeMode": "主题模式",
+  "oobeMirrorSource": "下载镜像源",
+  "oobeMirrorCnb": "Cloud Native Build",
+  "oobeMirrorChyan": "Mirror酱",
+  "oobeMirrorCdk": "Mirror酱 CDK",
+  "oobeMirrorCdkSet": "已设置，点击修改",
+  "oobeMirrorCdkUnset": "未设置 CDK，点击获取",
+  "oobeMirrorCdkHint": "输入 CDK，留空清除",
+  "oobeMirrorCdkTip": "还没有 Mirror酱 CDK？点击「去获取 CDK」购买",
+  "oobeMirrorCdkGet": "去获取 CDK",
+  "oobeBackendTitle": "选择授权方式",
+  "oobeBackendShizuku": "Shizuku",
+  "oobeBackendRoot": "Root",
+  "oobePrivilegeReady": "权限已就绪",
+  "oobePrivilegeStatus": "权限状态",
+  "oobeGrantNow": "立即授权",
+  "oobeGranting": "授权中…",
+  "oobeGranted": "已授权",
+  "oobePending": "待授权",
+  "oobeTutorial1Title": "独立虚拟屏运行",
+  "oobeTutorial1Desc": "游戏在后台独立虚拟屏中运行，日常切换或使用其他应用互不打扰。",
+  "oobeTutorial2Title": "任务启停与监控",
+  "oobeTutorial2Desc": "在概览页随时查看调度器状态、资源曲线与实时运行日志。",
+  "oobeTutorial3Title": "悬浮控制条",
+  "oobeTutorial3Desc": "需要时可通过悬浮球快速暂停脚本、切换视图或返回主界面。",
+  "oobeTutorial4Title": "息屏挂机模式",
+  "oobeTutorial4Desc": "点击概览页右上角息屏入口可黑屏低功耗挂机，轻触屏幕即可唤醒。",
+  "oobeSummaryTitle": "当前配置摘要",
+  "oobeSummaryLanguage": "显示语言",
+  "oobeSummaryTheme": "主题模式",
+  "oobeSummaryBackend": "授权方式",
+  "oobeFirstLaunch": "首次启动将自动解压 Ubuntu 运行环境，耗时约 30 秒至 1 分钟，请保持应用在前台。",
+  "overviewTitle": "运行概览",
+  "overviewConnected": "已连接",
+  "overviewDisconnected": "尚未连接 AzurPilot",
+  "overviewRunning": "任务正在运行",
+  "overviewIdle": "准备就绪",
+  "startRunner": "开始任务",
+  "stopRunner": "停止任务",
+  "installRuntime": "安装 Runtime",
+  "runtimeInstallPageTitle": "安装运行环境",
+  "runtimeInstallAbout": "关于运行环境",
+  "runtimeInstallPreparing": "正在准备下载…",
+  "runtimeInstallDownloading": "正在下载运行环境",
+  "runtimeInstallUnpacking": "正在解压安装…",
+  "runtimeInstallUnpackingHint": "下载完成，正在校验并解压，请稍候。",
+  "runtimeInstallEntries": "已解包 {n} 项",
+  "@runtimeInstallEntries": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "runtimeInstallBundled": "使用安装包内置的运行环境，无需联网下载",
+  "runtimeInstallDone": "安装完成",
+  "runtimeInstallDoneHint": "运行环境已就绪，正在启动服务。",
+  "runtimeInstallFailed": "安装失败",
+  "runtimeInstallHint": "首次安装需要解包运行环境，请保持应用在前台；离开此页不会中断安装。",
+  "runtimeInstallBackground": "后台安装",
+  "runtimeInstallRetry": "重试",
+  "runtimeInstallStart": "开始安装",
+  "runtimeInstallReady": "运行环境已就绪",
+  "runtimeLabel": "运行环境",
+  "runtimeReinstall": "重新安装",
+  "startRuntime": "启动 Runtime",
+  "stopRuntime": "停止 Runtime",
+  "instances": "实例切换",
+  "tasksSchedule": "任务计划",
+  "runTaskNow": "单次运行",
+  "resourcesSummary": "资源概览",
+  "liveLogs": "实时日志",
+  "hotUpdate": "热更新",
+  "hotUpdateCheck": "检查热更新",
+  "hotUpdateApply": "应用热更新",
+  "hotUpdateAuto": "空闲时自动热更新",
+  "hotUpdateSummary": "检查源码与网页资源更新",
+  "hotUpdateRuntimeRequired": "请先启动本机运行环境",
+  "hotUpdateFullRequired": "依赖有变更，请更新完整运行环境",
+  "hotUpdateAvailable": "有可用的热更新",
+  "hotUpdateAvailableLocal": "有可用的热更新，网页将在本机编译",
+  "hotUpdateUnsupported": "当前运行环境暂不支持热更新",
+  "hotUpdateLatest": "源码已是最新版本",
+  "hotUpdateLocalBuildUnavailable": "当前运行环境无法本地编译网页，请更新完整运行环境",
+  "hotUpdateWorking": "正在处理热更新",
+  "hotUpdateFetching": "正在拉取源码",
+  "hotUpdateBuilding": "正在准备网页资源",
+  "hotUpdateCompilingLocally": "正在本机编译网页",
+  "hotUpdateRestarting": "正在重启运行环境",
+  "announcement": "系统公告",
+  "noAnnouncement": "暂无最新公告",
+  "configTitle": "配置与实例",
+  "configSubtitle": "实例管理、配置规整导入、Cloudflare 发布",
+  "instanceConfig": "实例配置",
+  "deploySettings": "AzurPilot 设置",
+  "newInstance": "新建实例",
+  "deleteInstance": "删除实例",
+  "importConfig": "导入/规整配置",
+  "exportConfig": "导出配置 JSON",
+  "importHint": "粘贴 AzurPilot（含桌面版）导出的 JSON 配置，将自动规整日期、数值区间与 Android 控制器参数。",
+  "importPatchCurrent": "规整并应用到当前实例",
+  "importCreateNamed": "导入为配置方案",
+  "startupRemember": "随 Runtime 自启动",
+  "statsTitle": "统计与指挥喵",
+  "statsSubtitle": "资源曲线、掉落实况、资源流向与指挥喵评分",
+  "statsCharts": "资源趋势",
+  "statsReport": "统计报表",
+  "statsFlows": "资源流水",
+  "statsMeowfficer": "指挥喵评分",
+  "refreshLoot": "刷新掉落",
+  "clearMeow": "清空评分报告",
+  "noData": "暂无数据，请先连接已运行实例",
+  "deviceTitle": "设备控制",
+  "deviceSubtitle": "虚拟屏、主屏无障碍、触控接管与电源工具",
+  "devicePrivilege": "授权与模式",
+  "deviceVdSettings": "虚拟屏参数",
+  "deviceVdApply": "应用分辨率/FPS",
+  "devicePowerTools": "亮屏、解锁与目标控制",
+  "deviceAdbPairing": "无线调试配对",
+  "deviceAdbNotify": "通知栏快捷配对",
+  "devicePreview": "屏幕画面（支持点击与拖拽滑动）",
+  "manageTitle": "管理与诊断",
+  "manageSubtitle": "连接、更新渠道、保活、悬浮与诊断工具",
+  "manageUpdates": "Runtime 与应用更新",
+  "manageMirrors": "下载镜像与 Mirror酱",
+  "manageKeepalive": "后台保活",
+  "manageOverlays": "悬浮控制、边框、息屏与小组件",
+  "manageSecurity": "安全锁定",
+  "manageOcr": "CoreML · MNN 推理引擎",
+  "manageLogsStorage": "日志管理与存储诊断",
+  "manageLicensesAbout": "开源许可与关于",
+  "testSampleOcr": "实测样本截图 (sample.png)",
+  "exportApLogs": "导出 AzurPilot 7日日志",
+  "exportHostLogs": "导出完整诊断包",
+  "cleanOldLogs": "清理 7 天前日志",
+  "clearCaches": "安全清理缓存",
+  "storageMeasure": "统计存储占用",
+  "pinWidgetControl": "添加控制面板小组件 (4x2)",
+  "pinWidgetQuick": "添加快捷开关小组件 (2x1)",
+  "screenSaverNow": "立即进入息屏运行",
+  "licensesSearch": "搜索组件名或 SPDX 协议…",
+  "connectionsTitle": "AzurPilot 连接",
+  "localDevice": "本机",
+  "connectionsHint": "扫码配对后，优先尝试直连，再尝试 P2P 和 Cloudflare",
+  "scanPairQr": "扫描配对二维码",
+  "backToLocal": "切回本机",
+  "reconnect": "重新连接",
+  "connectedNow": "当前连接",
+  "connectDevice": "连接此设备",
+  "removeLocalRecord": "移除本地记录",
+  "scanPairQrTitle": "扫描 AzurPilot 配对二维码",
+  "pairingNow": "正在配对…",
+  "openQrOnOtherDevice": "在另一台设备的 AzurPilot 中打开配对二维码",
+  "rescan": "重新扫描",
+  "recoveryTitle": "界面发生错误",
+  "reloadUi": "重新加载界面",
+  "collapseStack": "收起堆栈",
+  "viewStack": "查看堆栈",
+  "copyStack": "复制堆栈",
+  "copiedDetails": "已复制错误详情",
+  "clipboardUnavailable": "无法访问剪贴板",
+  "noStackAvailable": "无可用堆栈",
+  "failureViewText": "此处暂时无法显示，请重试。",
+  "reloadAction": "重新加载",
+  "viewError": "查看错误",
+  "finish": "完成",
+  "statusRunning": "运行中",
+  "statusStarting": "正在启动",
+  "statusReady": "已就绪",
+  "statusNotRunning": "未运行",
+  "statusLabel": "状态",
+  "tapToPause": "点击右侧按钮暂停任务",
+  "tapToStart": "点击右侧按钮启动调度",
+  "readyWithTasks": "已就绪 · {n} 个计划任务",
+  "connectingLocalService": "正在连接本机服务...",
+  "waitingService": "等待服务启动",
+  "customize": "自定义",
+  "customResourceDisplay": "自定义资源显示",
+  "allHiddenHint": "已全部隐藏，点击右上角「自定义」重新勾选",
+  "waitingScheduler": "正在等待服务与调度器连接...",
+  "noLogs": "暂无日志",
+  "@readyWithTasks": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "targetChangedError": "连接目标已改变，请重新操作",
+  "clientsUnavailable": "客户端列表暂不可用，请重试",
+  "settingsSavedRestart": "设置已保存，重启此 AzurPilot 后生效。",
+  "invalidPairInfo": "AP 返回了无效配对信息",
+  "invalidPairState": "AP 返回了无效配对状态",
+  "saveApPassword": "保存 AP 访问密码",
+  "apPasswordHint": "AzurPilot 访问密码（留空保持原值）",
+  "passwordSavedRestart": "密码已保存，重启此 AzurPilot 后生效。",
+  "cfTunnelReady": "Cloudflare 隧道已就绪",
+  "cfDeviceRegistered": "设备已注册，连接时建立 Cloudflare 隧道",
+  "cfCurrentState": "当前状态：{state}",
+  "cfRemoteAccess": "Cloudflare 远程访问",
+  "refreshStatus": "刷新状态",
+  "disableRemote": "关闭远程访问",
+  "enableCloudflare": "启用 Cloudflare",
+  "restartLocalRuntime": "重启本机运行环境",
+  "createPairQr": "生成配对二维码",
+  "recreatePairQr": "重新生成二维码",
+  "pairSuccess": "配对成功",
+  "qrExpired": "二维码已过期，请重新生成。",
+  "pairWithOtherDevice": "用另一台设备扫码配对，二维码五分钟内有效。",
+  "pairQrSemantic": "AzurPilot 一次性配对二维码",
+  "authorizedClients": "已授权客户端",
+  "noAuthorizedClients": "暂无已授权客户端",
+  "revokeAuth": "撤销授权",
+  "@cfCurrentState": {
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "allowNotificationOrSplit": "请允许通知，或使用分屏手动配对。",
+  "pairingNotifyOn": "配对通知已开启，请在系统无线调试中选择使用配对码配对。",
+  "embeddedActivated": "内置服务已激活",
+  "opFailedRetry": "操作失败，请重试",
+  "opFailedCheckAdb": "操作失败，请检查无线调试设置",
+  "embeddedShizukuTitle": "内置 Shizuku",
+  "connectingShort": "正在连接",
+  "externalShizukuGranted": "外部 Shizuku 已授权",
+  "notActivated": "尚未激活",
+  "noManagerNeeded": "无需另外安装管理器",
+  "activateBenefit": "激活后可使用虚拟屏、截图和触控。本次开机内支持离线重连，重启设备后需要重新激活。",
+  "startOrReconnect": "启动 / 离线重连",
+  "openDebugSettings": "打开系统调试设置",
+  "backToApp": "返回应用",
+  "devicePairing": "设备配对",
+  "pairingGuide": "开启无线调试，选择使用配对码配对。可在通知中输入，或分屏填写下面的配对端口和六位配对码。",
+  "legacyAdbGuide": "Android 9–10 请先通过电脑开启 ADB TCP 模式，再点击启动。",
+  "notifyQuickPair": "通知栏快捷配对",
+  "pairPort": "配对端口",
+  "pairCodeHint": "六位配对码",
+  "pairAndStart": "配对并启动",
+  "specifyConnectPort": "指定连接端口",
+  "wirelessConnectPort": "无线调试连接端口",
+  "connectPortExplain": "这里填写无线调试主页上的连接端口，与配对窗口中的配对端口不同。",
+  "connectAndStart": "连接并启动",
+  "authOnPrimaryTip": "游戏授权正在主屏进行",
+  "captureUpdatedTip": "已更新截图帧",
+  "selectGameVersion": "选择游戏版本",
+  "gameLaunchedTip": "游戏已在虚拟屏打开",
+  "launchRequestedTip": "已发起启动，请查看虚拟屏画面",
+  "gameClosedTip": "已关闭游戏",
+  "closeGameTitle": "关闭游戏？",
+  "closeGameBody": "将关闭游戏窗口，等待收尾后关闭虚拟屏。正在下载或解包时，请等待完成后再关闭。",
+  "forceQuitEllipsis": "强制结束…",
+  "exitNormally": "正常退出",
+  "forceQuitTitle": "强制结束游戏？",
+  "forceQuitBody": "仅在游戏卡死时使用。正在下载或解包资源时，请等待完成。",
+  "forceQuit": "强制结束",
+  "connectServiceFirstTip": "请先等待 AzurPilot 服务连接",
+  "taskTriggeredTip": "已触发：{label}",
+  "remoteDevice": "远程设备",
+  "remotePreviewOnlyHint": "远程连接仅支持画面预览，触控控制请在宿主设备使用",
+  "remotePreviewTitle": "远程画面预览",
+  "currentInstance": "当前实例：{instance}",
+  "noInstanceSelected": "未选择实例",
+  "updatedAt": "更新于 {time}",
+  "autoCaptureHint": "运行任务时自动回传最近截图",
+  "waitingRemoteReconnect": "等待远程连接恢复…",
+  "notConnectedShort": "未连接",
+  "previewing": "预览中",
+  "waitingFrame": "等待画面",
+  "autoRefreshPreview": "自动刷新预览",
+  "autoRefreshExplain": "每 3 秒通过 preview.capture 拉取最新帧",
+  "refreshNow": "立即刷新画面",
+  "decodeFailed": "画面解码失败，请刷新",
+  "remoteNotConnected": "远程设备未连接，请先检查连接状态",
+  "selectInstanceFirst": "请先在概览或配置中选择实例",
+  "noPreviewYet": "暂无预览画面，宿主运行任务后将在此显示",
+  "launchGame": "启动游戏",
+  "backToVirtual": "返回虚拟屏",
+  "loginOnPrimary": "在主屏登录",
+  "closeGame": "关闭游戏",
+  "semiAuto": "半自动点击",
+  "eventStory": "活动剧情",
+  "primaryAccessibilityHint": "当前为主屏无障碍模式，任务直接在手机主屏运行",
+  "vdReadyWaiting": "虚拟屏已就绪，等待游戏画面",
+  "gameNotStartedHint": "游戏未启动，点击下方启动游戏与虚拟屏",
+  "refreshFrame": "刷新画面",
+  "frameUnavailable": "画面暂不可用，请刷新",
+  "@taskTriggeredTip": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@currentInstance": {
+    "placeholders": {
+      "instance": {
+        "type": "String"
+      }
+    }
+  },
+  "@updatedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "connectionsAndPairing": "连接与配对",
+  "logViewer": "日志查看",
+  "storageSpace": "存储空间",
+  "settingsLabel": "设置",
+  "language": "语言",
+  "theme": "主题",
+  "virtualDisplaySection": "虚拟屏与显示",
+  "keepAliveSection": "后台与保活",
+  "updatesMirrorsSection": "更新与镜像",
+  "ocrEngine": "OCR 引擎",
+  "others": "其他",
+  "licensesTitle": "开源组件与许可",
+  "about": "关于",
+  "savedDevices": "已保存设备",
+  "tapToConnect": "点击连接此设备",
+  "remove": "移除",
+  "customAccentColor": "自定义主题色 (HEX)",
+  "themeMode": "主题模式",
+  "pureBlackMode": "纯黑模式",
+  "standardBlack": "标准",
+  "pureBlackLabel": "纯黑",
+  "accentColor": "主题色彩",
+  "liquidGlass": "液态玻璃",
+  "offLabel": "无",
+  "qualityStandard": "标准",
+  "qualityUltra": "极致",
+  "fontLabel": "字体",
+  "appFontLabel": "应用字体",
+  "textScale": "文本缩放",
+  "customLabel": "自定义",
+  "textScaleDesc": "应用内的文字将以这个大小显示",
+  "replayOobe": "重新体验欢迎向导",
+  "displayMode": "显示模式",
+  "modeLabel": "模式",
+  "vdMode": "虚拟屏",
+  "primaryA11yMode": "主屏无障碍",
+  "refreshRate": "刷新率",
+  "defaultLabel": "默认",
+  "screensaverWidgetsSection": "息屏与小组件",
+  "autoScreensaver": "任务启动时自动进入息屏运行",
+  "screensaverBrightness": "息屏亮度",
+  "pinControlRequested": "已请求系统固定 4x2 控制面板小组件",
+  "pinQuickRequested": "已请求系统固定 2x1 快捷开关小组件",
+  "pinUnsupported": "当前桌面启动器不支持自动固定，请在桌面手动添加",
+  "keepAlive": "后台保活",
+  "enableKeepAlive": "启用后台多重保活",
+  "batteryWhitelist": "电池优化白名单",
+  "overlayPermission": "悬浮窗权限",
+  "appLock": "应用锁",
+  "appLockDesc": "退后台或熄屏后需要重新验证",
+  "noLockCredentials": "设备未启用锁屏凭据",
+  "versionCheck": "版本与检查",
+  "hostVersion": "宿主版本",
+  "currentVersion": "当前",
+  "upToDate": "已最新",
+  "notChecked": "未检查",
+  "checkUpdates": "检查更新",
+  "updateRuntime": "更新 Runtime ({version})",
+  "installAppUpdate": "安装应用更新 ({version})",
+  "grantInstallPermission": "授予安装权限",
+  "downloadChannel": "下载渠道",
+  "autoCheck": "自动检查",
+  "dailyCheckUpdates": "每日定时检查更新",
+  "checkTime": "检查时间",
+  "cdkInputNew": "输入新 CDK 可覆盖，留空清除",
+  "cdkInputPlaceholder": "输入 Mirror酱 CDK",
+  "cdkSetShort": "已设置 CDK",
+  "cdkUpdateClear": "更新 / 清除 Mirror酱 CDK",
+  "cdkSet": "设置 Mirror酱 CDK",
+  "mnnStrategy": "MNN 推理策略",
+  "inferenceThreads": "推理线程",
+  "autoThreads": "自动线程",
+  "nThreads": "{n} 线程",
+  "inferencePrecision": "推理精度",
+  "fp16Label": "FP16 低精加速",
+  "highPrecision": "高精度",
+  "stdPrecision": "标准精度",
+  "viewLocalCrashLogs": "查看本地 / 崩溃日志",
+  "cleanedLogs": "已清理 {n} 份过期日志",
+  "storageRuntimeRootfs": "Ubuntu 运行环境",
+  "storagePythonDeps": "Python 依赖环境",
+  "storageRollback": "更新回滚备份",
+  "storageStaging": "更新暂存文件",
+  "storageDownloads": "运行环境下载包",
+  "storageApCode": "AzurPilot 核心代码",
+  "storageCache": "缓存数据",
+  "storageApk": "应用与安装包",
+  "storageNativeLibs": "原生运行库",
+  "storageLogs": "日志数据",
+  "storageConfig": "配置数据",
+  "storageScreenshots": "截图缓存",
+  "storageOcrModels": "OCR 模型缓存",
+  "storageOther": "其他数据",
+  "storageRuntimeRootfsDesc": "运行 AzurPilot 所需的系统环境与依赖",
+  "storageRollbackDesc": "版本升级保留的回退镜像，可安全删除释放空间",
+  "storageApCodeDesc": "脚本与自动化模块文件",
+  "storageCacheDesc": "运行时生成的临时缓存，清理不影响正常使用",
+  "storageApkDesc": "宿主应用程序本体资源",
+  "storageLogsDesc": "运行记录与错误诊断文件",
+  "measuring": "统计中",
+  "usedSpace": "已占用空间",
+  "cleanedCache": "已清理缓存 {size}",
+  "clearAction": "清理",
+  "deletedRollback": "已删除回滚备份 {size}",
+  "aboutDesc": "基于 PRoot Ubuntu 24.04、MNN OCR 与 Cloudflare Quick Tunnel 的独立安卓客户端。",
+  "versionLabel": "版本",
+  "licenseAgreement": "许可协议",
+  "localCrashLogs": "本地与崩溃日志",
+  "loadOlderLogs": "加载更早日志",
+  "noContent": "暂无内容",
+  "openComponents": "开源组件 ({n})",
+  "filterAll": "全部",
+  "filterCore": "核心",
+  "filterLibs": "依赖库",
+  "dragToSort": "拖拽排序",
+  "notSet": "未设置",
+  "emptyStorage": "空存储",
+  "storageChip": "存储",
+  "readOnly": "只读",
+  "noneSelected": "未选择",
+  "filterSyntax": "过滤语法",
+  "@updateRuntime": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@installAppUpdate": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@nThreads": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@cleanedLogs": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@openComponents": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@cleanedCache": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "@deletedRollback": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteLabel": "删除",
+  "confirmDeleteInstance": "确认删除实例 {inst}？",
+  "copiedInstanceJson": "已复制实例 {inst} 的配置 JSON 到剪贴板",
+  "sanitizedSavedTo": "已规整并保存到导入目录：{name}",
+  "sanitizedApplied": "已规整并应用 {changes} 项改动（{batches} 批）",
+  "importPresetNameHint": "导入方案名称（新建库条目时使用）",
+  "otherConfigSection": "其他配置",
+  "serviceRemoteSection": "服务与远程",
+  "deploySettingsDesc": "全局服务端与远程配对设置",
+  "reloadConfig": "重新读取配置",
+  "waitingConnectService": "等待连接 AzurPilot 服务…",
+  "readingConfigs": "正在读取配置列表…",
+  "viewFleetsHint": "查看 6 支水面舰队与 2 支潜艇编成",
+  "enabledLabel": "已启用",
+  "disabledLabel": "未启用",
+  "saveResultError": "保存结果异常，请重新读取配置",
+  "runTool": "运行 {title}",
+  "confirmRun": "确认运行",
+  "confirmRunBody": "将立即启动此工具任务并覆盖当前空闲调度，确认继续？",
+  "toolExecution": "工具执行",
+  "runToolOnceDesc": "立即单次执行此工具任务",
+  "quickTime": "快捷时间",
+  "runNow": "立即运行",
+  "setNow": "设为当前时间",
+  "resetTime": "重置时间 (2020-01-01)",
+  "jsonError": "JSON 格式错误: {error}",
+  "newInstanceDialog": "新建 AzurPilot 实例",
+  "@confirmDeleteInstance": {
+    "placeholders": {
+      "inst": {
+        "type": "String"
+      }
+    }
+  },
+  "@copiedInstanceJson": {
+    "placeholders": {
+      "inst": {
+        "type": "String"
+      }
+    }
+  },
+  "@sanitizedSavedTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@sanitizedApplied": {
+    "placeholders": {
+      "changes": {
+        "type": "int"
+      },
+      "batches": {
+        "type": "int"
+      }
+    }
+  },
+  "@runTool": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "@jsonError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "enterInteger": "请输入整数",
+  "enterNumber": "请输入有效数值",
+  "notAssigned": "未编成",
+  "unknownShip": "未知舰船",
+  "moodValue": "心情 {n}",
+  "scanControl": "扫描控制",
+  "scanUpdateMood": "扫描时更新心情",
+  "stopFleetScan": "停止舰队扫描",
+  "runFleetScan": "运行舰队扫描",
+  "scanningFleets": "正在扫描舰队编成…",
+  "fleetScanDesc": "扫描 6 支水面舰队与 2 支潜艇编队",
+  "processing": "处理中…",
+  "fleetScanFooter": "同一舰船不要在多个待命编队中重复编入。",
+  "fleetN": "第 {n} 舰队",
+  "vanguard": "先锋",
+  "mainFleet": "主力",
+  "subFleetN": "潜艇 {n} 队",
+  "submarine": "潜艇",
+  "meowReport": "指挥喵评分报告",
+  "loadingMeowReport": "正在加载评分报告…",
+  "noMeowResults": "暂无评分结果",
+  "meowCount": "共 {n} 只指挥喵",
+  "generatedAt": "生成时间：{time}",
+  "scorePoints": "{n} 分",
+  "meowDefault": "指挥喵",
+  "opsiSimulator": "大世界模拟器",
+  "simRunning": "模拟运行中",
+  "simState": "模拟器状态：{state}",
+  "simProgress": "进度：{completed} / {total}",
+  "simOutputEstimate": "模拟产出估算",
+  "simOutputResult": "侵蚀1: {cl1} · 指挥喵: {meow} · 作战币: {coin}",
+  "listSort": "列表排序",
+  "rawText": "原始文本",
+  "restoreDefaults": "恢复默认",
+  "rawPriorityExpr": "原始优先级表达式",
+  "saving": "保存中…",
+  "applyAndSave": "应用并保存",
+  "pinToTop": "置顶",
+  "@moodValue": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@fleetN": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@subFleetN": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@meowCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@generatedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@scorePoints": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@simState": {
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "@simProgress": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "@simOutputResult": {
+    "placeholders": {
+      "cl1": {
+        "type": "String"
+      },
+      "meow": {
+        "type": "String"
+      },
+      "coin": {
+        "type": "String"
+      }
+    }
+  },
+  "simOutputFull": "侵蚀1: {cl1} · 指挥喵: {meow} · AP: {ap} · 作战币: {coin}",
+  "@simOutputFull": {
+    "placeholders": {
+      "cl1": {
+        "type": "String"
+      },
+      "meow": {
+        "type": "String"
+      },
+      "ap": {
+        "type": "String"
+      },
+      "coin": {
+        "type": "String"
+      }
+    }
+  },
+  "setStartTime": "设置起始时间",
+  "setEndTime": "设置结束时间",
+  "metricSelect": "指标选择",
+  "onlyFirstItem": "仅看首项",
+  "fullscreenView": "全屏查看",
+  "noSampleData": "暂无采样数据，运行任务后自动记录",
+  "startAfterEndError": "起始时间不能晚于结束时间",
+  "chartHint": "点按或左右滑动图表可查看精确点位；双击清除准线，长按芯片可单独查看。",
+  "chartType": "图类型",
+  "candlestickOHLC": "K 线（开高低收）",
+  "candlestickPlusLine": "K 线 + 折线叠加",
+  "coloredRise": "涨跌染色曲线",
+  "lineChart": "折线",
+  "yAxisMode": "纵轴模式",
+  "unifiedAxis": "统一纵轴",
+  "dualAxis": "双 Y 轴分列",
+  "sampleGranularity": "采样粒度",
+  "perRecord": "每次记录",
+  "fiveMinutes": "5 分钟",
+  "oneHour": "1 小时",
+  "oneDay": "1 天",
+  "yAxisFromZero": "纵轴从 0 开始",
+  "timeRangeFilter": "时间范围筛选",
+  "allTime": "全部时间",
+  "earliest": "最早",
+  "latest": "最新",
+  "adjust": "调整",
+  "mainCandleSuffix": " · 主K线",
+  "overlaySuffix": " · 叠加线",
+  "noDataSuffix": " (无数据)",
+  "setAsMainCandle": "设为主K",
+  "latestValue": "最新值",
+  "rangeChange": "区间变化",
+  "maxValue": "最高值",
+  "minValue": "最低值",
+  "avgValue": "平均值",
+  "rawRecords": "原始记录",
+  "multiCompare": "多指标对比 ({n})",
+  "cardView": "卡片视图",
+  "compactRows": "紧凑行",
+  "mainCandleTag": " (主K线)",
+  "changeWithRange": "变化 {change} · {min}~{max}",
+  "noDataShort": "无数据",
+  "ohlcSummary": "{label}: 开 {open} · 高 {high} · 低 {low} · 收 {close} ({delta})",
+  "noFlowData": "当前筛选区间暂无资源流向数据",
+  "flowSankey": "资源流向桑基图",
+  "clearHighlight": "清除高亮",
+  "standardTable": "标准表格",
+  "compactRowsView": "紧凑行视图",
+  "rowsPerPage": "{n} 行/页",
+  "rowsPerPageN": "每页 {n} 行",
+  "exportTable": "导出表格",
+  "copyCsv": "复制 CSV",
+  "csvCopied": "已复制 CSV 到剪贴板",
+  "copyJson": "复制 JSON",
+  "tableCopied": "已复制表格数据到剪贴板",
+  "searchTable": "搜索表格内容…",
+  "noMatchingRecords": "暂无匹配记录",
+  "prevPage": "上一页",
+  "nextPage": "下一页",
+  "pageIndicator": "第 {current} / {total} 页",
+  "storageInventory": "仓库库存盘点",
+  "filterWithCount": "筛选 ({n})",
+  "filterLabel": "筛选",
+  "inStockTotal": "在库存 / 总计",
+  "notFound": "未发现",
+  "itemCategories": "物品分类",
+  "stockStatusMulti": "库存状态（多选）",
+  "inStockPositive": "在库 (>0)",
+  "zeroQuantity": "数量为 0",
+  "categoriesMulti": "物品分类（多选）",
+  "allCategories": "全部分类",
+  "searchItems": "搜索物品名称或分类…",
+  "sortByAmount": "按数量",
+  "sortByName": "按名称",
+  "defaultSort": "默认排序",
+  "sortAmountDesc": "按数量降序",
+  "sortByNameLabel": "按名称排序",
+  "matchedItems": "匹配物品 {n} 项",
+  "gridView": "网格",
+  "listView": "列表",
+  "noMatchingItems": "没有匹配的库存物品",
+  "resetFilters": "重置筛选",
+  "itemLabel": "物品",
+  "storageItems": "库存物品 ({n})",
+  "stockLabel": "库存补足",
+  "balanceLabel": "净结余",
+  "@multiCompare": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@changeWithRange": {
+    "placeholders": {
+      "change": {
+        "type": "String"
+      },
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "@ohlcSummary": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "open": {
+        "type": "String"
+      },
+      "high": {
+        "type": "String"
+      },
+      "low": {
+        "type": "String"
+      },
+      "close": {
+        "type": "String"
+      },
+      "delta": {
+        "type": "String"
+      }
+    }
+  },
+  "@rowsPerPage": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@rowsPerPageN": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@pageIndicator": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "@filterWithCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@matchedItems": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@storageItems": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "selectAll": "全选",
+  "resOil": "石油",
+  "resCoin": "物资",
+  "resGem": "钻石",
+  "resCube": "魔方",
+  "resActionPoint": "行动力",
+  "resCore": "核心",
+  "resMedal": "勋章",
+  "resMerit": "功勋",
+  "resGuildCoin": "舰团币",
+  "resYellowCoin": "作战补给凭证",
+  "resPurpleCoin": "特别兑换凭证",
+  "resChip": "心智单元",
+  "resFood": "后宅粮食",
+  "resFurnitureCoin": "家具币",
+  "resGachaTicket": "建造券",
+  "catResources": "资源趋势",
+  "catAction": "行动统计",
+  "catOpsi": "大型作战",
+  "catCommission": "委托统计",
+  "catShips": "舰船打捞",
+  "catLoot": "大世界掉落",
+  "catResearch": "科研分析",
+  "catStorage": "库存盘点",
+  "periodDayLabel": "近 N 天 / 今日",
+  "periodWeek": "本周",
+  "periodMonth": "指定月份",
+  "todayLabel": "今日",
+  "nearNDays": "近 {d} 天",
+  "daysUnit": "{d} 天",
+  "researchPhase1": "一期科研",
+  "researchPhase2": "二期科研",
+  "researchPhase3": "三期科研",
+  "researchPhase4": "四期科研",
+  "researchPhase5": "五期科研",
+  "researchPhase6": "六期科研",
+  "researchPhase7": "七期科研",
+  "researchPhase8": "八期科研",
+  "researchPhase9": "九期科研",
+  "researchConsumable": "消耗品",
+  "evConfirmed": "已确认",
+  "evRecognition": "识别",
+  "evObserved": "观测",
+  "evAdjustment": "校准",
+  "taskUnattributed": "未归因变更",
+  "taskOilControl": "油量控制",
+  "oilTargetInvalid": "目标油量需在 1000 - 24999 之间",
+  "oilControlSaved": "油量控制已保存",
+  "colTime": "时间",
+  "colResource": "资源",
+  "colTask": "任务",
+  "colOperation": "操作",
+  "colNetChange": "净变化",
+  "colEvidence": "确认",
+  "colMetric": "指标",
+  "colUnit": "单位",
+  "colValue": "数值",
+  "colSource": "来源",
+  "colNote": "备注",
+  "colIncome": "收入",
+  "colExpense": "支出",
+  "colCount": "次数",
+  "colStock": "当前库存",
+  "colCategory": "分类",
+  "colStatus": "状态",
+  "colAmount": "数量",
+  "copiedDemoFlows": "已复制示例流水 CSV ({n} 条)",
+  "copiedAllFlowsCsv": "已导出并复制全量流水 CSV ({n} 条)",
+  "tableDetailFallback": "明细表",
+  "copiedReportCsv": "已复制报表 CSV 到剪贴板",
+  "reportManagerTitle": "自定义报表分类与显示",
+  "showTrendChart": "显示趋势图表",
+  "showRawTable": "显示原始记录表",
+  "moveUp": "上移",
+  "moveDown": "下移",
+  "applyLabel": "应用",
+  "customFlowRangeTitle": "自定义流水时间区间",
+  "startTimeHint": "开始时间 (YYYY-MM-DD HH:MM)",
+  "endTimeHint": "结束时间 (YYYY-MM-DD HH:MM)",
+  "customRangeBothRequired": "自定义区间需同时填写开始和结束时间",
+  "clearMeowReportTitle": "清空指挥喵评分报告",
+  "confirmClear": "确认清空",
+  "clearMeowReportBody": "将删除当前实例已生成的评分报告文件，之后需重新运行「指挥喵评分」任务生成。",
+  "demoReportCleared": "已清空示例评分报告",
+  "meowReportCleared": "指挥喵评分报告已清空",
+  "exitDemoPreview": "退出示例预览",
+  "demoDataPreview": "示例数据预览",
+  "previewDemoData": "预览示例数据",
+  "previewDemoDesc": "填充模拟报表、流水与指挥喵评分以查看页面效果",
+  "tabCharts": "趋势",
+  "tabReport": "报表",
+  "tabFlows": "流水",
+  "tabMeow": "指挥喵",
+  "demoPreviewOn": "已开启示例数据预览（点击右上角烧瓶图标退出）",
+  "filterConditions": "筛选条件",
+  "resourceType": "资源类型",
+  "statPeriod": "统计周期",
+  "chartStyle": "图表样式",
+  "chartCandlestick": "K 线（开高低收）",
+  "chartStackedRise": "涨跌染色曲线",
+  "chartLine": "折线",
+  "noTrendData": "暂无趋势数据，运行任务后自动记录",
+  "latestNow": "当前最新",
+  "rangePeak": "区间峰值",
+  "reportFilters": "报表筛选",
+  "reportCategory": "报表分类",
+  "timeGranularity": "时间粒度",
+  "statDays": "统计天数",
+  "statMonth": "统计月份",
+  "monthLockedHint": "{month} · 仅「指定月份」粒度可切换",
+  "chipLocked": "已锁定",
+  "researchPhases": "科研期数",
+  "opsiTasks": "大世界任务",
+  "refreshingLoot": "正在刷新掉落…",
+  "customCategories": "自定义分类与显示",
+  "enabledOfTotal": "已启用 {enabled}/{total}",
+  "withSeries": "含序列",
+  "skipSeries": "跳过序列查询",
+  "exportReport": "导出报表",
+  "exportCsvSafe": "导出 CSV（防公式注入）",
+  "exportJson": "导出 JSON",
+  "copiedReportJson": "已复制报表 JSON",
+  "categoryTrendDetail": "{label} · 趋势与细节",
+  "rawRecordOf": "{label} · 原始记录",
+  "rawSampleRecords": "原始采样记录",
+  "noStatRecords": "当前时间范围暂无统计记录",
+  "backToMetricCards": "切回指标卡片",
+  "harvestMetrics": "{label} · 收获指标",
+  "coreHarvestMetrics": "核心收获指标",
+  "tableView": "表格模式",
+  "flowFilters": "流水筛选",
+  "timeRange": "时间范围",
+  "last24h": "近 24 小时",
+  "last7d": "近 7 天",
+  "last30d": "近 30 天",
+  "customRange": "自定义区间",
+  "taskFilter": "任务筛选",
+  "allTasks": "全部任务",
+  "exportFlows": "导出流水",
+  "exportingCsv": "正在分页导出 CSV…",
+  "exportAllFlowsCsvLabel": "导出全部流水 CSV",
+  "exportPageJson": "导出当前页 JSON",
+  "copiedFlowsJson": "已复制资源流水 JSON",
+  "allResources": "全部资源",
+  "taskChipLabel": "任务: {task}",
+  "oilControlTitle": "油量控制",
+  "enableOilControl": "启用油量控制",
+  "oilTargetLabel": "目标油量",
+  "unsavedSuffix": "（未保存）",
+  "setOilTargetTitle": "设置目标油量 (1000 - 24999)",
+  "oilTargetValidator": "请输入 1000 到 24999 之间的整数",
+  "savingLabel": "正在保存…",
+  "saveOilControl": "保存油量控制",
+  "chipPendingSave": "待保存",
+  "inventorySummaryTitle": "资源库存与收支汇总",
+  "searchResourceHint": "搜索资源名称…",
+  "resourceBalance": "资源收支",
+  "colCalibration": "校准",
+  "flowLedger": "流水明细 ({total})",
+  "byTaskAggregate": "按任务聚合",
+  "meowScoreTitle": "指挥喵评分 ({count})",
+  "refreshReport": "刷新报告",
+  "meowDisclaimer": "评分结果来自最近一次「指挥喵评分」任务，每 5 秒在前台自动同步；仅供参考，请结合实际配队需求取舍。",
+  "searchMeowHint": "搜索猫名、标签或备注…",
+  "sortScore": "按评分",
+  "sortLevel": "按等级",
+  "noMeowReport": "暂无评分报告",
+  "noMeowReportHint": "在「配置 → 工具 → 指挥喵评分」运行一次任务后即可自动展示结果",
+  "noMeowMatch": "没有匹配的指挥喵",
+  "scoreListHint": "评分列表（点击查看口径明细与洗点建议）",
+  "meowFallbackName": "指挥喵",
+  "chipMaxed": "满级",
+  "chipLockedShort": "已锁",
+  "chipInferred": "含推断",
+  "storageItemOverview": "物品概览",
+  "historyGranularity": "历史粒度",
+  "historyDays": "历史天数",
+  "itemHistoryTitle": "{name} · 历史库存",
+  "historyRecords": "历史记录",
+  "noItemHistory": "暂无该物品的历史库存记录",
+  "axisXFallback": "X 轴",
+  "axisYFallback": "Y 轴",
+  "rubricFallback": "口径",
+  "primaryRubricSuffix": "（主口径）",
+  "rubricSource": "口径出处：{source}",
+  "chipMaxLevelFull": "已满级",
+  "inferredWarning": "部分天赋为图像识别推断，建议在游戏内二次核对",
+  "rerollAdviceFallback": "洗点建议",
+  "otherRubrics": "其他参考口径 ({count})",
+  "talentsTitle": "天赋 ({count})",
+  "chipInferredShort": "推断",
+  "noHits": "无命中",
+  "sourceScreenshot": "来源截图：{source}",
+  "pointsInvested": "已投入点数：{points}",
+  "doneLabel": "完成",
+  "pointsCount": "{n} 点",
+  "nextPageOf": "下一页 ({pos}/{total})",
+  "scorePointsNum": "{score} 分"
+}

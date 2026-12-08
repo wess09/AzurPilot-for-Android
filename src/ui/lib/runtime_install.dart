@@ -74,13 +74,12 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
   /// 解压阶段的副标题只保留进度数字，不加任何解释性文案。
   /// The unpacking detail keeps the numbers only, no explanatory copy.
   String _extractDetail(
-    L10n l10n, {
+    AppLocalizations l10n, {
     required int entries,
     String? percent,
   }) {
     final parts = <String>[
-      if (entries > 0)
-        l10n.tr('runtime_install_entries').replaceFirst('{n}', '$entries'),
+      if (entries > 0) l10n.runtimeInstallEntries(entries),
       if (percent != null) '$percent%',
     ];
     return parts.join(' · ');
@@ -89,10 +88,10 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
   @override
   Widget build(BuildContext context) {
     final host = widget.host;
-    final l10n = L10n.of(context, host.state['localeTag'] as String?);
+    final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     return fl.Scaffold(
-      title: l10n.tr('runtime_install_page_title'),
+      title: l10n.runtimeInstallPageTitle,
       body: ListenableBuilder(
         listenable: host,
         builder: (context, _) {
@@ -127,21 +126,19 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
               installed && !downloading && !extracting && updates['busy'] != true;
 
           final (headline, detail) = switch ((failed, done)) {
-            (true, _) => (l10n.tr('runtime_install_failed'), error),
+            (true, _) => (l10n.runtimeInstallFailed, error),
             // 完成即自动返回概览，页面上不再堆一句说明。
             // The page pops right after completion, so no extra line is needed.
             (_, true) => (
-              l10n.tr(
-                _started ? 'runtime_install_done' : 'runtime_install_ready',
-              ),
+              _started ? l10n.runtimeInstallDone : l10n.runtimeInstallReady,
               '',
             ),
             _ when downloading => (
-              l10n.tr('runtime_install_downloading'),
+              l10n.runtimeInstallDownloading,
               totalKnown ? '${formatBytes(downloaded)} / ${formatBytes(total)}' : '',
             ),
             _ when extracting => (
-              l10n.tr('runtime_install_unpacking'),
+              l10n.runtimeInstallUnpacking,
               _extractDetail(
                 l10n,
                 entries: entries,
@@ -150,7 +147,7 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
                     : (extractProgress * 100).toStringAsFixed(0),
               ),
             ),
-            _ => (l10n.tr('runtime_install_preparing'), ''),
+            _ => (l10n.runtimeInstallPreparing, ''),
           };
 
           return ListView(
@@ -241,13 +238,11 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
                     ? () => Navigator.of(context).maybePop()
                     : () => unawaited(_begin()),
                 child: Text(
-                  l10n.tr(
-                    failed
-                        ? 'runtime_install_retry'
-                        : _started
-                        ? 'runtime_install_background'
-                        : 'runtime_install_start',
-                  ),
+                  failed
+                      ? l10n.runtimeInstallRetry
+                      : _started
+                      ? l10n.runtimeInstallBackground
+                      : l10n.runtimeInstallStart,
                 ),
               ),
             ],

@@ -8,6 +8,7 @@ import 'package:azurpilot_ui/l10n.dart';
 import 'package:azurpilot_ui/press_buttons.dart';
 import 'package:azurpilot_ui/recovery.dart';
 import 'package:azurpilot_ui/runtime_install.dart';
+import 'package:azurpilot_ui/embedded_shizuku.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,6 +63,47 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
+  testWidgets('embedded Shizuku pairs, connects, and clears pairing code', (tester) async {
+    final host = TestHost();
+    host.update({...baseState(), 'device': {'wirelessPairingSupported': true}});
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      calls.add(call);
+      return call.method == 'system.notificationPermission' ? 'true' : 'null';
+    });
+    await tester.binding.setSurfaceSize(const Size(800, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(p.PrismApp(
+      theme: lightTheme,
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) => p.ViewScope(
+        size: MediaQuery.sizeOf(context), isMobile: true, child: child!,
+      ),
+      home: EmbeddedShizukuPage(host: host),
+    ));
+    await tester.pumpAndSettle();
+    final fields = find.byType(p.TextFormField);
+    await tester.enterText(fields.at(0), '39001');
+    await tester.enterText(fields.at(1), '123456');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('配对并启动'));
+    await tester.pumpAndSettle();
+    final pair = calls.singleWhere((call) => call.method == 'pairAdb');
+    expect(jsonDecode(pair.arguments as String)['port'], 39001);
+    expect(jsonDecode(pair.arguments as String)['code'], '123456');
+    expect(tester.widget<p.TextFormField>(fields.at(1)).controller!.text, isEmpty);
+    await tester.tap(find.text('启动 / 离线重连'));
+    await tester.pumpAndSettle();
+    expect(calls.any((call) => call.method == 'activateAdb'), isTrue);
+    await tester.tap(find.text('通知栏快捷配对'));
+    await tester.pumpAndSettle();
+    expect(calls.any((call) => call.method == 'startAdbPairingNotification'), isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    host.dispose();
+  });
+
   testWidgets('runtime progress animates within each installation stage', (
     tester,
   ) async {
@@ -91,6 +133,9 @@ void main() {
     await tester.pumpWidget(
       p.PrismApp(
         theme: lightTheme,
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => p.ViewScope(
           size: MediaQuery.sizeOf(context),
           isMobile: true,
@@ -747,9 +792,10 @@ void main() {
       await tester.pumpWidget(AzurPilot(host: host));
       await tester.pumpAndSettle();
       final context = tester.element(find.byType(Workspace));
-      final dialog = openHostLogViewer(context, host, const L10n('zh-CN'));
+      final l10n = AppLocalizations.of(context);
+      final dialog = openHostLogViewer(context, host, l10n);
       await tester.pumpAndSettle();
-      Navigator.of(tester.element(find.text('本地与崩溃日志'))).pop();
+      Navigator.of(tester.element(find.text(l10n.localCrashLogs))).pop();
       await tester.pumpAndSettle();
       await dialog;
       tail.complete(jsonEncode({'text': 'late log', 'fromOffset': 0}));

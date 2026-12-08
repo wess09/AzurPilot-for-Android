@@ -184,7 +184,7 @@ class _ConfigurationState extends State<Configuration> {
   Future<void> create() async {
     final value = await p.showFloatingDialog<String>(
       context: context,
-      child: const p.InputDialog(title: '新建 AzurPilot 实例', value: ''),
+      child: p.InputDialog(title: AppLocalizations.of(context).newInstanceDialog, value: ''),
     );
     final result = value?.trim();
     if (result == null || result.isEmpty || !mounted) return;
@@ -203,21 +203,21 @@ class _ConfigurationState extends State<Configuration> {
     final confirmed = await p.showFloatingDialog<bool>(
       context: context,
       child: p.AlertDialog(
-        title: '删除实例',
+        title: AppLocalizations.of(context).deleteInstance,
         actions: [
           AppTextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(AppLocalizations.of(context).cancel),
           ),
           AppTextButton(
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(
-              '删除',
+              AppLocalizations.of(context).deleteLabel,
               style: TextStyle(color: p.Theme.of(context).colorScheme.error),
             ),
           ),
         ],
-        child: Text('确认删除实例 $inst？'),
+        child: Text(AppLocalizations.of(context).confirmDeleteInstance(inst)),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -237,13 +237,13 @@ class _ConfigurationState extends State<Configuration> {
       await copyTextToClipboard(
         const JsonEncoder.withIndent('  ').convert(exported),
       );
-      if (mounted) setState(() => feedback = '已复制实例 $inst 的配置 JSON 到剪贴板');
+      if (mounted) setState(() => feedback = AppLocalizations.of(context).copiedInstanceJson('$inst'));
     } catch (failure) {
       if (mounted) setState(() => error = '$failure');
     }
   }
 
-  Future<void> openImportSanitize(L10n l10n) async {
+  Future<void> openImportSanitize(AppLocalizations l10n) async {
     final content = TextEditingController();
     final name = TextEditingController(
       text: '${host.state['instance'] ?? 'imported'}_copy',
@@ -254,11 +254,11 @@ class _ConfigurationState extends State<Configuration> {
       context: context,
       child: StatefulBuilder(
         builder: (context, setLocal) => p.AlertDialog(
-          title: l10n.tr('import_config'),
+          title: l10n.importConfig,
           actions: [
             AppTextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: Text(l10n.tr('close')),
+              child: Text(l10n.close),
             ),
             if (!host.local)
               AppTextButton(
@@ -271,14 +271,14 @@ class _ConfigurationState extends State<Configuration> {
                     if (!context.mounted) return;
                     setLocal(() {
                       modalError = null;
-                      modalResult = '已规整并保存到导入目录：${name.text.trim()}';
+                      modalResult = AppLocalizations.of(context).sanitizedSavedTo(name.text.trim());
                     });
                   } catch (e) {
                     if (!context.mounted) return;
                     setLocal(() => modalError = '$e');
                   }
                 },
-                child: Text(l10n.tr('import_create_named')),
+                child: Text(l10n.importCreateNamed),
               ),
             if (host.state['instance'] != null)
               AppTextButton(
@@ -292,7 +292,7 @@ class _ConfigurationState extends State<Configuration> {
                     setLocal(() {
                       modalError = null;
                       modalResult =
-                          '已规整并应用 ${res['appliedChanges']} 项改动（${res['batches']} 批）';
+                          AppLocalizations.of(context).sanitizedApplied(dataNumber(res['appliedChanges']).toInt(), dataNumber(res['batches']).toInt());
                     });
                     await load();
                   } catch (e) {
@@ -300,14 +300,14 @@ class _ConfigurationState extends State<Configuration> {
                     setLocal(() => modalError = '$e');
                   }
                 },
-                child: Text(l10n.tr('import_patch_current')),
+                child: Text(l10n.importPatchCurrent),
               ),
           ],
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(l10n.tr('import_hint')),
+              Text(l10n.importHint),
               const SizedBox(height: 10),
               p.TextField(
                 controller: content,
@@ -320,8 +320,8 @@ class _ConfigurationState extends State<Configuration> {
               const SizedBox(height: 10),
               p.TextField(
                 controller: name,
-                decoration: const p.InputDecoration(
-                  hintText: '导入方案名称（新建库条目时使用）',
+                decoration: p.InputDecoration(
+                  hintText: AppLocalizations.of(context).importPresetNameHint,
                 ),
               ),
               if (modalError != null) ...[
@@ -381,18 +381,18 @@ class _ConfigurationState extends State<Configuration> {
         if ('$k' != 'Dashboard' && !seen.contains('$k')) '$k',
     ];
     if (remaining.isNotEmpty) {
-      sections.add((title: '其他配置', tasks: remaining));
+      sections.add((title: AppLocalizations.of(context).otherConfigSection, tasks: remaining));
     }
     return (sections: sections, toolTasks: toolTasks);
   }
 
-  Widget _buildServiceSection(L10n l10n) {
+  Widget _buildServiceSection(AppLocalizations l10n) {
     return p.generateSection(
-      title: '服务与远程',
+      title: AppLocalizations.of(context).serviceRemoteSection,
       items: [
         if (startup != null)
           fl.ListItem.toggle(
-            title: Text(l10n.tr('startup_remember')),
+            title: Text(l10n.startupRemember),
             value: startup?['enabled'] == true,
             onChanged: (enabled) async {
               final prev = startup?['enabled'];
@@ -413,8 +413,8 @@ class _ConfigurationState extends State<Configuration> {
             },
           ),
         fl.ListItem.open(
-          title: const Text('AzurPilot 设置'),
-          subtitle: const Text('全局服务端与远程配对设置'),
+          title: Text(AppLocalizations.of(context).deploySettings),
+          subtitle: Text(AppLocalizations.of(context).deploySettingsDesc),
           widget: _DeploySettingsSubPage(host: host),
         ),
       ],
@@ -502,7 +502,7 @@ class _ConfigurationState extends State<Configuration> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = L10n.of(context, host.state['localeTag'] as String?);
+    final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     final colors = DashColors.of(context);
     final values = dataMap(configuration?['values']);
@@ -515,24 +515,24 @@ class _ConfigurationState extends State<Configuration> {
       if (host.connected) ...[
         if (configuration != null) ...[
           p.PopupMenuItem(
-            label: l10n.tr('import_config'),
+            label: l10n.importConfig,
             onPressed: () => unawaited(openImportSanitize(l10n)),
           ),
           p.PopupMenuItem(
-            label: l10n.tr('export_config'),
+            label: l10n.exportConfig,
             onPressed: () => unawaited(exportConfig()),
           ),
         ],
         if (!host.local) ...[
-          p.PopupMenuItem(label: '新建实例', onPressed: () => unawaited(create())),
+          p.PopupMenuItem(label: AppLocalizations.of(context).newInstance, onPressed: () => unawaited(create())),
           if (dataList(host.state['instances']).length > 1)
             p.PopupMenuItem(
-              label: l10n.tr('delete_instance'),
+              label: l10n.deleteInstance,
               danger: true,
               onPressed: () => unawaited(deleteCurrent()),
             ),
         ],
-        p.PopupMenuItem(label: '重新读取配置', onPressed: () => unawaited(load())),
+        p.PopupMenuItem(label: AppLocalizations.of(context).reloadConfig, onPressed: () => unawaited(load())),
       ],
     ];
 
@@ -552,7 +552,7 @@ class _ConfigurationState extends State<Configuration> {
               ),
             ),
           p.generateSection(
-            title: !host.connected ? '等待连接 AzurPilot 服务…' : '正在读取配置列表…',
+            title: !host.connected ? AppLocalizations.of(context).waitingConnectService : AppLocalizations.of(context).readingConfigs,
             items: [
               for (var i = 0; i < 4; i++)
                 fl.ListItem(
@@ -607,10 +607,10 @@ class _ConfigurationState extends State<Configuration> {
                           key: ValueKey('task_open_$tk'),
                           title: Text(label('Task', tk, tk)),
                           subtitle: tk == 'FleetInfo'
-                              ? const Text('查看 6 支水面舰队与 2 支潜艇编成')
+                              ? Text(AppLocalizations.of(context).viewFleetsHint)
                               : sched.isNotEmpty
                               ? Text(
-                                  enabled ? '已启用' : '未启用',
+                                  enabled ? AppLocalizations.of(context).enabledLabel : AppLocalizations.of(context).disabledLabel,
                                   style: TextStyle(
                                     color: enabled
                                         ? colors.ok
@@ -647,7 +647,7 @@ class _ConfigurationState extends State<Configuration> {
     }
 
     return fl.Scaffold(
-      title: l10n.tr('config_title'),
+      title: l10n.configTitle,
       isLoading: loading && configuration == null,
       searchState: loadedConfig != null ? _searchState : null,
       menuItems: menuItems,
@@ -755,7 +755,9 @@ class _TaskSubPageState extends State<_TaskSubPage> {
         }),
       );
       if (res['revision'] == null) {
-        throw const FormatException('保存结果异常，请重新读取配置');
+        throw mounted
+            ? FormatException(AppLocalizations.of(context).saveResultError)
+            : const FormatException('unexpected save result');
       }
       if (mounted && widget.host.state['target'] == target) {
         configuration['revision'] = res['revision'];
@@ -790,18 +792,18 @@ class _TaskSubPageState extends State<_TaskSubPage> {
         context: Navigator.of(context, rootNavigator: true).context,
         child: Builder(
           builder: (dialogContext) => p.AlertDialog(
-            title: '运行 ${widget.title}',
+            title: AppLocalizations.of(context).runTool(widget.title),
             actions: [
               AppTextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('取消'),
+                child: Text(AppLocalizations.of(context).cancel),
               ),
               AppTextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('确认运行'),
+                child: Text(AppLocalizations.of(context).confirmRun),
               ),
             ],
-            child: const Text('将立即启动此工具任务并覆盖当前空闲调度，确认继续？'),
+            child: Text(AppLocalizations.of(context).confirmRunBody),
           ),
         ),
       );
@@ -845,11 +847,11 @@ class _TaskSubPageState extends State<_TaskSubPage> {
         OpsiSimulatorSection(host: widget.host),
       if (widget.isTool && widget.taskKey != 'OpsiSimulator')
         p.generateSection(
-          title: '工具执行',
+          title: AppLocalizations.of(context).toolExecution,
           items: [
             fl.ListItem(
-              title: Text('运行 ${widget.title}'),
-              subtitle: const Text('立即单次执行此工具任务'),
+              title: Text(AppLocalizations.of(context).runTool(widget.title)),
+              subtitle: Text(AppLocalizations.of(context).runToolOnceDesc),
               trailing: Icon(Icons.play_arrow_rounded, color: cs.primary),
               onTap: () => unawaited(runToolTask()),
             ),
@@ -1032,7 +1034,7 @@ class _DeploySettingsSubPageState extends State<_DeploySettingsSubPage> {
           if (group['key'] != 'RemoteAccess')
             p.generateSection(
               title:
-                  '${group['label'] ?? group['title'] ?? group['name'] ?? '设置'}',
+                  '${group['label'] ?? group['title'] ?? group['name'] ?? AppLocalizations.of(context).settingsLabel}',
               items: [
                 for (final field in dataRecords(group['fields']))
                   _buildSettingListItem(
@@ -1055,7 +1057,7 @@ class _DeploySettingsSubPageState extends State<_DeploySettingsSubPage> {
     ];
 
     return fl.Scaffold(
-      title: 'AzurPilot 设置',
+      title: AppLocalizations.of(context).deploySettings,
       isLoading: loading && settings == null,
       body: ListView(padding: fl.pageListPadding(context), children: items),
     );
@@ -1165,11 +1167,11 @@ Widget _buildSettingListItem({
         children: [
           Flexible(child: Text(label)),
           const SizedBox(width: 8),
-          const DashChip(label: '拖拽排序', tone: DashChipTone.ok),
+          DashChip(label: AppLocalizations.of(context).dragToSort, tone: DashChipTone.ok),
         ],
       ),
       subtitle: raw.isEmpty
-          ? const Text('未设置')
+          ? Text(AppLocalizations.of(context).notSet)
           : Text.rich(
               _FilterHighlightController.buildHighlightedSpan(
                 context: context,
@@ -1194,14 +1196,14 @@ Widget _buildSettingListItem({
       key: ValueKey('field_$fieldKey'),
       title: Text(label),
       subtitle: Text(
-        displayText.isEmpty || displayText == '{}' ? '空存储' : displayText,
+        displayText.isEmpty || displayText == '{}' ? AppLocalizations.of(context).emptyStorage : displayText,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: cs.onSurfaceVariant,
         ),
       ),
-      trailing: const DashChip(label: '存储', tone: DashChipTone.idle),
+      trailing: DashChip(label: AppLocalizations.of(context).storageChip, tone: DashChipTone.idle),
       onTap: () => unawaited(
         _showStorageDialog(
           context: context,
@@ -1228,7 +1230,7 @@ Widget _buildSettingListItem({
           color: cs.onSurfaceVariant,
         ),
       ),
-      trailing: const DashChip(label: '只读', tone: DashChipTone.idle),
+      trailing: DashChip(label: AppLocalizations.of(context).readOnly, tone: DashChipTone.idle),
       onTap: displayText.isEmpty
           ? null
           : () => unawaited(_showReadOnlyDialog(context, label, displayText)),
@@ -1238,7 +1240,7 @@ Widget _buildSettingListItem({
   if (type == 'multiselect' && optionList.isNotEmpty) {
     final selectedList = value is List ? value : const [];
     final summary = selectedList.isEmpty
-        ? '未选择'
+        ? AppLocalizations.of(context).noneSelected
         : [for (final item in selectedList) labelForOption(item)].join('、');
     return fl.ListItem(
       key: ValueKey('field_$fieldKey'),
@@ -1291,7 +1293,7 @@ Widget _buildSettingListItem({
       key: ValueKey('field_$fieldKey'),
       title: Text(label),
       subtitle: Text(
-        formatted.isEmpty ? '未设置' : formatted,
+        formatted.isEmpty ? AppLocalizations.of(context).notSet : formatted,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -1315,7 +1317,7 @@ Widget _buildSettingListItem({
     return fl.ListItem(
       key: ValueKey('field_$fieldKey'),
       title: Text(label),
-      subtitle: Text(raw.isEmpty ? '未设置' : '••••••••'),
+      subtitle: Text(raw.isEmpty ? AppLocalizations.of(context).notSet : '••••••••'),
       trailing: const GlyphIcon(Glyphs.chevronForward),
       onTap: disabled
           ? null
@@ -1339,7 +1341,7 @@ Widget _buildSettingListItem({
           Flexible(child: Text(label)),
           if (isFilter) ...[
             const SizedBox(width: 8),
-            const DashChip(label: '过滤语法', tone: DashChipTone.ok),
+            DashChip(label: AppLocalizations.of(context).filterSyntax, tone: DashChipTone.ok),
           ] else if (isYaml) ...[
             const SizedBox(width: 8),
             const DashChip(label: 'YAML', tone: DashChipTone.idle),
@@ -1347,7 +1349,7 @@ Widget _buildSettingListItem({
         ],
       ),
       subtitle: raw.isEmpty
-          ? const Text('未设置')
+          ? Text(AppLocalizations.of(context).notSet)
           : isFilter
           ? Text.rich(
               _FilterHighlightController.buildHighlightedSpan(
@@ -1393,7 +1395,7 @@ Widget _buildSettingListItem({
     key: ValueKey('field_$fieldKey'),
     title: Text(label),
     subtitle: Text(
-      raw.isEmpty ? '未设置' : raw,
+      raw.isEmpty ? AppLocalizations.of(context).notSet : raw,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     ),
@@ -1406,11 +1408,11 @@ Widget _buildSettingListItem({
     validator: (input) {
       final text = input ?? '';
       if (value is int && int.tryParse(text) == null) {
-        return '请输入整数';
+        return AppLocalizations.of(context).enterInteger;
       }
       if (value is num && value is! int) {
         final parsed = double.tryParse(text);
-        if (parsed == null || !parsed.isFinite) return '请输入有效数值';
+        if (parsed == null || !parsed.isFinite) return AppLocalizations.of(context).enterNumber;
       }
       return null;
     },
@@ -1445,11 +1447,11 @@ Future<void> _showReadOnlyDialog(
               unawaited(copyTextToClipboard(value));
               Navigator.of(dialogContext).pop();
             },
-            child: const Text('复制'),
+            child: Text(AppLocalizations.of(context).copy),
           ),
           AppTextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('关闭'),
+            child: Text(AppLocalizations.of(context).close),
           ),
         ],
         child: Row(
@@ -1491,11 +1493,11 @@ Future<void> _openMultiSelectDialog({
         actions: [
           AppTextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
+            child: Text(AppLocalizations.of(context).cancel),
           ),
           AppTextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('保存'),
+            child: Text(AppLocalizations.of(context).save),
           ),
         ],
         child: ConstrainedBox(
@@ -1552,7 +1554,7 @@ Future<void> _showStorageDialog({
                 unawaited(onClear());
               },
               child: Text(
-                '清空',
+                AppLocalizations.of(context).clearAction,
                 style: TextStyle(
                   color: p.Theme.of(dialogContext).colorScheme.error,
                 ),
@@ -1563,11 +1565,11 @@ Future<void> _showStorageDialog({
               unawaited(copyTextToClipboard(value));
               Navigator.of(dialogContext).pop();
             },
-            child: const Text('复制'),
+            child: Text(AppLocalizations.of(context).copy),
           ),
           AppTextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('关闭'),
+            child: Text(AppLocalizations.of(context).close),
           ),
         ],
         child: ConstrainedBox(
@@ -1611,11 +1613,11 @@ Future<void> _openDatetimeDialog({
         actions: [
           AppTextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
+            child: Text(AppLocalizations.of(context).cancel),
           ),
           AppTextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('保存'),
+            child: Text(AppLocalizations.of(context).save),
           ),
         ],
         child: p.TextField(
@@ -1626,7 +1628,7 @@ Future<void> _openDatetimeDialog({
             hintText: 'YYYY-MM-DD HH:MM:SS',
             suffixIcon: p.PopupAnchor(
               targetBuilder: (open) => AppIconButton(
-                tooltip: '快捷时间',
+                tooltip: AppLocalizations.of(context).quickTime,
                 onPressed: open,
                 icon: const Icon(Icons.more_horiz_rounded, size: 18),
               ),
@@ -1634,18 +1636,18 @@ Future<void> _openDatetimeDialog({
                 items: [
                   if (isNextRun)
                     p.PopupMenuItem(
-                      label: '立即运行',
+                      label: AppLocalizations.of(context).runNow,
                       onPressed: () {
                         controller.text = '';
                         Navigator.of(dialogContext).pop(true);
                       },
                     ),
                   p.PopupMenuItem(
-                    label: '设为当前时间',
+                    label: AppLocalizations.of(context).setNow,
                     onPressed: fillNow,
                   ),
                   p.PopupMenuItem(
-                    label: '重置时间 (2020-01-01)',
+                    label: AppLocalizations.of(context).resetTime,
                     onPressed: () => controller.text = '2020-01-01 00:00:00',
                   ),
                 ],
@@ -1679,11 +1681,11 @@ Future<void> _openPasswordDialog({
         actions: [
           AppTextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
+            child: Text(AppLocalizations.of(context).cancel),
           ),
           AppTextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('保存'),
+            child: Text(AppLocalizations.of(context).save),
           ),
         ],
         child: Row(
@@ -1743,11 +1745,11 @@ Future<void> _openRichEditorDialog({
         actions: [
           AppTextButton(
             onPressed: () => controller.clear(),
-            child: const Text('清空'),
+            child: Text(AppLocalizations.of(context).clearAction),
           ),
           AppTextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
+            child: Text(AppLocalizations.of(context).cancel),
           ),
           AppTextButton(
             onPressed: () {
@@ -1756,7 +1758,7 @@ Future<void> _openRichEditorDialog({
                 try {
                   parsedResult = jsonDecode(raw);
                 } catch (e) {
-                  setLocal(() => errorText = 'JSON 格式错误: $e');
+                  setLocal(() => errorText = AppLocalizations.of(context).jsonError('$e'));
                   return;
                 }
               } else {
@@ -1764,7 +1766,7 @@ Future<void> _openRichEditorDialog({
               }
               Navigator.of(dialogContext).pop(true);
             },
-            child: const Text('保存'),
+            child: Text(AppLocalizations.of(context).save),
           ),
         ],
         child: Column(

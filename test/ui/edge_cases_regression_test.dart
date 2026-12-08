@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:azurpilot_ui/app.dart';
 import 'package:azurpilot_ui/fl_ui/fl_ui.dart' as fl;
 import 'package:azurpilot_ui/host.dart';
+import 'package:azurpilot_ui/l10n.dart';
 import 'package:azurpilot_ui/stats_charts.dart';
 import 'package:azurpilot_ui/words.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
@@ -105,6 +106,7 @@ Widget _wrapChartTestApp(Widget child) {
     supportedLocales: const [Locale('zh', 'CN')],
     locale: const Locale('zh', 'CN'),
     localizationsDelegates: const [
+      AppLocalizations.delegate,
       WordsDelegate(),
       GlobalWidgetsLocalizations.delegate,
       GlobalMaterialLocalizations.delegate,

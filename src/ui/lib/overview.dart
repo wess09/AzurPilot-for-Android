@@ -171,7 +171,9 @@ class _OverviewState extends State<Overview> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420, maxHeight: 540),
             child: StatefulBuilder(
-              builder: (context, setLocal) => p.Card(
+              builder: (context, setLocal) {
+                final l10n = AppLocalizations.of(context);
+                return p.Card(
                 inert: true,
                 padding: const EdgeInsets.all(20),
                 child: Column(
@@ -182,7 +184,7 @@ class _OverviewState extends State<Overview> {
                       children: [
                         Expanded(
                           child: Text(
-                            '自定义资源显示',
+                            l10n.customResourceDisplay,
                             style: p.AppTextStyle.headline.of(
                               context,
                               emphasized: true,
@@ -191,7 +193,7 @@ class _OverviewState extends State<Overview> {
                         ),
                         AppTextButton(
                           onPressed: () => Navigator.of(context).pop(),
-                          child: const Text('完成'),
+                          child: Text(l10n.finish),
                         ),
                       ],
                     ),
@@ -254,7 +256,8 @@ class _OverviewState extends State<Overview> {
                     ),
                   ],
                 ),
-              ),
+              );
+              },
             ),
           ),
         ),
@@ -281,7 +284,7 @@ class _OverviewState extends State<Overview> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = L10n.of(context, host.state['localeTag'] as String?);
+    final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     final colors = DashColors.of(context);
     final overviewStatus = '${host.overview['status'] ?? ''}';
@@ -309,18 +312,18 @@ class _OverviewState extends State<Overview> {
     }
 
     final (chipLabel, chipTone) = running
-        ? ('运行中', DashChipTone.ok)
+        ? (l10n.statusRunning, DashChipTone.ok)
         : (runtimeStarting || busy)
-        ? ('正在启动', DashChipTone.warn)
+        ? (l10n.statusStarting, DashChipTone.warn)
         : host.connected
-        ? ('已就绪', DashChipTone.ok)
-        : ('未运行', DashChipTone.idle);
+        ? (l10n.statusReady, DashChipTone.ok)
+        : (l10n.statusNotRunning, DashChipTone.idle);
 
     return Sheet(
-      title: l10n.tr('nav_overview'),
+      title: l10n.navOverview,
       subtitle: host.local
           ? ''
-          : '${l10n.tr('remote_prefix')} · ${host.state['name']}',
+          : '${l10n.remotePrefix} · ${host.state['name']}',
       children: [
         // 1. 状态 Hero 卡
         DashCard(
@@ -365,7 +368,7 @@ class _OverviewState extends State<Overview> {
                         children: [
                           DashHeader(
                             icon: Icons.monitor_heart_outlined,
-                            title: '状态',
+                            title: l10n.statusLabel,
                             leading: [
                               DashChip(
                                 label: chipLabel,
@@ -376,7 +379,7 @@ class _OverviewState extends State<Overview> {
                             trailing: [
                               if (host.local)
                                 AppIconButton(
-                                  tooltip: l10n.tr('screen_saver_now'),
+                                  tooltip: l10n.screenSaverNow,
                                   onPressed: host.showScreenSaver,
                                   icon: const Icon(
                                     Icons.bedtime_outlined,
@@ -406,7 +409,7 @@ class _OverviewState extends State<Overview> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      running ? '运行中' : 'AzurPilot',
+                                      running ? l10n.statusRunning : 'AzurPilot',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: p.AppTextStyle.title2.of(
@@ -417,14 +420,14 @@ class _OverviewState extends State<Overview> {
                                     const SizedBox(height: 3),
                                     Text(
                                       running
-                                          ? '点击右侧按钮暂停任务'
+                                          ? l10n.tapToPause
                                           : host.connected
                                           ? (tasks.isEmpty
-                                                ? '点击右侧按钮启动调度'
-                                                : '已就绪 · ${tasks.length} 个计划任务')
+                                                ? l10n.tapToStart
+                                                : l10n.readyWithTasks(tasks.length))
                                           : runtimeStarting
-                                          ? '正在连接本机服务...'
-                                          : '等待服务启动',
+                                          ? l10n.connectingLocalService
+                                          : l10n.waitingService,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: p.AppTextStyle.caption1
@@ -476,7 +479,7 @@ class _OverviewState extends State<Overview> {
               children: [
                 DashHeader(
                   icon: Icons.download_for_offline_outlined,
-                  title: l10n.tr('runtime_label'),
+                  title: l10n.runtimeLabel,
                 ),
                 const SizedBox(height: 12),
                 AppFilledButton(
@@ -485,7 +488,7 @@ class _OverviewState extends State<Overview> {
                   onPressed: () =>
                       _openRuntimeInstall(autoStart: !installed && !updatesBusy),
                   child: Text(
-                    l10n.tr(installed ? 'runtime_reinstall' : 'install_runtime'),
+                    installed ? l10n.runtimeReinstall : l10n.installRuntime,
                   ),
                 ),
               ],
@@ -500,7 +503,7 @@ class _OverviewState extends State<Overview> {
               children: [
                 DashHeader(
                   icon: Icons.layers_outlined,
-                  title: l10n.tr('instances'),
+                  title: l10n.instances,
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -536,15 +539,15 @@ class _OverviewState extends State<Overview> {
               children: [
                 DashHeader(
                   icon: Icons.inventory_2_outlined,
-                  title: l10n.tr('resources_summary'),
+                  title: l10n.resourcesSummary,
                   trailing: [
                     if (resources.isNotEmpty)
                       AppTextButton(
                         onPressed: () => _openResourceCustomizer(resources),
-                        child: const Text('自定义'),
+                        child: Text(l10n.customize),
                       )
                     else
-                      const DashChip(label: '加载中', tone: DashChipTone.idle),
+                      DashChip(label: l10n.loading, tone: DashChipTone.idle),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -605,7 +608,7 @@ class _OverviewState extends State<Overview> {
                       ];
                       if (visibleResources.isEmpty) {
                         return Text(
-                          '已全部隐藏，点击右上角「自定义」重新勾选',
+                          l10n.allHiddenHint,
                           style: p.AppTextStyle.caption1
                               .of(context)
                               .copyWith(color: cs.onSurfaceVariant),
@@ -690,13 +693,13 @@ class _OverviewState extends State<Overview> {
               children: [
                 DashHeader(
                   icon: Icons.campaign_outlined,
-                  title: '${announcement!['title'] ?? l10n.tr('announcement')}',
+                  title: '${announcement!['title'] ?? l10n.announcement}',
                   trailing: [
                     AppTextButton(
                       onPressed: loadingAnnouncement
                           ? null
                           : () => _loadAnnouncement(true),
-                      child: Text(l10n.tr('refresh')),
+                      child: Text(l10n.refresh),
                     ),
                   ],
                 ),
@@ -714,10 +717,10 @@ class _OverviewState extends State<Overview> {
               children: [
                 DashHeader(
                   icon: Icons.schedule_rounded,
-                  title: l10n.tr('tasks_schedule'),
+                  title: l10n.tasksSchedule,
                   trailing: [
                     if (tasks.isEmpty)
-                      const DashChip(label: '加载中', tone: DashChipTone.idle),
+                      DashChip(label: l10n.loading, tone: DashChipTone.idle),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -795,7 +798,7 @@ class _OverviewState extends State<Overview> {
             children: [
               DashHeader(
                 icon: Icons.terminal_rounded,
-                title: l10n.tr('live_logs'),
+                title: l10n.liveLogs,
               ),
               const SizedBox(height: 10),
               DashBlock(
@@ -803,7 +806,7 @@ class _OverviewState extends State<Overview> {
                 child: host.connected
                     ? LogLines(host: host)
                     : Text(
-                        '正在等待服务与调度器连接...',
+                        l10n.waitingScheduler,
                         style: p.AppTextStyle.caption1
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -840,7 +843,7 @@ class LogLines extends StatelessWidget {
     final entries = raw.length > 100 ? raw.sublist(raw.length - 100) : raw;
     if (entries.isEmpty) {
       return Text(
-        '暂无日志',
+        AppLocalizations.of(context).noLogs,
         style: p.AppTextStyle.caption1
             .of(context)
             .copyWith(color: cs.onSurfaceVariant),

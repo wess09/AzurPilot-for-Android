@@ -7,6 +7,7 @@ import 'package:prism_ui/prism_ui.dart' as p;
 
 import 'dashboard_kit.dart';
 import 'data.dart';
+import 'l10n.dart';
 import 'fl_ui/fl_ui.dart' as fl;
 import 'host.dart';
 import 'press_buttons.dart';
@@ -172,7 +173,7 @@ class _FleetInfoSubPageState extends State<FleetInfoSubPage> {
         fl.ListItem(
           title: Text(columnLabel),
           subtitle: Text(
-            '未编成',
+            AppLocalizations.of(context).notAssigned,
             style: TextStyle(color: cs.onSurfaceVariant),
           ),
         ),
@@ -189,7 +190,7 @@ class _FleetInfoSubPageState extends State<FleetInfoSubPage> {
               );
             }
             if (ship is Map) {
-              final name = '${ship['name'] ?? '未知舰船'}';
+              final name = '${ship['name'] ?? AppLocalizations.of(context).unknownShip}';
               final level = ship['level'];
               final emotion = ship['emotion'];
               final slot = ship['slot'];
@@ -197,7 +198,7 @@ class _FleetInfoSubPageState extends State<FleetInfoSubPage> {
                 columnLabel,
                 if (slot != null) '#$slot',
                 if (level != null) 'Lv.$level',
-                if (emotion != null) '心情 $emotion',
+                if (emotion != null) AppLocalizations.of(context).moodValue(dataNumber(emotion).toInt()),
               ];
               return fl.ListItem(
                 title: Text(name),
@@ -229,18 +230,18 @@ class _FleetInfoSubPageState extends State<FleetInfoSubPage> {
               child: p.SelectableText(error!, style: TextStyle(color: cs.error)),
             ),
           p.generateSection(
-            title: '扫描控制',
+            title: AppLocalizations.of(context).scanControl,
             items: [
               fl.ListItem.toggle(
-                title: const Text('扫描时更新心情'),
+                title: Text(AppLocalizations.of(context).scanUpdateMood),
                 value: _updateEmotion,
                 onChanged: busy ? null : _setUpdateEmotion,
               ),
               fl.ListItem(
-                title: Text(_isScanning ? '停止舰队扫描' : '运行舰队扫描'),
-                subtitle: Text(_isScanning ? '正在扫描舰队编成…' : '扫描 6 支水面舰队与 2 支潜艇编队'),
+                title: Text(_isScanning ? AppLocalizations.of(context).stopFleetScan : AppLocalizations.of(context).runFleetScan),
+                subtitle: Text(_isScanning ? AppLocalizations.of(context).scanningFleets : AppLocalizations.of(context).fleetScanDesc),
                 trailing: busy
-                    ? const Text('处理中…')
+                    ? Text(AppLocalizations.of(context).processing)
                     : Icon(
                         _isScanning
                             ? Icons.stop_rounded
@@ -250,30 +251,30 @@ class _FleetInfoSubPageState extends State<FleetInfoSubPage> {
                 onTap: busy ? null : () => unawaited(_toggleScan()),
               ),
             ],
-            footer: '同一舰船不要在多个待命编队中重复编入。',
+            footer: AppLocalizations.of(context).fleetScanFooter,
           ),
           for (var n = 1; n <= 6; n++)
             p.generateSection(
-              title: '第 $n 舰队',
+              title: AppLocalizations.of(context).fleetN(n),
               items: [
                 ..._buildFleetColumnItems(
                   context,
-                  '先锋',
+                  AppLocalizations.of(context).vanguard,
                   vanguard['$n'],
                 ),
                 ..._buildFleetColumnItems(
                   context,
-                  '主力',
+                  AppLocalizations.of(context).mainFleet,
                   main['$n'],
                 ),
               ],
             ),
           for (var n = 1; n <= 2; n++)
             p.generateSection(
-              title: '潜艇 $n 队',
+              title: AppLocalizations.of(context).subFleetN(n),
               items: _buildFleetColumnItems(
                 context,
-                '潜艇',
+                AppLocalizations.of(context).submarine,
                 sub['$n'],
               ),
             ),
@@ -351,18 +352,18 @@ class _MeowfficerScoreSectionState extends State<MeowfficerScoreSection> {
     final cs = p.Theme.of(context).colorScheme;
     final cats = dataRecords(report?['cats']).toList();
     return p.generateSection(
-      title: '指挥喵评分报告',
+      title: AppLocalizations.of(context).meowReport,
       items: [
         fl.ListItem(
           title: Text(
             loading
-                ? '正在加载评分报告…'
+                ? AppLocalizations.of(context).loadingMeowReport
                 : cats.isEmpty
-                ? '暂无评分结果'
-                : '共 ${cats.length} 只指挥喵',
+                ? AppLocalizations.of(context).noMeowResults
+                : AppLocalizations.of(context).meowCount(cats.length),
           ),
           subtitle: report?['generatedAt'] != null
-              ? Text('生成时间：${report!['generatedAt']}')
+              ? Text(AppLocalizations.of(context).generatedAt('${report!['generatedAt']}'))
               : null,
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
@@ -370,11 +371,11 @@ class _MeowfficerScoreSectionState extends State<MeowfficerScoreSection> {
               if (cats.isNotEmpty)
                 AppTextButton(
                   onPressed: clearing ? null : () => unawaited(_clear()),
-                  child: Text('清空', style: TextStyle(color: cs.error)),
+                  child: Text(AppLocalizations.of(context).clearAction, style: TextStyle(color: cs.error)),
                 ),
               AppTextButton(
                 onPressed: loading ? null : () => unawaited(_load()),
-                child: const Text('刷新'),
+                child: Text(AppLocalizations.of(context).refresh),
               ),
             ],
           ),
@@ -393,11 +394,11 @@ class _MeowfficerScoreSectionState extends State<MeowfficerScoreSection> {
                 final subtitleParts = <String>[
                   if (cat['level'] != null) 'Lv.${cat['level']}',
                   if (tier.isNotEmpty) tier,
-                  if (score != null) '$score 分',
+                  if (score != null) AppLocalizations.of(context).scorePoints(dataNumber(score).toInt()),
                   if (advice != null && '$advice'.isNotEmpty) '$advice',
                 ];
                 return fl.ListItem(
-                  title: Text('${cat['cat'] ?? '指挥喵'}'),
+                  title: Text('${cat['cat'] ?? AppLocalizations.of(context).meowDefault}'),
                   subtitle: subtitleParts.isEmpty
                       ? null
                       : Text(
@@ -492,15 +493,15 @@ class _OpsiSimulatorSectionState extends State<OpsiSimulatorSection> {
     final result = dataMap(data?['result']);
 
     return p.generateSection(
-      title: '大世界模拟器',
+      title: AppLocalizations.of(context).opsiSimulator,
       items: [
         fl.ListItem(
-          title: Text(running ? '模拟运行中' : '模拟器状态：${data?['state'] ?? '空闲'}'),
+          title: Text(running ? AppLocalizations.of(context).simRunning : AppLocalizations.of(context).simState('${data?['state'] ?? ''}')),
           subtitle: (total != null && total != 0)
-              ? Text('进度：$completed / $total')
+              ? Text(AppLocalizations.of(context).simProgress(dataNumber(completed).toInt(), dataNumber(total).toInt()))
               : null,
           trailing: busy
-              ? const Text('处理中…')
+              ? Text(AppLocalizations.of(context).processing)
               : Icon(
                   running ? Icons.stop_rounded : Icons.play_arrow_rounded,
                   color: cs.primary,
@@ -509,12 +510,14 @@ class _OpsiSimulatorSectionState extends State<OpsiSimulatorSection> {
         ),
         if (result.isNotEmpty)
           fl.ListItem(
-            title: const Text('模拟产出估算'),
+            title: Text(AppLocalizations.of(context).simOutputEstimate),
             subtitle: Text(
-              '侵蚀1: ${result['cl1Count'] ?? '-'} · '
-              '指挥喵: ${result['meowCount'] ?? '-'} · '
-              'AP: ${result['ap'] ?? '-'} · '
-              '作战币: ${result['coin'] ?? '-'}',
+              AppLocalizations.of(context).simOutputFull(
+                '${result['cl1Count'] ?? '-'}',
+                '${result['meowCount'] ?? '-'}',
+                '${result['ap'] ?? '-'}',
+                '${result['coin'] ?? '-'}',
+              ),
             ),
           ),
       ],
@@ -599,7 +602,7 @@ class _TaskPrioritySubPageState extends State<TaskPrioritySubPage> {
       title: widget.title,
       actions: [
         AppIconButton(
-          tooltip: rawMode ? '列表排序' : '原始文本',
+          tooltip: rawMode ? AppLocalizations.of(context).listSort : AppLocalizations.of(context).rawText,
           onPressed: () => setState(() {
             if (!rawMode) rawController.text = _format(tasks);
             rawMode = !rawMode;
@@ -611,7 +614,7 @@ class _TaskPrioritySubPageState extends State<TaskPrioritySubPage> {
         ),
         if (widget.defaultValue != null)
           AppIconButton(
-            tooltip: '恢复默认',
+            tooltip: AppLocalizations.of(context).restoreDefaults,
             onPressed: saving
                 ? null
                 : () => unawaited(_commit(_parse(widget.defaultValue!))),
@@ -628,7 +631,7 @@ class _TaskPrioritySubPageState extends State<TaskPrioritySubPage> {
                     child: Text(error!, style: TextStyle(color: cs.error)),
                   ),
                 p.generateSection(
-                  title: '原始优先级表达式',
+                  title: AppLocalizations.of(context).rawPriorityExpr,
                   items: [
                     Padding(
                       padding: const EdgeInsets.all(14),
@@ -650,7 +653,7 @@ class _TaskPrioritySubPageState extends State<TaskPrioritySubPage> {
                                 : () => unawaited(
                                     _commit(_parse(rawController.text)),
                                   ),
-                            child: Text(saving ? '保存中…' : '应用并保存'),
+                            child: Text(saving ? AppLocalizations.of(context).saving : AppLocalizations.of(context).applyAndSave),
                           ),
                         ],
                       ),
@@ -710,7 +713,7 @@ class _TaskPrioritySubPageState extends State<TaskPrioritySubPage> {
                         ),
                         if (index > 0)
                           AppIconButton(
-                            tooltip: '置顶',
+                            tooltip: AppLocalizations.of(context).pinToTop,
                             onPressed: saving
                                 ? null
                                 : () {

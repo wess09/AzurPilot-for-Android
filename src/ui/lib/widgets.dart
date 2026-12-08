@@ -1,3 +1,4 @@
+import 'l10n.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as p;
@@ -356,8 +357,8 @@ class CdkDialog extends StatefulWidget {
     required this.getLabel,
     required this.onGet,
     this.hintText,
-    this.cancelLabel = '取消',
-    this.submitLabel = '保存',
+    this.cancelLabel,
+    this.submitLabel,
   });
 
   final String title;
@@ -367,8 +368,9 @@ class CdkDialog extends StatefulWidget {
   final String getLabel;
   final VoidCallback onGet;
   final String? hintText;
-  final String cancelLabel;
-  final String submitLabel;
+  /// 缺省时按界面语言取「取消/保存」。/ Falls back to localized Cancel/Save when null.
+  final String? cancelLabel;
+  final String? submitLabel;
 
   @override
   State<CdkDialog> createState() => _CdkDialogState();
@@ -418,9 +420,12 @@ class _CdkDialogState extends State<CdkDialog> {
       actions: [
         p.TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(widget.cancelLabel),
+          child: Text(widget.cancelLabel ?? AppLocalizations.of(context).cancel),
         ),
-        p.TextButton(onPressed: _submit, child: Text(widget.submitLabel)),
+        p.TextButton(
+          onPressed: _submit,
+          child: Text(widget.submitLabel ?? AppLocalizations.of(context).save),
+        ),
       ],
     );
   }

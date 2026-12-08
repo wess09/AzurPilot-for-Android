@@ -7,7 +7,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** 发布包的版本与校验材料。 / Version and verification material for a published artifact. */
-data class Artifact(val version: String, val url: String, val sha256: String, val size: Long)
+data class Artifact(val version: String, val url: String, val sha256: String, val size: Long, val mirrorChyan: Boolean = false)
 
 /** 两个正式发布源使用相同清单与校验值。 / Both release sources share manifests and verification values. */
 enum class ReleaseSource(val base: String) {

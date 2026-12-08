@@ -189,6 +189,8 @@ class DashHeader extends StatelessWidget {
                 Flexible(
                   child: Text(
                     title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: p.AppTextStyle.subheadline.of(
                       context,
                       emphasized: true,

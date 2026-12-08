@@ -12,6 +12,9 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -80,47 +83,77 @@ class UpdateManager(
         return ReleaseUrls.selected(url, source)
     }
 
+    private suspend fun latestArtifacts(config: HostConfiguration, abi: String): Pair<Artifact, Artifact> = coroutineScope {
+        val runtimeRequest = async { mirrorChyan.latest(MirrorChyanResource.runtime(abi)) }
+        val appRequest = async { mirrorChyan.latest(MirrorChyanResource.updateApk(abi)) }
+        val runtimeResult = runtimeRequest.await()
+        val appResult = appRequest.await()
+        _state.value = _state.value.copy(mirrorNotice = runtimeResult.notice ?: appResult.notice)
+        // 只在 Mirror 酱查不到版本时读取备用清单，避免被 GitHub 连通性阻断。
+        val fallback = if (runtimeResult.artifact == null || appResult.artifact == null) readCatalog(config, abi) else null
+        (runtimeResult.artifact ?: requireNotNull(fallback).runtime) to
+            (appResult.artifact ?: requireNotNull(fallback).app)
+    }
+
+    private data class Downloaded(val artifact: Artifact, val file: File)
+
     private suspend fun downloadWithAcceleration(
         artifact: Artifact,
         resource: MirrorChyanResource,
         config: HostConfiguration,
-    ): File {
+    ): Downloaded {
         _state.value = _state.value.copy(phase = UpdateState.PHASE_DOWNLOADING)
-        var notice: MirrorChyanNotice? = null
         if (config.mirrorChyanEnabled && config.mirrorChyanCdk.isNotBlank()) {
-            val resolved = mirrorChyan.resolve(resource, config.mirrorChyanCdk, artifact.version, artifact.size, artifact.sha256)
-            notice = resolved.notice
-            _state.value = _state.value.copy(mirrorNotice = notice)
-            if (resolved.url != null) {
-                runCatching {
-                    return downloader.download(resolved.url, artifact.sha256, artifact.size)
-                }.onFailure {
-                    _state.value = _state.value.copy(mirrorNotice = MirrorChyanNotice.FAILED)
+            val resolved = mirrorChyan.latest(resource, config.mirrorChyanCdk)
+            _state.value = _state.value.copy(mirrorNotice = resolved.notice)
+            val signed = resolved.artifact
+            val matches = signed != null && (if (artifact.mirrorChyan) signed.version == artifact.version
+                else resource.matchesVersion(signed.version, artifact.version, artifact.sha256))
+            if (matches) {
+                try {
+                    val file = downloader.download(signed.url, signed.sha256, signed.size)
+                    _state.value = _state.value.copy(mirrorNotice = MirrorChyanNotice.USED)
+                    return Downloaded(signed.copy(url = ""), file)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    _state.value = _state.value.copy(mirrorNotice =
+                        (failure as? ArtifactDownloadException)?.notice ?: MirrorChyanNotice.FAILED)
                 }
+            } else if (signed != null) {
+                _state.value = _state.value.copy(mirrorNotice = MirrorChyanNotice.NOT_SYNCED)
             }
         }
-        return downloader.download(resolveChannelUrl(artifact.url, config), artifact.sha256, artifact.size)
+        val fallback = if (artifact.mirrorChyan) {
+            val catalog = readCatalog(config, preferredAbi())
+            val candidate = if (resource.os == "android") catalog.app else catalog.runtime
+            require(resource.matchesVersion(artifact.version, candidate.version, candidate.sha256)) {
+                "备用源尚未同步此版本，请稍后重试或使用 Mirror 酱下载"
+            }
+            candidate.copy(version = artifact.version)
+        } else artifact
+        return Downloaded(fallback, downloader.download(resolveChannelUrl(fallback.url, config), fallback.sha256, fallback.size))
     }
 
     suspend fun check() = mutex.withLock { transaction {
         val config = preferences.state.value
         val abi = preferredAbi()
-        val catalog = readCatalog(config, abi)
+        val (latestRuntime, latestApp) = latestArtifacts(config, abi)
         val installed = withContext(Dispatchers.IO) { runtime.installer.installedVersion() }
         val deployed = withContext(Dispatchers.IO) { runtime.installer.deployedMarker() }
         val checkSnapshot = RuntimeUpdateCheck(
             checking = false,
             checked = true,
-            latestVersion = catalog.runtime.version,
+            latestVersion = latestRuntime.version,
             installedVersion = installed,
             deployedVersion = deployed,
         )
-        val availableRuntime = catalog.runtime.takeIf { checkSnapshot.available || !runtime.installer.installed }
-        val availableApp = catalog.app.takeIf { catalog.versionCode > BuildConfig.VERSION_CODE }
+        val availableRuntime = latestRuntime.takeIf { checkSnapshot.available || !runtime.installer.installed }
+        val availableApp = latestApp.takeIf { appVersionNewer(it.version, BuildConfig.VERSION_NAME) }
         _state.value = _state.value.copy(
             runtime = availableRuntime,
             app = availableApp,
-            latestAppVersion = catalog.app.version,
+            latestAppVersion = latestApp.version,
             runtimeCheck = checkSnapshot,
             needsInstallPermission = !canInstallPackages(),
         )
@@ -132,11 +165,12 @@ class UpdateManager(
         try {
             val config = preferences.state.value
             val abi = preferredAbi()
-            val catalog = readCatalog(config, abi)
-            val artifact = catalog.runtime
-            val archive = downloadWithAcceleration(artifact, MirrorChyanResource.runtime(abi), config)
+            val latest = mirrorChyan.latest(MirrorChyanResource.runtime(abi))
+            val artifact = latest.artifact ?: readCatalog(config, abi).runtime
+            val downloaded = downloadWithAcceleration(artifact, MirrorChyanResource.runtime(abi), config)
+            val archive = downloaded.file
             _state.value = _state.value.copy(phase = UpdateState.PHASE_UNPACKING)
-            try { runtime.installDownloaded(artifact, archive) } finally { archive.delete() }
+            try { runtime.installDownloaded(downloaded.artifact, archive) } finally { archive.delete() }
         } finally { HostService.stop(context) }
     } }
 
@@ -144,9 +178,10 @@ class UpdateManager(
         val artifact = requireNotNull(state.value.runtime) { "没有可用的运行环境更新" }
         val config = preferences.state.value
         val abi = preferredAbi()
-        val archive = downloadWithAcceleration(artifact, MirrorChyanResource.runtime(abi), config)
+        val downloaded = downloadWithAcceleration(artifact, MirrorChyanResource.runtime(abi), config)
+        val archive = downloaded.file
         _state.value = _state.value.copy(phase = UpdateState.PHASE_UNPACKING)
-        try { runtime.update(artifact.version, archive, serviceEnvironment); _state.value = state.value.copy(runtime = null) }
+        try { runtime.update(downloaded.artifact.version, archive, serviceEnvironment); _state.value = state.value.copy(runtime = null) }
         finally { archive.delete() }
     } }
 
@@ -171,7 +206,7 @@ class UpdateManager(
         val artifact = requireNotNull(state.value.app) { "没有可用的应用更新" }
         val config = preferences.state.value
         val abi = Build.SUPPORTED_ABIS.firstOrNull()
-        val archive = downloadWithAcceleration(artifact, MirrorChyanResource.updateApk(abi), config)
+        val archive = downloadWithAcceleration(artifact, MirrorChyanResource.updateApk(abi), config).file
         _state.value = _state.value.copy(phase = UpdateState.PHASE_INSTALLING)
         withContext(Dispatchers.IO) {
             val packageInfo = requireNotNull(context.packageManager.getPackageArchiveInfo(archive.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)) { "更新文件不是有效 APK" }

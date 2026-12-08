@@ -46,7 +46,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
   String chartsViewMode = 'line'; // line | candlestick | stackedRise
 
   // 报表布局与展示选项（对齐 WebUI statisticsLayout.ts）
-  List<String> _categoryOrder = [for (final c in _categories) c.$1];
+  List<String> _categoryOrder = [for (final c in _categories) c];
   final Set<String> _hiddenCategories = {};
   bool _metricsAsTable = false;
   bool _showReportChart = true;
@@ -114,95 +114,100 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
   }
 
   /// 严格对齐 `protocol.py` `StatisticsParams.resource` 12 项枚举（不含 Chip）。
+  // 仅保留枚举 key，显示名统一走 _resourceLabel 等本地化函数。
   static const _trendResources = [
-    ('Oil', '石油'),
-    ('Coin', '物资'),
-    ('Gem', '钻石'),
-    ('Cube', '魔方'),
-    ('Pt', 'PT'),
-    ('ActionPoint', '行动力'),
-    ('Core', '核心'),
-    ('Medal', '勋章'),
-    ('Merit', '功勋'),
-    ('GuildCoin', '舰团币'),
-    ('YellowCoin', '作战补给凭证'),
-    ('PurpleCoin', '特别兑换凭证'),
-  ];
-
-  static const _flowResources = [
-    ..._trendResources,
-    ('Chip', '心智单元'),
-    ('Food', '后宅粮食'),
-    ('URPt', 'UR Pt'),
-    ('FurnitureCoin', '家具币'),
-    ('GachaTicket', '建造券'),
+    'Oil', 'Coin', 'Gem', 'Cube', 'Pt', 'ActionPoint',
+    'Core', 'Medal', 'Merit', 'GuildCoin', 'YellowCoin', 'PurpleCoin',
   ];
 
   static const _categories = [
-    ('resources', '资源趋势'),
-    ('action', '行动统计'),
-    ('opsi', '大型作战'),
-    ('commission', '委托统计'),
-    ('ships', '舰船打捞'),
-    ('loot', '大世界掉落'),
-    ('research', '科研分析'),
-    ('storage', '库存盘点'),
+    'resources', 'action', 'opsi', 'commission',
+    'ships', 'loot', 'research', 'storage',
   ];
 
-  static const _periods = [
-    ('day', '近 N 天 / 今日'),
-    ('week', '本周'),
-    ('month', '指定月份'),
-  ];
+  static const _periods = ['day', 'week', 'month'];
 
   static const _researchSeriesOptions = [
-    ('1', '一期科研'),
-    ('2', '二期科研'),
-    ('3', '三期科研'),
-    ('4', '四期科研'),
-    ('5', '五期科研'),
-    ('6', '六期科研'),
-    ('7', '七期科研'),
-    ('8', '八期科研'),
-    ('9', '九期科研'),
-    ('consumable', '消耗品'),
+    '1', '2', '3', '4', '5', '6', '7', '8', '9', 'consumable',
   ];
 
-  static String _resourceLabel(String key) {
-    for (final r in _flowResources) {
-      if (r.$1 == key) return r.$2;
-    }
-    return key;
-  }
-
-  static String _categoryLabel(String key) {
-    for (final c in _categories) {
-      if (c.$1 == key) return c.$2;
-    }
-    return key;
-  }
-
-  static String _periodLabel(String key, String cat, int d) {
-    if (key == 'day') {
-      return (cat == 'resources' || cat == 'storage') ? '近 $d 天' : '今日';
-    }
-    for (final item in _periods) {
-      if (item.$1 == key) return item.$2;
-    }
-    return key;
-  }
-
-  static String _evidenceLabel(String key) => switch (key) {
-    'confirmed' => '已确认',
-    'recognition' => '识别',
-    'observed' => '观测',
-    'adjustment' => '校准',
+  /// 资源枚举 key → 本地化显示名；Pt/URPt 为拉丁字面量，其余匹配不到时回退原 key。
+  static String _resourceLabel(AppLocalizations l10n, String key) => switch (key) {
+    'Oil' => l10n.resOil,
+    'Coin' => l10n.resCoin,
+    'Gem' => l10n.resGem,
+    'Cube' => l10n.resCube,
+    'Pt' => 'PT',
+    'ActionPoint' => l10n.resActionPoint,
+    'Core' => l10n.resCore,
+    'Medal' => l10n.resMedal,
+    'Merit' => l10n.resMerit,
+    'GuildCoin' => l10n.resGuildCoin,
+    'YellowCoin' => l10n.resYellowCoin,
+    'PurpleCoin' => l10n.resPurpleCoin,
+    'Chip' => l10n.resChip,
+    'Food' => l10n.resFood,
+    'URPt' => 'UR Pt',
+    'FurnitureCoin' => l10n.resFurnitureCoin,
+    'GachaTicket' => l10n.resGachaTicket,
     _ => key,
   };
 
-  static String _taskLabel(String key) => switch (key) {
-    'Unattributed' => '未归因变更',
-    'OilControl' => '油量控制',
+  /// 报表分类 key → 本地化显示名。
+  static String _categoryLabel(AppLocalizations l10n, String key) => switch (key) {
+    'resources' => l10n.catResources,
+    'action' => l10n.catAction,
+    'opsi' => l10n.catOpsi,
+    'commission' => l10n.catCommission,
+    'ships' => l10n.catShips,
+    'loot' => l10n.catLoot,
+    'research' => l10n.catResearch,
+    'storage' => l10n.catStorage,
+    _ => key,
+  };
+
+  /// 周期 key → 本地化显示名；day 在资源/库存报表下为「近 d 天」，其余为「今日」。
+  static String _periodLabel(AppLocalizations l10n, String key, String cat, int d) {
+    if (key == 'day') {
+      return (cat == 'resources' || cat == 'storage')
+          ? l10n.nearNDays(d)
+          : l10n.todayLabel;
+    }
+    return switch (key) {
+      'week' => l10n.periodWeek,
+      'month' => l10n.periodMonth,
+      _ => key,
+    };
+  }
+
+  /// 科研期数 key → 本地化显示名。
+  static String _researchSeriesLabel(AppLocalizations l10n, String key) => switch (key) {
+    '1' => l10n.researchPhase1,
+    '2' => l10n.researchPhase2,
+    '3' => l10n.researchPhase3,
+    '4' => l10n.researchPhase4,
+    '5' => l10n.researchPhase5,
+    '6' => l10n.researchPhase6,
+    '7' => l10n.researchPhase7,
+    '8' => l10n.researchPhase8,
+    '9' => l10n.researchPhase9,
+    'consumable' => l10n.researchConsumable,
+    _ => key,
+  };
+
+  /// 流水证据类型 key → 本地化显示名。
+  static String _evidenceLabel(AppLocalizations l10n, String key) => switch (key) {
+    'confirmed' => l10n.evConfirmed,
+    'recognition' => l10n.evRecognition,
+    'observed' => l10n.evObserved,
+    'adjustment' => l10n.evAdjustment,
+    _ => key,
+  };
+
+  /// 已知任务 key → 本地化显示名。
+  static String _taskLabel(AppLocalizations l10n, String key) => switch (key) {
+    'Unattributed' => l10n.taskUnattributed,
+    'OilControl' => l10n.taskOilControl,
     _ => key,
   };
 
@@ -315,7 +320,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
       setState(() {
         chartData = _demoChartData(resource);
         chartRevision++;
-        reportData = _demoReportData(category);
+        reportData = _demoReportData(AppLocalizations.of(context), category);
         reportChartRevision++;
         final series = _unpackReportSeries(reportData);
         selectedReportSeriesKey = series.isNotEmpty ? series.first.key : null;
@@ -344,7 +349,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         case 'charts':
           // 严格对齐 StatisticsParams：days 1..90，resource 仅 12 项枚举
           final safeDays = trendDays.clamp(1, 90);
-          final safeResource = _trendResources.any((r) => r.$1 == resource)
+          final safeResource = _trendResources.contains(resource)
               ? resource
               : 'Oil';
           final res = await host.api('statistics.resources', {
@@ -603,10 +608,11 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
   }
 
   Future<void> _saveOilControl(bool enable, int target) async {
+    final l10n = AppLocalizations.of(context);
     final instance = host.state['instance'];
     if (instance == null || savingOil) return;
     if (target < 1000 || target > 24999) {
-      setState(() => error = '目标油量需在 1000 - 24999 之间');
+      setState(() => error = l10n.oilTargetInvalid);
       return;
     }
     setState(() {
@@ -631,7 +637,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         oilEnableDraft = enable;
         oilTargetDraft = target;
         oilDirty = false;
-        copiedHint = '油量控制已保存';
+        copiedHint = l10n.oilControlSaved;
       });
       await load();
     } catch (e) {
@@ -642,24 +648,32 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
   }
 
   Future<void> _exportAllFlowsCsv() async {
+    final l10n = AppLocalizations.of(context);
     final instance = host.state['instance'];
     if (exportingFlows || flowData == null) return;
     if (demoMode) {
       final entries = dataRecords(flowData?['entries']).toList();
       final csv = buildCsvText([
-        ['时间', '资源', '任务', '操作', '净变化', '确认'],
+        [
+          l10n.colTime,
+          l10n.colResource,
+          l10n.colTask,
+          l10n.colOperation,
+          l10n.colNetChange,
+          l10n.colEvidence,
+        ],
         for (final e in entries)
           [
             '${e['ts'] ?? ''}',
-            _resourceLabel('${e['resource'] ?? ''}'),
-            _taskLabel('${e['task'] ?? ''}'),
+            _resourceLabel(l10n, '${e['resource'] ?? ''}'),
+            _taskLabel(l10n, '${e['task'] ?? ''}'),
             '${e['operation'] ?? ''}',
             dataNumber(e['amount']).toInt(),
-            _evidenceLabel('${e['evidence'] ?? ''}'),
+            _evidenceLabel(l10n, '${e['evidence'] ?? ''}'),
           ],
       ]);
       await copyTextToClipboard(csv);
-      if (mounted) setState(() => copiedHint = '已复制示例流水 CSV (${entries.length} 条)');
+      if (mounted) setState(() => copiedHint = l10n.copiedDemoFlows(entries.length));
       return;
     }
     if (instance == null) return;
@@ -696,20 +710,27 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         }
       }
       final csv = buildCsvText([
-        ['时间', '资源', '任务', '操作', '净变化', '确认'],
+        [
+          l10n.colTime,
+          l10n.colResource,
+          l10n.colTask,
+          l10n.colOperation,
+          l10n.colNetChange,
+          l10n.colEvidence,
+        ],
         for (final e in rows)
           [
             '${e['ts'] ?? ''}',
-            _resourceLabel('${e['resource'] ?? ''}'),
-            _taskLabel('${e['task'] ?? ''}'),
+            _resourceLabel(l10n, '${e['resource'] ?? ''}'),
+            _taskLabel(l10n, '${e['task'] ?? ''}'),
             '${e['operation'] ?? ''}',
             dataNumber(e['amount']).toInt(),
-            _evidenceLabel('${e['evidence'] ?? ''}'),
+            _evidenceLabel(l10n, '${e['evidence'] ?? ''}'),
           ],
       ]);
       await copyTextToClipboard(csv);
       if (mounted) {
-        setState(() => copiedHint = '已导出并复制全量流水 CSV (${rows.length} 条)');
+        setState(() => copiedHint = l10n.copiedAllFlowsCsv(rows.length));
       }
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -719,6 +740,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
   }
 
   Future<void> _exportReportCsv() async {
+    final l10n = AppLocalizations.of(context);
     final data = reportData;
     if (data == null) return;
     final metrics = dataRecords(data['metrics']).toList();
@@ -727,52 +749,53 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
     final notes = dataList(data['notes']).map((e) => '$e').toList();
 
     final rows = <List<dynamic>>[
-      ['指标', '数值', '单位'],
+      [l10n.colMetric, l10n.colValue, l10n.colUnit],
       for (final m in metrics) [m['label'], m['value'], m['unit'] ?? ''],
       for (final t in tables) ...[
         [],
-        [t['title'] ?? '明细表'],
+        [t['title'] ?? l10n.tableDetailFallback],
         dataList(t['columns']).map((e) => '$e').toList(),
         ...dataList(t['rows']).whereType<List>(),
       ],
       for (final s in series) ...[
         [],
         [s.label],
-        ['时间', '数值', '来源'],
+        [l10n.colTime, l10n.colValue, l10n.colSource],
         for (final pt in s.points) [pt.label, pt.value, pt.source],
       ],
       if (notes.isNotEmpty) ...[
         [],
-        ['备注'],
+        [l10n.colNote],
         for (final n in notes) [n],
       ],
     ];
     await copyTextToClipboard(buildCsvText(rows));
-    if (mounted) setState(() => copiedHint = '已复制报表 CSV 到剪贴板');
+    if (mounted) setState(() => copiedHint = l10n.copiedReportCsv);
   }
 
   Future<void> _openCategoryManager() async {
+    final l10n = AppLocalizations.of(context);
     await p.showFloatingDialog<void>(
       context: Navigator.of(context, rootNavigator: true).context,
       child: StatefulBuilder(
         builder: (dialogCtx, setLocal) => p.AlertDialog(
-          title: '自定义报表分类与显示',
+          title: l10n.reportManagerTitle,
           actions: [
             AppTextButton(
               onPressed: () {
                 setState(() {
-                  _categoryOrder = [for (final c in _categories) c.$1];
+                  _categoryOrder = [for (final c in _categories) c];
                   _hiddenCategories.clear();
                   _showReportChart = true;
                   _showReportRawTable = true;
                 });
                 setLocal(() {});
               },
-              child: const Text('恢复默认'),
+              child: Text(l10n.restoreDefaults),
             ),
             AppTextButton(
               onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('完成'),
+              child: Text(l10n.doneLabel),
             ),
           ],
           child: SizedBox(
@@ -784,7 +807,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                 p.generateSection(
                   items: [
                     fl.ListItem.toggle(
-                      title: const Text('显示趋势图表'),
+                      title: Text(l10n.showTrendChart),
                       value: _showReportChart,
                       onChanged: (next) {
                         setState(() => _showReportChart = next);
@@ -793,7 +816,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                       },
                     ),
                     fl.ListItem.toggle(
-                      title: const Text('显示原始记录表'),
+                      title: Text(l10n.showRawTable),
                       value: _showReportRawTable,
                       onChanged: (next) {
                         setState(() => _showReportRawTable = next);
@@ -820,7 +843,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                             children: [
                               Expanded(
                                 child: Text(
-                                  _categoryLabel(cat),
+                                  _categoryLabel(l10n, cat),
                                   style: p.AppTextStyle.subheadline.of(
                                     dialogCtx,
                                     emphasized: true,
@@ -828,7 +851,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                                 ),
                               ),
                               AppIconButton(
-                                tooltip: '上移',
+                                tooltip: l10n.moveUp,
                                 onPressed: i == 0
                                     ? null
                                     : () {
@@ -845,7 +868,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                                 ),
                               ),
                               AppIconButton(
-                                tooltip: '下移',
+                                tooltip: l10n.moveDown,
                                 onPressed: i + 1 >= _categoryOrder.length
                                     ? null
                                     : () {
@@ -901,22 +924,23 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openCustomFlowRangeDialog() async {
+    final l10n = AppLocalizations.of(context);
     final startCtrl = TextEditingController(text: flowStart);
     final endCtrl = TextEditingController(text: flowEnd);
     final applied = await showEditorDialog<bool>(
       context: Navigator.of(context, rootNavigator: true).context,
       child: Builder(
         builder: (dialogCtx) => p.AlertDialog(
-          title: '自定义流水时间区间',
+          title: l10n.customFlowRangeTitle,
           hasFields: true,
           actions: [
             AppTextButton(
               onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: const Text('取消'),
+              child: Text(l10n.cancel),
             ),
             AppTextButton(
               onPressed: () => Navigator.of(dialogCtx).pop(true),
-              child: const Text('应用'),
+              child: Text(l10n.applyLabel),
             ),
           ],
           child: Column(
@@ -924,16 +948,12 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             children: [
               p.TextField(
                 controller: startCtrl,
-                decoration: const p.InputDecoration(
-                  hintText: '开始时间 (YYYY-MM-DD HH:MM)',
-                ),
+                decoration: p.InputDecoration(hintText: l10n.startTimeHint),
               ),
               const SizedBox(height: 10),
               p.TextField(
                 controller: endCtrl,
-                decoration: const p.InputDecoration(
-                  hintText: '结束时间 (YYYY-MM-DD HH:MM)',
-                ),
+                decoration: p.InputDecoration(hintText: l10n.endTimeHint),
               ),
             ],
           ),
@@ -946,7 +966,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
     endCtrl.dispose();
     if (applied != true || !mounted) return;
     if (s.isEmpty || e.isEmpty) {
-      setState(() => error = '自定义区间需同时填写开始和结束时间');
+      setState(() => error = l10n.customRangeBothRequired);
       return;
     }
     setState(() {
@@ -961,29 +981,30 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
   }
 
   Future<void> _confirmClearMeowReport() async {
+    final l10n = AppLocalizations.of(context);
     final confirmed = await p.showFloatingDialog<bool>(
       context: Navigator.of(context, rootNavigator: true).context,
       child: p.AlertDialog(
-        title: '清空指挥喵评分报告',
+        title: l10n.clearMeowReportTitle,
         destructive: true,
         actions: [
           AppTextButton(
             onPressed: () => Navigator.of(context, rootNavigator: true).pop(false),
-            child: const Text('取消'),
+            child: Text(l10n.cancel),
           ),
           AppTextButton(
             onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
-            child: const Text('确认清空'),
+            child: Text(l10n.confirmClear),
           ),
         ],
-        child: const Text('将删除当前实例已生成的评分报告文件，之后需重新运行「指挥喵评分」任务生成。'),
+        child: Text(l10n.clearMeowReportBody),
       ),
     );
     if (confirmed != true || !mounted) return;
     if (demoMode) {
       setState(() {
         meowData = {'cats': const [], 'count': 0};
-        copiedHint = '已清空示例评分报告';
+        copiedHint = l10n.demoReportCleared;
       });
       return;
     }
@@ -1002,7 +1023,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
       generation++;
       setState(() {
         meowData = {'cats': const [], 'count': 0};
-        copiedHint = '指挥喵评分报告已清空';
+        copiedHint = l10n.meowReportCleared;
       });
     } catch (e) {
       if (mounted && clearGen == generation) setState(() => error = '$e');
@@ -1016,18 +1037,18 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = L10n.of(context, host.state['localeTag'] as String?);
+    final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     final instance = host.state['instance'];
     final compact = MediaQuery.sizeOf(context).width < 840;
 
     return fl.Scaffold(
-      title: l10n.tr('stats_title'),
+      title: l10n.statsTitle,
       isLoading: loading,
       actions: [
         if (kDebugMode)
           AppIconButton(
-            tooltip: demoMode ? '退出示例预览' : '示例数据预览',
+            tooltip: demoMode ? l10n.exitDemoPreview : l10n.demoDataPreview,
             onPressed: _toggleDemoMode,
             icon: Icon(
               demoMode ? Icons.science : Icons.science_outlined,
@@ -1036,7 +1057,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
           ),
         if (host.connected && instance != null)
           AppIconButton(
-            tooltip: '刷新',
+            tooltip: l10n.refresh,
             onPressed: loading ? null : load,
             icon: const Icon(Icons.refresh_rounded, size: 20),
           ),
@@ -1049,13 +1070,13 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             children: [
               if (!demoMode && (!host.connected || instance == null))
                 p.generateSection(
-                  title: l10n.tr('stats_title'),
+                  title: l10n.statsTitle,
                   items: [
-                    fl.ListItem(title: Text(l10n.tr('no_data'))),
+                    fl.ListItem(title: Text(l10n.noData)),
                     if (kDebugMode)
                       fl.ListItem(
-                        title: const Text('预览示例数据'),
-                        subtitle: const Text('填充模拟报表、流水与指挥喵评分以查看页面效果'),
+                        title: Text(l10n.previewDemoData),
+                        subtitle: Text(l10n.previewDemoDesc),
                         trailing: const GlyphIcon(Glyphs.chevronForward),
                         onTap: _toggleDemoMode,
                       ),
@@ -1067,11 +1088,11 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                   child: p.SegmentedControl<String>(
                     size: p.TonalButtonSize.section,
                     stretches: compact,
-                    segments: const [
-                      ('charts', '趋势'),
-                      ('report', '报表'),
-                      ('flows', '流水'),
-                      ('meow', '指挥喵'),
+                    segments: [
+                      ('charts', l10n.tabCharts),
+                      ('report', l10n.tabReport),
+                      ('flows', l10n.tabFlows),
+                      ('meow', l10n.tabMeow),
                     ],
                     value: section,
                     onChanged: (next) {
@@ -1120,9 +1141,9 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                     key: ValueKey(section),
                     child: switch (section) {
                       'report' => _buildReport(l10n, cs),
-                      'flows' => _buildFlows(cs),
+                      'flows' => _buildFlows(l10n, cs),
                       'meow' => _buildMeow(l10n, cs),
-                      _ => _buildCharts(cs),
+                      _ => _buildCharts(l10n, cs),
                     },
                   ),
                 ),
@@ -1136,9 +1157,10 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
 
   void _toggleDemoMode() {
     if (!kDebugMode) return;
+    final l10n = AppLocalizations.of(context);
     setState(() {
       demoMode = !demoMode;
-      copiedHint = demoMode ? '已开启示例数据预览（点击右上角烧瓶图标退出）' : null;
+      copiedHint = demoMode ? l10n.demoPreviewOn : null;
       if (!demoMode) {
         chartData = reportData = flowData = meowData = null;
         oilEnableDraft = null;
@@ -1204,7 +1226,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
     };
   }
 
-  Map<String, dynamic> _demoReportData(String cat) {
+  Map<String, dynamic> _demoReportData(AppLocalizations l10n, String cat) {
     final axis = _genAxis(48);
     if (cat == 'storage') {
       return {
@@ -1328,7 +1350,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
       ],
       'tables': [
         {
-          'title': '${_categoryLabel(cat)} · 原始明细',
+          'title': '${_categoryLabel(l10n, cat)} · 原始明细',
           'columns': ['时间', '任务', '石油', '物资', '说明'],
           'rows': [
             ['15:18', 'OpsiDaily', '+0', '+1,200', '隐秘海域宝箱'],
@@ -1641,7 +1663,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
     };
   }
 
-  Widget _buildCharts(p.ColorScheme cs) {
+  Widget _buildCharts(AppLocalizations l10n, p.ColorScheme cs) {
     final values = _extractSeriesValues(chartData);
     final points = _extractChartTrendPoints(chartData);
     final hasData = values.isNotEmpty;
@@ -1655,38 +1677,38 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         p.generateSection(
-          title: '筛选条件',
+          title: l10n.filterConditions,
           items: [
             fl.ListItem<String>.options(
-              title: const Text('资源类型'),
-              options: [for (final r in _trendResources) r.$1],
-              value: _trendResources.any((r) => r.$1 == resource)
+              title: Text(l10n.resourceType),
+              options: _trendResources,
+              value: _trendResources.contains(resource)
                   ? resource
                   : 'Oil',
-              textBuilder: _resourceLabel,
+              textBuilder: (v) => _resourceLabel(l10n, v),
               onChanged: (next) {
                 setState(() => resource = next);
                 unawaited(load());
               },
             ),
             fl.ListItem<int>.options(
-              title: const Text('统计周期'),
+              title: Text(l10n.statPeriod),
               options: const [1, 7, 30, 90],
               value: const [1, 7, 30, 90].contains(trendDays) ? trendDays : 7,
-              textBuilder: (d) => '$d 天',
+              textBuilder: (d) => l10n.daysUnit(d),
               onChanged: (next) {
                 setState(() => trendDays = next);
                 unawaited(load());
               },
             ),
             fl.ListItem<String>.options(
-              title: const Text('图表样式'),
+              title: Text(l10n.chartStyle),
               options: const ['line', 'candlestick', 'stackedRise'],
               value: chartsViewMode,
               textBuilder: (m) => switch (m) {
-                'candlestick' => 'K 线（开高低收）',
-                'stackedRise' => '涨跌染色曲线',
-                _ => '折线',
+                'candlestick' => l10n.chartCandlestick,
+                'stackedRise' => l10n.chartStackedRise,
+                _ => l10n.chartLine,
               },
               onChanged: (next) => setState(() => chartsViewMode = next),
             ),
@@ -1694,11 +1716,11 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         ),
         if (!hasData)
           p.generateSection(
-            title: '资源趋势 · ${_resourceLabel(resource)}',
+            title: l10n.categoryTrendDetail(_resourceLabel(l10n, resource)),
             items: [
               fl.ListItem(
                 title: Text(
-                  '暂无趋势数据，运行任务后自动记录',
+                  l10n.noTrendData,
                   style: TextStyle(color: cs.onSurfaceVariant),
                 ),
               ),
@@ -1707,13 +1729,13 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         else if (chartsViewMode != 'line') ...[
           const SizedBox(height: 12),
           TrendChartPanel(
-            title: '资源趋势 · ${_resourceLabel(resource)}',
+            title: l10n.categoryTrendDetail(_resourceLabel(l10n, resource)),
             multiSelect: false,
             initialMode: chartsViewMode,
             series: [
               TrendSeries(
                 key: resource,
-                label: _resourceLabel(resource),
+                label: _resourceLabel(l10n, resource),
                 points: points,
               ),
             ],
@@ -1727,10 +1749,10 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               children: [
                 DashHeader(
                   icon: Icons.trending_up_rounded,
-                  title: '资源趋势 · ${_resourceLabel(resource)}',
+                  title: l10n.categoryTrendDetail(_resourceLabel(l10n, resource)),
                   trailing: [
                     DashChip(
-                      label: '${values.length} 点',
+                      label: l10n.pointsCount(values.length),
                       tone: DashChipTone.idle,
                     ),
                   ],
@@ -1748,7 +1770,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '当前最新',
+                              l10n.latestNow,
                               style: p.AppTextStyle.caption1
                                   .of(context)
                                   .copyWith(color: cs.onSurfaceVariant),
@@ -1776,7 +1798,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '区间峰值',
+                              l10n.rangePeak,
                               style: p.AppTextStyle.caption1
                                   .of(context)
                                   .copyWith(color: cs.onSurfaceVariant),
@@ -1815,7 +1837,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildReport(L10n l10n, p.ColorScheme cs) {
+  Widget _buildReport(AppLocalizations l10n, p.ColorScheme cs) {
     final glossary = reportData?['glossary'] is Map
         ? Map<String, dynamic>.from(reportData!['glossary'] as Map)
         : null;
@@ -1886,13 +1908,13 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         p.generateSection(
-          title: '报表筛选',
+          title: l10n.reportFilters,
           items: [
             fl.ListItem<String>.options(
-              title: const Text('报表分类'),
+              title: Text(l10n.reportCategory),
               options: enabledCategories,
               value: category,
-              textBuilder: _categoryLabel,
+              textBuilder: (v) => _categoryLabel(l10n, v),
               onChanged: (next) {
                 setState(() {
                   category = next;
@@ -1903,10 +1925,10 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             ),
             if (supportsPeriod)
               fl.ListItem<String>.options(
-                title: const Text('时间粒度'),
-                options: [for (final pItem in _periods) pItem.$1],
+                title: Text(l10n.timeGranularity),
+                options: _periods,
                 value: period,
-                textBuilder: (v) => _periodLabel(v, category, reportDays),
+                textBuilder: (v) => _periodLabel(l10n, v, category, reportDays),
                 onChanged: (next) {
                   setState(() => period = next);
                   unawaited(load());
@@ -1914,10 +1936,10 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               ),
             if (supportsDays)
               fl.ListItem<int>.options(
-                title: const Text('统计天数'),
+                title: Text(l10n.statDays),
                 options: const [1, 7, 30, 90, 365],
                 value: reportDays,
-                textBuilder: (d) => '近 $d 天',
+                textBuilder: (d) => l10n.nearNDays(d),
                 onChanged: (next) {
                   setState(() => reportDays = next);
                   unawaited(load());
@@ -1926,15 +1948,15 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             if (supportsMonthControl)
               monthLocked
                   ? fl.ListItem(
-                      title: const Text('统计月份'),
-                      subtitle: Text('$month · 仅「指定月份」粒度可切换'),
-                      trailing: const DashChip(
-                        label: '已锁定',
+                      title: Text(l10n.statMonth),
+                      subtitle: Text(l10n.monthLockedHint(month)),
+                      trailing: DashChip(
+                        label: l10n.chipLocked,
                         tone: DashChipTone.idle,
                       ),
                     )
                   : fl.ListItem<String>.options(
-                      title: const Text('统计月份'),
+                      title: Text(l10n.statMonth),
                       options: _recentMonths(),
                       value: _recentMonths().contains(month)
                           ? month
@@ -1947,12 +1969,10 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                     ),
             if (category == 'research')
               fl.ListItem<String>.options(
-                title: const Text('科研期数'),
-                options: [for (final s in _researchSeriesOptions) s.$1],
+                title: Text(l10n.researchPhases),
+                options: _researchSeriesOptions,
                 value: researchSeries,
-                textBuilder: (v) => _researchSeriesOptions
-                    .firstWhere((e) => e.$1 == v, orElse: () => (v, v))
-                    .$2,
+                textBuilder: (v) => _researchSeriesLabel(l10n, v),
                 onChanged: (next) {
                   setState(() => researchSeries = next);
                   unawaited(load());
@@ -1960,11 +1980,11 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               ),
             if (category == 'loot')
               fl.ListItem<String>.options(
-                title: const Text('大世界任务'),
+                title: Text(l10n.opsiTasks),
                 options: ['', for (final t in taskOptions) '${t['key'] ?? ''}'],
                 value: lootTask,
                 textBuilder: (k) {
-                  if (k.isEmpty) return '全部任务';
+                  if (k.isEmpty) return l10n.allTasks;
                   final match = taskOptions.firstWhere(
                     (t) => '${t['key'] ?? ''}' == k,
                     orElse: () => <String, dynamic>{},
@@ -1981,7 +2001,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               ),
             if (category == 'loot')
               fl.ListItem(
-                title: Text(_refreshingLoot ? '正在刷新掉落…' : l10n.tr('refresh_loot')),
+                title: Text(_refreshingLoot ? l10n.refreshingLoot : l10n.refreshLoot),
                 trailing: const GlyphIcon(Glyphs.chevronForward),
                 onTap: _refreshingLoot
                     ? null
@@ -2000,16 +2020,16 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                       },
               ),
             fl.ListItem(
-              title: const Text('自定义分类与显示'),
+              title: Text(l10n.customCategories),
               subtitle: Text(
-                '已启用 ${enabledCategories.length}/${_categories.length} · ${_showReportChart || _showReportRawTable ? '含序列' : '跳过序列查询'}',
+                '${l10n.enabledOfTotal(enabledCategories.length, _categories.length)} · ${_showReportChart || _showReportRawTable ? l10n.withSeries : l10n.skipSeries}',
               ),
               trailing: const GlyphIcon(Glyphs.chevronForward),
               onTap: _openCategoryManager,
             ),
             if (reportData != null)
               fl.ListItem(
-                title: const Text('导出报表'),
+                title: Text(l10n.exportReport),
                 trailing: p.PopupAnchor(
                   targetBuilder: (open) => AppTextButton(
                     onPressed: open,
@@ -2018,18 +2038,18 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                   popupBuilder: (_) => p.PopupMenu(
                     items: [
                       p.PopupMenuItem(
-                        label: '导出 CSV（防公式注入）',
+                        label: l10n.exportCsvSafe,
                         onPressed: _exportReportCsv,
                       ),
                       p.PopupMenuItem(
-                        label: '导出 JSON',
+                        label: l10n.exportJson,
                         onPressed: () async {
                           await copyTextToClipboard(
                             const JsonEncoder.withIndent('  ')
                                 .convert(reportData),
                           );
                           if (mounted) {
-                            setState(() => copiedHint = '已复制报表 JSON');
+                            setState(() => copiedHint = l10n.copiedReportJson);
                           }
                         },
                       ),
@@ -2062,13 +2082,13 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
           const SizedBox(height: 12),
         ],
         if (metrics.isNotEmpty) ...[
-          _buildReportMetricsCard(context, cs, metrics, glossary),
+          _buildReportMetricsCard(l10n, context, cs, metrics, glossary),
           const SizedBox(height: 12),
         ],
         if (_showReportChart && seriesList.isNotEmpty) ...[
           TrendChartPanel(
             key: ValueKey('trend_panel_$category'),
-            title: '${_categoryLabel(category)} · 趋势与细节',
+            title: l10n.categoryTrendDetail(_categoryLabel(l10n, category)),
             category: category,
             series: seriesList,
             initialSelectedKeys: activeSeriesSelection,
@@ -2091,14 +2111,14 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             rawView.mergedRows.isNotEmpty) ...[
           StructuredStatTable(
             title: rawView.isSingle
-                ? '${rawView.selectedSeries.first.label} · 原始记录'
-                : '原始采样记录',
+                ? l10n.rawRecordOf(rawView.selectedSeries.first.label)
+                : l10n.rawSampleRecords,
             columns: rawView.isSingle
-                ? const ['时间', '数值', '来源']
+                ? [l10n.colTime, l10n.colValue, l10n.colSource]
                 : [
-                    '时间',
+                    l10n.colTime,
                     for (final s in rawView.selectedSeries) s.label,
-                    '来源',
+                    l10n.colSource,
                   ],
             rows: rawView.mergedRows,
             icons: true,
@@ -2106,7 +2126,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
           const SizedBox(height: 12),
         ],
         for (final table in tables) ...[
-          _buildReportTableSection(table, cs, glossary),
+          _buildReportTableSection(l10n, table, cs, glossary),
           const SizedBox(height: 12),
         ],
         if (reportData != null &&
@@ -2115,11 +2135,11 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             tables.isEmpty &&
             notes.isEmpty)
           p.generateSection(
-            title: _categoryLabel(category),
+            title: _categoryLabel(l10n, category),
             items: [
               fl.ListItem(
                 title: Text(
-                  '当前时间范围暂无统计记录',
+                  l10n.noStatRecords,
                   style: TextStyle(color: cs.onSurfaceVariant),
                 ),
               ),
@@ -2130,6 +2150,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
   }
 
   Widget _buildReportMetricsCard(
+    AppLocalizations l10n,
     BuildContext context,
     p.ColorScheme cs,
     List<Map<String, dynamic>> metrics,
@@ -2148,12 +2169,12 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             children: [
               AppTextButton(
                 onPressed: () => setState(() => _metricsAsTable = false),
-                child: const Text('切回指标卡片'),
+                child: Text(l10n.backToMetricCards),
               ),
             ],
           ),
           StructuredStatTable(
-            title: '${_categoryLabel(category)} · 收获指标',
+            title: l10n.harvestMetrics(_categoryLabel(l10n, category)),
             columns: labels,
             rows: [
               [for (final m in metrics) m['value']],
@@ -2171,11 +2192,11 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         children: [
           DashHeader(
             icon: Icons.grid_view_rounded,
-            title: '核心收获指标',
+            title: l10n.coreHarvestMetrics,
             trailing: [
               AppTextButton(
                 onPressed: () => setState(() => _metricsAsTable = true),
-                child: const Text('表格模式'),
+                child: Text(l10n.tableView),
               ),
             ],
           ),
@@ -2284,11 +2305,15 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
   }
 
   Widget _buildReportTableSection(
+    AppLocalizations l10n,
     Map<String, dynamic> table,
     p.ColorScheme cs,
     Map<String, dynamic>? glossary,
   ) {
-    final title = _translateWithGlossary('${table['title'] ?? '明细表'}', glossary);
+    final title = _translateWithGlossary(
+      '${table['title'] ?? l10n.tableDetailFallback}',
+      glossary,
+    );
     final columns = dataList(table['columns']).map((e) => '$e').toList();
     final rows = dataList(table['rows']).whereType<List>().toList();
     final note = table['note'] == null ? null : '${table['note']}';
@@ -2343,7 +2368,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildFlows(p.ColorScheme cs) {
+  Widget _buildFlows(AppLocalizations l10n, p.ColorScheme cs) {
     final glossary = flowData?['glossary'] is Map
         ? Map<String, dynamic>.from(flowData!['glossary'] as Map)
         : null;
@@ -2360,7 +2385,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
       final q = flowInventoryQuery.trim().toLowerCase();
       if (q.isEmpty) return true;
       final key = '${r['key'] ?? ''}';
-      final lbl = '${r['label'] ?? _resourceLabel(key)}';
+      final lbl = '${r['label'] ?? _resourceLabel(l10n, key)}';
       return key.toLowerCase().contains(q) || lbl.toLowerCase().contains(q);
     }).toList();
 
@@ -2369,9 +2394,9 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         if (flowResource.isEmpty || '${f['resource'] ?? ''}' == flowResource)
           SankeyFlowRow(
             resource: '${f['resource'] ?? ''}',
-            resourceLabel: _resourceLabel('${f['resource'] ?? ''}'),
+            resourceLabel: _resourceLabel(l10n, '${f['resource'] ?? ''}'),
             task: '${f['task'] ?? ''}',
-            taskLabel: _taskLabel('${f['task'] ?? ''}'),
+            taskLabel: _taskLabel(l10n, '${f['task'] ?? ''}'),
             income: dataNumber(f['income']).toDouble(),
             expense: dataNumber(f['expense']).toDouble(),
           ),
@@ -2382,20 +2407,20 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
       children: [
         // 1. 筛选栏 + 导出（CSV 分页拉取 / JSON）
         p.generateSection(
-          title: '流水筛选',
+          title: l10n.flowFilters,
           items: [
             fl.ListItem<String>.options(
-              title: const Text('时间范围'),
+              title: Text(l10n.timeRange),
               options: const ['1', '7', '30', 'custom'],
               value: flowCustomRange ? 'custom' : '$flowDays',
               textBuilder: (v) => switch (v) {
-                '1' => '近 24 小时',
-                '30' => '近 30 天',
+                '1' => l10n.last24h,
+                '30' => l10n.last30d,
                 'custom' =>
                   flowCustomRange && flowStart.isNotEmpty
                       ? '$flowStart ~ $flowEnd'
-                      : '自定义区间',
-                _ => '近 7 天',
+                      : l10n.customRange,
+                _ => l10n.last7d,
               },
               onChanged: (next) {
                 if (next == 'custom') {
@@ -2412,14 +2437,14 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               },
             ),
             fl.ListItem<String>.options(
-              title: const Text('任务筛选'),
+              title: Text(l10n.taskFilter),
               options: [
                 '',
                 ...tasks,
                 if (flowTask.isNotEmpty && !tasks.contains(flowTask)) flowTask,
               ],
               value: flowTask,
-              textBuilder: (k) => k.isEmpty ? '全部任务' : _taskLabel(k),
+              textBuilder: (k) => k.isEmpty ? l10n.allTasks : _taskLabel(l10n, k),
               onChanged: (next) {
                 setState(() {
                   flowTask = next;
@@ -2431,7 +2456,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             ),
             if (flowData != null)
               fl.ListItem(
-                title: Text(exportingFlows ? '正在分页导出 CSV…' : '导出流水'),
+                title: Text(exportingFlows ? l10n.exportingCsv : l10n.exportFlows),
                 trailing: p.PopupAnchor(
                   targetBuilder: (open) => AppTextButton(
                     onPressed: exportingFlows ? null : open,
@@ -2440,17 +2465,17 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                   popupBuilder: (_) => p.PopupMenu(
                     items: [
                       p.PopupMenuItem(
-                        label: '导出全部流水 CSV',
+                        label: l10n.exportAllFlowsCsvLabel,
                         onPressed: _exportAllFlowsCsv,
                       ),
                       p.PopupMenuItem(
-                        label: '导出当前页 JSON',
+                        label: l10n.exportPageJson,
                         onPressed: () async {
                           await copyTextToClipboard(
                             const JsonEncoder.withIndent('  ').convert(flowData),
                           );
                           if (mounted) {
-                            setState(() => copiedHint = '已复制资源流水 JSON');
+                            setState(() => copiedHint = l10n.copiedFlowsJson);
                           }
                         },
                       ),
@@ -2469,7 +2494,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               runSpacing: 8,
               children: [
                 p.Chip(
-                  label: '全部资源',
+                  label: l10n.allResources,
                   selected: flowResource.isEmpty,
                   onPressed: () {
                     setState(() {
@@ -2484,7 +2509,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                   Builder(
                     builder: (_) {
                       final key = '${r['key'] ?? ''}';
-                      final label = '${r['label'] ?? _resourceLabel(key)}';
+                      final label = '${r['label'] ?? _resourceLabel(l10n, key)}';
                       return p.Chip(
                         label: label,
                         selected: flowResource == key,
@@ -2501,7 +2526,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                   ),
                 if (flowTask.isNotEmpty)
                   p.Chip(
-                    label: '任务: ${_taskLabel(flowTask)}',
+                    label: l10n.taskChipLabel(_taskLabel(l10n, flowTask)),
                     onDeleted: () {
                       setState(() {
                         flowTask = '';
@@ -2519,10 +2544,10 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         // 2. 油量控制（General.OilControl + dirty-draft 保护）
         if (oil.isNotEmpty)
           p.generateSection(
-            title: '油量控制',
+            title: l10n.oilControlTitle,
             items: [
               fl.ListItem.toggle(
-                title: const Text('启用油量控制'),
+                title: Text(l10n.enableOilControl),
                 value: oilEnable,
                 onChanged: savingOil
                     ? null
@@ -2534,15 +2559,17 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                       },
               ),
               fl.ListItem.input(
-                title: const Text('目标油量'),
-                subtitle: Text('$oilTarget${oilDirty ? '（未保存）' : ''}'),
+                title: Text(l10n.oilTargetLabel),
+                subtitle: Text(
+                  '$oilTarget${oilDirty ? l10n.unsavedSuffix : ''}',
+                ),
                 value: '$oilTarget',
-                dialogTitle: '设置目标油量 (1000 - 24999)',
+                dialogTitle: l10n.setOilTargetTitle,
                 keyboardType: TextInputType.number,
                 validator: (raw) {
                   final parsed = int.tryParse(raw?.trim() ?? '');
                   if (parsed == null || parsed < 1000 || parsed > 24999) {
-                    return '请输入 1000 到 24999 之间的整数';
+                    return l10n.oilTargetValidator;
                   }
                   return null;
                 },
@@ -2557,9 +2584,9 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                 },
               ),
               fl.ListItem(
-                title: Text(savingOil ? '正在保存…' : '保存油量控制'),
+                title: Text(savingOil ? l10n.savingLabel : l10n.saveOilControl),
                 trailing: oilDirty
-                    ? const DashChip(label: '待保存', tone: DashChipTone.warn)
+                    ? DashChip(label: l10n.chipPendingSave, tone: DashChipTone.warn)
                     : const GlyphIcon(Glyphs.chevronForward),
                 onTap: savingOil
                     ? null
@@ -2592,13 +2619,13 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const DashHeader(
+                DashHeader(
                   icon: Icons.account_balance_wallet_outlined,
-                  title: '资源库存与收支汇总',
+                  title: l10n.inventorySummaryTitle,
                 ),
                 const SizedBox(height: 8),
                 p.SearchField(
-                  hintText: '搜索资源名称…',
+                  hintText: l10n.searchResourceHint,
                   onChanged: (v) => setState(() => flowInventoryQuery = v),
                 ),
               ],
@@ -2606,8 +2633,15 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 8),
           StructuredStatTable(
-            title: '资源收支',
-            columns: const ['资源', '当前库存', '收入', '支出', '净变化', '校准'],
+            title: l10n.resourceBalance,
+            columns: [
+              l10n.colResource,
+              l10n.colStock,
+              l10n.colIncome,
+              l10n.colExpense,
+              l10n.colNetChange,
+              l10n.colCalibration,
+            ],
             icons: true,
             onTapCell: (rowIdx, _, _) {
               if (rowIdx < 0 || rowIdx >= shownResources.length) return;
@@ -2624,7 +2658,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               for (final r in shownResources)
                 () {
                   final key = '${r['key'] ?? ''}';
-                  final label = '${r['label'] ?? _resourceLabel(key)}';
+                  final label = '${r['label'] ?? _resourceLabel(l10n, key)}';
                   final current = r['current'];
                   final observedAt = dataString(r['observedAt']);
                   final currentText = current is! num || !current.isFinite
@@ -2651,8 +2685,15 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         ],
         // 5. 流水明细账本 + 服务端分页
         StructuredStatTable(
-          title: '流水明细 ($total)',
-          columns: const ['时间', '资源', '任务', '操作', '净变化', '确认'],
+          title: l10n.flowLedger(total),
+          columns: [
+            l10n.colTime,
+            l10n.colResource,
+            l10n.colTask,
+            l10n.colOperation,
+            l10n.colNetChange,
+            l10n.colEvidence,
+          ],
           icons: true,
           onTapCell: (rowIdx, colIdx, _) {
             if (colIdx == 2 && rowIdx >= 0 && rowIdx < entries.length) {
@@ -2674,14 +2715,14 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                   final ts = '${item['ts'] ?? ''}';
                   return ts.length > 19 ? ts.substring(0, 19) : ts;
                 }(),
-                _resourceLabel('${item['resource'] ?? ''}'),
-                _taskLabel('${item['task'] ?? ''}'),
+                _resourceLabel(l10n, '${item['resource'] ?? ''}'),
+                _taskLabel(l10n, '${item['task'] ?? ''}'),
                 _translateWithGlossary('${item['operation'] ?? ''}', glossary),
                 () {
                   final amount = dataNumber(item['amount']).toInt();
                   return amount >= 0 ? '+$amount' : '$amount';
                 }(),
-                _evidenceLabel('${item['evidence'] ?? ''}'),
+                _evidenceLabel(l10n, '${item['evidence'] ?? ''}'),
               ],
           ],
         ),
@@ -2690,7 +2731,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             items: [
               if (flowOffset > 0)
                 fl.ListItem(
-                  title: const Text('上一页'),
+                  title: Text(l10n.prevPage),
                   trailing: const GlyphIcon(Glyphs.chevronForward),
                   onTap: () {
                     setState(
@@ -2701,7 +2742,9 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                 ),
               if (flowOffset + entries.length < total)
                 fl.ListItem(
-                  title: Text('下一页 (${flowOffset + entries.length}/$total)'),
+                  title: Text(
+                    l10n.nextPageOf(flowOffset + entries.length, total),
+                  ),
                   trailing: const GlyphIcon(Glyphs.chevronForward),
                   onTap: () {
                     setState(() => flowOffset += _flowLimit);
@@ -2713,14 +2756,21 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         if (aggregated.isNotEmpty) ...[
           const SizedBox(height: 12),
           StructuredStatTable(
-            title: '按任务聚合',
-            columns: const ['资源', '任务', '操作', '收入', '支出', '次数'],
+            title: l10n.byTaskAggregate,
+            columns: [
+              l10n.colResource,
+              l10n.colTask,
+              l10n.colOperation,
+              l10n.colIncome,
+              l10n.colExpense,
+              l10n.colCount,
+            ],
             icons: true,
             rows: [
               for (final item in aggregated)
                 [
-                  _resourceLabel('${item['resource'] ?? ''}'),
-                  _taskLabel('${item['task'] ?? ''}'),
+                  _resourceLabel(l10n, '${item['resource'] ?? ''}'),
+                  _taskLabel(l10n, '${item['task'] ?? ''}'),
                   _translateWithGlossary(
                     '${item['operation'] ?? ''}',
                     glossary,
@@ -2742,7 +2792,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
     return DashChipTone.idle;
   }
 
-  Widget _buildMeow(L10n l10n, p.ColorScheme cs) {
+  Widget _buildMeow(AppLocalizations l10n, p.ColorScheme cs) {
     final rawCats = dataRecords(meowData?['cats']).toList();
     final q = _meowQuery.trim().toLowerCase();
     final cats = rawCats.where((cat) {
@@ -2782,7 +2832,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             children: [
               DashHeader(
                 icon: Icons.pets_rounded,
-                title: '指挥喵评分 (${rawCats.length})',
+                title: l10n.meowScoreTitle(rawCats.length),
                 leading: [
                   if (meowData?['generatedAt'] != null)
                     DashChip(
@@ -2792,13 +2842,13 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                 ],
                 trailing: [
                   AppIconButton(
-                    tooltip: '刷新报告',
+                    tooltip: l10n.refreshReport,
                     onPressed: loading || _clearingMeow ? null : load,
                     icon: const Icon(Icons.refresh_rounded, size: 18),
                   ),
                   if (rawCats.isNotEmpty)
                     AppIconButton(
-                      tooltip: l10n.tr('clear_meow'),
+                      tooltip: l10n.clearMeow,
                       onPressed: _clearingMeow ? null : _confirmClearMeowReport,
                       icon: Icon(
                         Icons.delete_outline_rounded,
@@ -2810,7 +2860,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 8),
               Text(
-                '评分结果来自最近一次「指挥喵评分」任务，每 5 秒在前台自动同步；仅供参考，请结合实际配队需求取舍。',
+                l10n.meowDisclaimer,
                 style: p.AppTextStyle.caption1
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
@@ -2821,7 +2871,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                   children: [
                     Expanded(
                       child: p.SearchField(
-                        hintText: '搜索猫名、标签或备注…',
+                        hintText: l10n.searchMeowHint,
                         onChanged: (v) => setState(() => _meowQuery = v),
                       ),
                     ),
@@ -2829,9 +2879,9 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                     p.PopupAnchor(
                       targetBuilder: (open) => p.Chip(
                         label: switch (_meowSort) {
-                          'score' => '按评分',
-                          'level' => '按等级',
-                          _ => '默认顺序',
+                          'score' => l10n.sortScore,
+                          'level' => l10n.sortLevel,
+                          _ => l10n.defaultSort,
                         },
                         opensMenu: true,
                         onPressed: open,
@@ -2839,19 +2889,19 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                       popupBuilder: (_) => p.PopupMenu(
                         items: [
                           p.PopupMenuItem(
-                            label: '默认顺序',
+                            label: l10n.defaultSort,
                             checked: _meowSort == 'default',
                             onPressed: () =>
                                 setState(() => _meowSort = 'default'),
                           ),
                           p.PopupMenuItem(
-                            label: '按最高评分',
+                            label: l10n.sortScore,
                             checked: _meowSort == 'score',
                             onPressed: () =>
                                 setState(() => _meowSort = 'score'),
                           ),
                           p.PopupMenuItem(
-                            label: '按等级降序',
+                            label: l10n.sortLevel,
                             checked: _meowSort == 'level',
                             onPressed: () =>
                                 setState(() => _meowSort = 'level'),
@@ -2870,9 +2920,9 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
           p.generateSection(
             items: [
               fl.ListItem(
-                title: const Text('暂无评分报告'),
+                title: Text(l10n.noMeowReport),
                 subtitle: Text(
-                  '在「配置 → 工具 → 指挥喵评分」运行一次任务后即可自动展示结果',
+                  l10n.noMeowReportHint,
                   style: TextStyle(color: cs.onSurfaceVariant),
                 ),
               ),
@@ -2883,7 +2933,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
             items: [
               fl.ListItem(
                 title: Text(
-                  '没有匹配的指挥喵',
+                  l10n.noMeowMatch,
                   style: TextStyle(color: cs.onSurfaceVariant),
                 ),
               ),
@@ -2891,10 +2941,10 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
           )
         else
           p.generateSection(
-            title: '评分列表（点击查看口径明细与洗点建议）',
+            title: l10n.scoreListHint,
             items: [
               for (final cat in cats.take(100))
-                _buildMeowCatRow(context, cs, cat),
+                _buildMeowCatRow(l10n, context, cs, cat),
             ],
           ),
       ],
@@ -2902,11 +2952,12 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
   }
 
   Widget _buildMeowCatRow(
+    AppLocalizations l10n,
     BuildContext context,
     p.ColorScheme cs,
     Map<String, dynamic> cat,
   ) {
-    final name = '${cat['cat'] ?? cat['name'] ?? '指挥喵'}';
+    final name = '${cat['cat'] ?? cat['name'] ?? l10n.meowFallbackName}';
     final rubrics = dataRecords(cat['rubrics']).toList();
     final primary = rubrics.firstWhere(
       (r) => r['primary'] == true,
@@ -2932,15 +2983,15 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
           ],
           if (cat['maxed'] == true) ...[
             const SizedBox(width: 4),
-            const DashChip(label: '满级', tone: DashChipTone.ok),
+            DashChip(label: l10n.chipMaxed, tone: DashChipTone.ok),
           ],
           if (cat['fixed'] == true) ...[
             const SizedBox(width: 4),
-            const DashChip(label: '已锁', tone: DashChipTone.idle),
+            DashChip(label: l10n.chipLockedShort, tone: DashChipTone.idle),
           ],
           if (hasInferred) ...[
             const SizedBox(width: 4),
-            const DashChip(label: '含推断', tone: DashChipTone.warn),
+            DashChip(label: l10n.chipInferred, tone: DashChipTone.warn),
           ],
         ],
       ),
@@ -2979,7 +3030,7 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         ],
       ),
       trailing: DashChip(
-        label: score != null ? '$score 分' : '—',
+        label: score != null ? l10n.scorePointsNum(score) : '—',
         tone: tier.isNotEmpty ? _tierTone(tier) : DashChipTone.idle,
       ),
       builder: (_) => _MeowCatDetailSubPage(cat: cat),
@@ -3085,6 +3136,7 @@ class _StorageItemDetailSubPageState extends State<_StorageItemDetailSubPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     final view = series.isNotEmpty
         ? buildSeriesView(
@@ -3102,15 +3154,15 @@ class _StorageItemDetailSubPageState extends State<_StorageItemDetailSubPage> {
           padding: fl.pageListPadding(context),
           children: [
             p.generateSection(
-              title: '物品概览',
+              title: l10n.storageItemOverview,
               items: [
                 fl.ListItem(
                   leading: buildStatValueIcon(context, widget.item.icon, size: 22),
-                  title: const Text('分类'),
+                  title: Text(l10n.colCategory),
                   trailing: Text(widget.item.group),
                 ),
                 fl.ListItem(
-                  title: const Text('当前库存'),
+                  title: Text(l10n.colStock),
                   trailing: Text(
                     widget.item.amount != null
                         ? formatStatNumber(widget.item.amount!)
@@ -3120,15 +3172,15 @@ class _StorageItemDetailSubPageState extends State<_StorageItemDetailSubPage> {
                 ),
                 if (widget.item.status.isNotEmpty)
                   fl.ListItem(
-                    title: const Text('状态'),
+                    title: Text(l10n.colStatus),
                     trailing: Text(widget.item.status),
                   ),
                 fl.ListItem<String>.options(
-                  title: const Text('历史粒度'),
+                  title: Text(l10n.historyGranularity),
                   options: const ['day', 'week', 'month'],
                   value: _period,
                   textBuilder: (v) =>
-                      _StatsPageState._periodLabel(v, 'storage', _days),
+                      _StatsPageState._periodLabel(l10n, v, 'storage', _days),
                   onChanged: (next) {
                     setState(() => _period = next);
                     unawaited(_load());
@@ -3136,10 +3188,10 @@ class _StorageItemDetailSubPageState extends State<_StorageItemDetailSubPage> {
                 ),
                 if (_period == 'day')
                   fl.ListItem<int>.options(
-                    title: const Text('历史天数'),
+                    title: Text(l10n.historyDays),
                     options: const [1, 7, 30, 90, 365],
                     value: _days,
-                    textBuilder: (d) => '近 $d 天',
+                    textBuilder: (d) => l10n.nearNDays(d),
                     onChanged: (next) {
                       setState(() => _days = next);
                       unawaited(_load());
@@ -3147,7 +3199,7 @@ class _StorageItemDetailSubPageState extends State<_StorageItemDetailSubPage> {
                   ),
                 if (_period == 'month')
                   fl.ListItem<String>.options(
-                    title: const Text('统计月份'),
+                    title: Text(l10n.statMonth),
                     options: _StatsPageState._recentMonths(),
                     value: _StatsPageState._recentMonths().contains(_month)
                         ? _month
@@ -3172,7 +3224,7 @@ class _StorageItemDetailSubPageState extends State<_StorageItemDetailSubPage> {
               ),
             if (series.isNotEmpty) ...[
               TrendChartPanel(
-                title: '${widget.item.name} · 历史库存',
+                title: l10n.itemHistoryTitle(widget.item.name),
                 multiSelect: false,
                 showPicker: false,
                 showSummary: false,
@@ -3181,8 +3233,8 @@ class _StorageItemDetailSubPageState extends State<_StorageItemDetailSubPage> {
               const SizedBox(height: 12),
               if (view != null)
                 StructuredStatTable(
-                  title: '历史记录',
-                  columns: const ['时间', '数量', '来源'],
+                  title: l10n.historyRecords,
+                  columns: [l10n.colTime, l10n.colAmount, l10n.colSource],
                   rows: view.mergedRows,
                 ),
             ] else if (!loading && error == null)
@@ -3190,7 +3242,7 @@ class _StorageItemDetailSubPageState extends State<_StorageItemDetailSubPage> {
                 items: [
                   fl.ListItem(
                     title: Text(
-                      '暂无该物品的历史库存记录',
+                      l10n.noItemHistory,
                       style: TextStyle(color: cs.onSurfaceVariant),
                     ),
                   ),
@@ -3233,6 +3285,7 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
     List<String> hits, {
     required bool special,
   }) {
+    final l10n = AppLocalizations.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Wrap(
@@ -3247,7 +3300,7 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
                 .copyWith(color: cs.onSurfaceVariant),
           ),
           if (hits.isEmpty)
-            const DashChip(label: '无命中', tone: DashChipTone.idle)
+            DashChip(label: l10n.noHits, tone: DashChipTone.idle)
           else
             for (final hit in hits)
               DashChip(
@@ -3264,6 +3317,7 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
     p.ColorScheme cs,
     Map<String, dynamic> r,
   ) {
+    final l10n = AppLocalizations.of(context);
     final x = r['x'];
     final y = r['y'];
     final weighted = x is! num || y is! num;
@@ -3282,7 +3336,8 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
             children: [
               Expanded(
                 child: Text(
-                  '${r['label'] ?? r['key'] ?? '口径'}${r['primary'] == true ? '（主口径）' : ''}',
+                  '${r['label'] ?? r['key'] ?? l10n.rubricFallback}'
+                  '${r['primary'] == true ? l10n.primaryRubricSuffix : ''}',
                   style: p.AppTextStyle.subheadline.of(
                     context,
                     emphasized: true,
@@ -3312,7 +3367,7 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  '${score.round()} 分',
+                  l10n.scorePoints(score.round()),
                   style: p.AppTextStyle.headline.of(context, emphasized: true),
                 ),
               ],
@@ -3321,14 +3376,14 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
           _buildAxisRow(
             context,
             cs,
-            '${r['xLabel'] ?? 'X 轴'}',
+            '${r['xLabel'] ?? l10n.axisXFallback}',
             xHits,
             special: true,
           ),
           _buildAxisRow(
             context,
             cs,
-            '${r['yLabel'] ?? 'Y 轴'}',
+            '${r['yLabel'] ?? l10n.axisYFallback}',
             yHits,
             special: false,
           ),
@@ -3344,7 +3399,7 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
           if (source != null && source.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
-              '口径出处：$source',
+              l10n.rubricSource(source),
               style: p.AppTextStyle.caption2
                   .of(context)
                   .copyWith(color: cs.onSurfaceVariant),
@@ -3357,9 +3412,10 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     final cat = widget.cat;
-    final name = '${cat['cat'] ?? cat['name'] ?? '指挥喵'}';
+    final name = '${cat['cat'] ?? cat['name'] ?? l10n.meowFallbackName}';
     final tags = dataList(cat['tags']).map((e) => '$e').toList();
     final rubrics = dataRecords(cat['rubrics']).toList();
     final primary = rubrics.firstWhere(
@@ -3397,9 +3453,9 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
                           tone: DashChipTone.idle,
                         ),
                       if (cat['maxed'] == true)
-                        const DashChip(label: '已满级', tone: DashChipTone.ok),
+                        DashChip(label: l10n.chipMaxLevelFull, tone: DashChipTone.ok),
                       if (cat['fixed'] == true)
-                        const DashChip(label: '已锁定', tone: DashChipTone.idle),
+                        DashChip(label: l10n.chipLocked, tone: DashChipTone.idle),
                       for (final tag in tags)
                         DashChip(label: tag, tone: DashChipTone.idle),
                     ],
@@ -3417,9 +3473,10 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
                     const SizedBox(height: 8),
                     Text(
                       [
-                        if (cat['source'] != null) '来源截图：${cat['source']}',
+                        if (cat['source'] != null)
+                          l10n.sourceScreenshot('${cat['source']}'),
                         if (cat['pointsSpent'] != null)
-                          '已投入点数：${cat['pointsSpent']}',
+                          l10n.pointsInvested('${cat['pointsSpent']}'),
                       ].join(' · '),
                       style: p.AppTextStyle.caption2
                           .of(context)
@@ -3443,7 +3500,7 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '部分天赋为图像识别推断，建议在游戏内二次核对',
+                        l10n.inferredWarning,
                         style: p.AppTextStyle.caption1
                             .of(context, emphasized: true)
                             .copyWith(color: cs.error),
@@ -3462,7 +3519,7 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
                   children: [
                     DashHeader(
                       icon: Icons.auto_awesome_outlined,
-                      title: '${advice['headline'] ?? '洗点建议'}',
+                      title: '${advice['headline'] ?? l10n.rerollAdviceFallback}',
                       trailing: [
                         if (advice['verdict'] != null)
                           DashChip(
@@ -3519,7 +3576,7 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
                   children: [
                     fl.ListItem(
                       padding: EdgeInsets.zero,
-                      title: Text('其他参考口径 (${others.length})'),
+                      title: Text(l10n.otherRubrics(others.length)),
                       trailing: Icon(
                         _othersExpanded
                             ? Icons.expand_less_rounded
@@ -3556,7 +3613,7 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
             ],
             if (talents.isNotEmpty)
               p.generateSection(
-                title: '天赋 (${talents.length})',
+                title: l10n.talentsTitle(talents.length),
                 items: [
                   for (final t in talents)
                     fl.ListItem(
@@ -3577,8 +3634,8 @@ class _MeowCatDetailSubPageState extends State<_MeowCatDetailSubPage> {
                             : null,
                       ),
                       trailing: t['inferred'] == true
-                          ? const DashChip(
-                              label: '推断',
+                          ? DashChip(
+                              label: l10n.chipInferredShort,
                               tone: DashChipTone.warn,
                             )
                           : null,

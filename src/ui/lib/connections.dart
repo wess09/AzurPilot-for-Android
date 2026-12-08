@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:prism_ui/prism_ui.dart' as p;
 
 import 'host.dart';
+import 'l10n.dart';
 import 'data.dart';
 import 'widgets.dart';
 import 'press_buttons.dart';
@@ -29,10 +30,11 @@ class _ConnectionsState extends State<Connections> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     return Panel(
       icon: Icons.hub_outlined,
-      title: 'AzurPilot 连接',
+      title: l10n.connectionsTitle,
       trailing: StatusBadge(
         label: '${widget.host.state['connection'] ?? 'disconnected'}',
         active: widget.host.connected,
@@ -55,7 +57,7 @@ class _ConnectionsState extends State<Connections> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${widget.host.state['name'] ?? '本机'}',
+                      '${widget.host.state['name'] ?? l10n.localDevice}',
                       style: p.AppTextStyle.headline.of(
                         context,
                         emphasized: true,
@@ -63,7 +65,7 @@ class _ConnectionsState extends State<Connections> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '扫码配对后，优先尝试直连，再尝试 P2P 和 Cloudflare',
+                      l10n.connectionsHint,
                       style: p.AppTextStyle.caption1
                           .of(context)
                           .copyWith(color: cs.onSurfaceVariant),
@@ -89,14 +91,14 @@ class _ConnectionsState extends State<Connections> {
           children: [
             AppFilledButton(
               onPressed: widget.host.state['busy'] == true ? null : scan,
-              child: const Text('扫描配对二维码'),
+              child: Text(l10n.scanPairQr),
             ),
-            if (!widget.host.local) action(widget.host, '切回本机', 'connectLocal'),
+            if (!widget.host.local) action(widget.host, l10n.backToLocal, 'connectLocal'),
             AppOutlinedButton(
               onPressed: widget.host.state['busy'] == true
                   ? null
                   : () => widget.host.command('reconnect'),
-              child: const Text('重新连接'),
+              child: Text(l10n.reconnect),
             ),
           ],
         ),
@@ -120,7 +122,7 @@ class _ConnectionsState extends State<Connections> {
                       ),
                     ),
                     if (target['active'] == true)
-                      const StatusBadge(label: '当前连接', active: true, dot: true),
+                      StatusBadge(label: l10n.connectedNow, active: true, dot: true),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -134,7 +136,7 @@ class _ConnectionsState extends State<Connections> {
                           : () => widget.host.command('connectSaved', {
                               'id': target['id'],
                             }),
-                      child: const Text('连接此设备'),
+                      child: Text(l10n.connectDevice),
                     ),
                     AppTextButton(
                       onPressed: widget.host.state['busy'] == true
@@ -142,7 +144,7 @@ class _ConnectionsState extends State<Connections> {
                           : () => widget.host.command('forgetTarget', {
                               'id': target['id'],
                             }),
-                      child: const Text('移除本地记录'),
+                      child: Text(l10n.removeLocalRecord),
                     ),
                   ],
                 ),
@@ -196,7 +198,9 @@ class _PairingScannerState extends State<PairingScanner> {
   }
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return ColoredBox(
     color: p.Theme.of(context).scaffoldBackgroundColor,
     child: SafeArea(
       child: Column(
@@ -207,9 +211,9 @@ class _PairingScannerState extends State<PairingScanner> {
               children: [
                 AppTextButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('返回'),
+                  child: Text(l10n.back),
                 ),
-                const Expanded(child: Text('扫描 AzurPilot 配对二维码')),
+                Expanded(child: Text(l10n.scanPairQrTitle)),
               ],
             ),
           ),
@@ -224,7 +228,7 @@ class _PairingScannerState extends State<PairingScanner> {
             child: Column(
               children: [
                 Text(
-                  failure ?? (busy ? '正在配对…' : '在另一台设备的 AzurPilot 中打开配对二维码'),
+                  failure ?? (busy ? l10n.pairingNow : l10n.openQrOnOtherDevice),
                 ),
                 if (failure != null)
                   AppOutlinedButton(
@@ -232,7 +236,7 @@ class _PairingScannerState extends State<PairingScanner> {
                       generation++;
                       failure = null;
                     }),
-                    child: const Text('重新扫描'),
+                    child: Text(l10n.rescan),
                   ),
               ],
             ),
@@ -241,4 +245,5 @@ class _PairingScannerState extends State<PairingScanner> {
       ),
     ),
   );
+  }
 }

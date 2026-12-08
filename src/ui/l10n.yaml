@@ -1,0 +1,9 @@
+# Flutter 官方 gen-l10n 配置。
+# 模板 = app_zh.arb(简体中文,source of truth);新增文案先加模板,再补三个翻译文件。
+# gen-l10n 会校验四份 ARB 的 key 与占位符一致,缺失时构建直接报错,不会静默回退。
+arb-dir: lib/l10n
+template-arb-file: app_zh.arb
+output-localization-file: app_localizations.dart
+output-class: AppLocalizations
+nullable-getter: false
+output-dir: lib/l10n/generated

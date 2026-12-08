@@ -827,6 +827,8 @@ class Core(
                 put("vdDpi", config.vdDpi); put("vdFps", config.vdFps)
                 put("hasUnlockPin", config.unlockPin.isNotEmpty())
                 put("embeddedAdbReady", com.azurpilot.ghio.coredevice.privileged.EmbeddedAdbManager.isReady)
+                put("embeddedAdbStatus", EmbeddedAdbManager.status.value.name)
+                put("wirelessPairingSupported", android.os.Build.VERSION.SDK_INT >= 30)
                 put("accessibilityConnected", com.azurpilot.ghio.coredevice.accessibility.AccessibilityHelperService.isConnected.value)
                 put("shizukuGranted", com.azurpilot.ghio.coredevice.privileged.RemoteAccessCoordinator.isGranted(RemoteBackend.SHIZUKU))
                 put("rootGranted", com.azurpilot.ghio.coredevice.privileged.RemoteAccessCoordinator.isGranted(RemoteBackend.ROOT))

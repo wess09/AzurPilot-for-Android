@@ -2,10 +2,8 @@ package com.azurpilot.ghio.core.manage
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -61,17 +59,27 @@ internal fun MirrorChyanResource.matchesVersion(candidate: String?, expected: St
         candidate == expected || candidate == "$expected-${checksum.take(16).lowercase()}"
     }
 
-@Serializable
 private data class MirrorChyanResponse(val code: Int, val data: MirrorChyanPayload? = null)
 
-@Serializable
 private data class MirrorChyanPayload(
-    @SerialName("version_name") val version: String? = null,
+    val version: String? = null,
     private val url: String? = null,
     private val sha256: String? = null,
     private val filesize: Long? = null,
-    @SerialName("update_type") private val updateType: String? = null,
+    private val updateType: String? = null,
 ) {
+    fun metadata(): Artifact? = version?.takeIf { it.isNotBlank() }?.let {
+        Artifact(it, "", "", 0, mirrorChyan = true)
+    }
+
+    fun download(): Artifact? {
+        val link = url?.toHttpUrlOrNull() ?: return null
+        if (!link.isHttps || link.username.isNotEmpty() || link.password.isNotEmpty() ||
+            updateType != "full" || filesize == null || filesize <= 0 ||
+            sha256?.matches(Regex("[a-fA-F0-9]{64}")) != true) return null
+        return metadata()?.copy(url = link.toString(), sha256 = sha256, size = filesize)
+    }
+
     fun matchingUrl(resource: MirrorChyanResource, version: String, size: Long, checksum: String): HttpUrl? =
         url?.toHttpUrlOrNull()?.takeIf {
             it.isHttps && it.username.isEmpty() && it.password.isEmpty() &&
@@ -81,11 +89,9 @@ private data class MirrorChyanPayload(
 }
 
 /**
- * Mirror 酱高速下载链路协商器：仅当目标版本、大小与 SHA-256 同官方清单严格匹配时才返回临时加速 URL，
- * 失败或过期时返回 null 交由调用方回退到 CNB / GitHub / GHProxy 源。
+ * 直接查询 Mirror 酱版本和完整包，下载地址仅在下载前获取，不依赖其他发布清单。
  *
- * MirrorChyan download URL resolver: verifies exact version, size, and SHA-256 against the
- * trusted release manifest before yielding a short-lived HTTPS download URL.
+ * Queries MirrorChyan metadata directly and obtains verified full-package download metadata on demand.
  */
 class MirrorChyanClient(
     private val http: OkHttpClient = OkHttpClient.Builder()
@@ -97,6 +103,17 @@ class MirrorChyanClient(
     private val json = Json { ignoreUnknownKeys = true }
 
     data class Resolution(val url: String? = null, val notice: MirrorChyanNotice)
+
+    /** 版本检查不需要 CDK；下载材料只在有效 CDK 请求中返回。 / Checks versions without a CDK and obtains download material on demand. */
+    data class Latest(val artifact: Artifact? = null, val notice: MirrorChyanNotice? = null)
+
+    suspend fun latest(resource: MirrorChyanResource, cdk: String? = null): Latest = withContext(Dispatchers.IO) {
+        val response = fetch(resource, cdk?.trim()?.takeIf { it.isNotEmpty() })
+        if (response.code != 0) return@withContext Latest(notice = MirrorChyanNotice.fromCode(response.code))
+        val payload = response.data ?: return@withContext Latest(notice = MirrorChyanNotice.FAILED)
+        val artifact = if (cdk.isNullOrBlank()) payload.metadata() else payload.download()
+        Latest(artifact, if (artifact == null) MirrorChyanNotice.FAILED else null)
+    }
 
     /** 查询指定资源的可用高速下载链接。 / Resolves a validated MirrorChyan download URL or fallback notice. */
     suspend fun resolve(
@@ -129,18 +146,28 @@ class MirrorChyanClient(
                 resource.arch?.let { addQueryParameter("arch", it) }
                 cdk?.let { addQueryParameter("cdk", it) }
                 addQueryParameter("channel", "stable")
+                addQueryParameter("user_agent", "AzurPilotAndroid")
             }
             .build()
         val request = Request.Builder().url(url).header("User-Agent", "AzurPilotAndroid").build()
         return try {
             http.newCall(request).execute().use { response ->
                 val body = response.body.string()
-                if (!response.isSuccessful || body.isEmpty()) MirrorChyanResponse(code = -1)
-                else json.decodeFromString(MirrorChyanResponse.serializer(), body)
+                val root = json.parseToJsonElement(body).jsonObject
+                val code = root["code"]?.jsonPrimitive?.intOrNull ?: -1
+                if (code != 0 || !response.isSuccessful) MirrorChyanResponse(if (code == 0) -1 else code)
+                else {
+                    val data = root["data"] as? JsonObject
+                    fun field(name: String) = (data?.get(name) as? JsonPrimitive)?.contentOrNull
+                    MirrorChyanResponse(0, MirrorChyanPayload(field("version_name"), field("url"),
+                        field("sha256"), field("filesize")?.toLongOrNull(), field("update_type")))
+                }
             }
         } catch (_: IOException) {
             MirrorChyanResponse(code = -1)
         } catch (_: SerializationException) {
+            MirrorChyanResponse(code = -1)
+        } catch (_: IllegalArgumentException) {
             MirrorChyanResponse(code = -1)
         }
     }
