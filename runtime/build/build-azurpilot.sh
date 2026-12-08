@@ -76,11 +76,11 @@ guest node --version
 guest npm --version
 guest git --version
 
-mkdir -p "$ROOTFS_DIR/opt/update-verification/tests" "$ROOTFS_DIR/opt/update-verification/overlays"
-cp "$REPO_ROOT/test/runtime/test_android_update.py" "$ROOTFS_DIR/opt/update-verification/tests/"
-cp "$REPO_ROOT/runtime/overlays/android_update.py" "$ROOTFS_DIR/opt/update-verification/overlays/"
-cp "$REPO_ROOT/runtime/overlays/android_host.py" "$ROOTFS_DIR/opt/update-verification/overlays/"
-guest python3 /opt/update-verification/tests/test_android_update.py
+mkdir -p "$ROOTFS_DIR/opt/update-verification/test/runtime" "$ROOTFS_DIR/opt/update-verification/runtime/overlays"
+cp "$REPO_ROOT/test/runtime/test_android_update.py" "$ROOTFS_DIR/opt/update-verification/test/runtime/"
+cp "$REPO_ROOT/runtime/overlays/android_update.py" "$REPO_ROOT/runtime/overlays/android_host.py" \
+    "$ROOTFS_DIR/opt/update-verification/runtime/overlays/"
+guest python3 /opt/update-verification/test/runtime/test_android_update.py
 rm -rf "$ROOTFS_DIR/opt/update-verification"
 
 cp -L "$(command -v uv)" "$ROOTFS_DIR/usr/local/bin/uv"
