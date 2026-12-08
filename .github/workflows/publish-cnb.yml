@@ -26,14 +26,14 @@ jobs:
         with:
           fetch-depth: 0
       - name: Verify CNB release synchronization
-        run: python3 tools/tests/test_cnb_release.py
+        run: python3 test/tools/test_cnb_release.py
       - name: Download the existing GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TAG: ${{ inputs.github_tag }}
         run: |
           set -euo pipefail
-          python3 tools/cnb_release.py download --source-dir .tmp/github-release \
+          python3 tools/cnb_release.py download --source-dir tools/.cache/github-release \
             --github-tag "$GITHUB_TAG"
       - name: Publish the same artifacts to CNB Releases
         env:
@@ -41,5 +41,5 @@ jobs:
           GITHUB_TAG: ${{ inputs.github_tag }}
         run: |
           set -euo pipefail
-          python3 tools/cnb_release.py publish --source-dir .tmp/github-release \
-            --output-dir .tmp/cnb-release --github-tag "$GITHUB_TAG"
+          python3 tools/cnb_release.py publish --source-dir tools/.cache/github-release \
+            --output-dir tools/.cache/cnb-release --github-tag "$GITHUB_TAG"

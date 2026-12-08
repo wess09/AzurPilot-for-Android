@@ -1,0 +1,514 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
+import 'package:material_ui/material_ui.dart'
+    show GlobalMaterialLocalizations, Icons;
+import 'package:prism_ui/icons/icons.dart'
+    show
+        Glyph,
+        GlyphBox,
+        GlyphCircle,
+        GlyphPath,
+        GlyphPolyline,
+        GlyphRole,
+        GlyphVertex;
+import 'package:prism_ui/prism_ui.dart' as p;
+
+import 'app_font.dart';
+import 'configuration.dart';
+import 'device.dart';
+import 'host.dart';
+import 'l10n.dart';
+import 'management.dart';
+import 'oobe.dart';
+import 'overview.dart';
+import 'recovery.dart';
+import 'stats.dart';
+import 'widgets.dart';
+import 'words.dart';
+import 'press_buttons.dart';
+
+final Map<(Brightness, int, bool), p.ThemeData> _themeCache = {};
+
+p.ThemeData buildTheme(
+  Brightness brightness,
+  int customAccentArgb, {
+  bool pureBlack = false,
+}) {
+  return _themeCache.putIfAbsent((brightness, customAccentArgb, pureBlack), () {
+    final defaultSeed = brightness == Brightness.dark
+        ? const Color(0xff7aaaff)
+        : const Color(0xff1b6ef3);
+    final seed = customAccentArgb != 0 ? Color(customAccentArgb) : defaultSeed;
+    var scheme = p.seededColorScheme(seedColor: seed, brightness: brightness);
+    if (brightness == Brightness.dark && pureBlack) {
+      scheme = scheme.copyWith(
+        surface: const Color(0xFF000000),
+        surfaceContainerLowest: const Color(0xFF000000),
+        surfaceContainerLow: const Color(0xFF0A0A0A),
+      );
+    }
+    return p.ThemeData(
+      colorScheme: scheme,
+      fontFamily: appFont.fontFamily,
+      fontFamilyFallback: appFont.fontFamilyFallback,
+    );
+  });
+}
+
+final lightTheme = buildTheme(Brightness.light, 0);
+final darkTheme = buildTheme(Brightness.dark, 0);
+
+const _glyphOverview = Glyph([
+  GlyphBox(3.5, 3.5, 10.5, 10.5, 2.2),
+  GlyphBox(13.5, 3.5, 20.5, 10.5, 2.2),
+  GlyphBox(3.5, 13.5, 10.5, 20.5, 2.2),
+  GlyphBox(13.5, 13.5, 20.5, 20.5, 2.2),
+]);
+
+const _glyphConfig = Glyph([
+  GlyphPath('M 4 7 H 20 M 4 12 H 20 M 4 17 H 20', role: GlyphRole.line),
+  GlyphCircle(9, 7, 1.9, solid: true),
+  GlyphCircle(15, 12, 1.9, solid: true),
+  GlyphCircle(10, 17, 1.9, solid: true),
+]);
+
+const _glyphStats = Glyph([
+  GlyphBox(3.5, 4.5, 20.5, 19.5, 3.2),
+  GlyphPolyline([
+    GlyphVertex(7, 15),
+    GlyphVertex(10.5, 11.5),
+    GlyphVertex(13.5, 13.5),
+    GlyphVertex(17.5, 9),
+  ], role: GlyphRole.detail),
+]);
+
+const _glyphDevice = Glyph([
+  GlyphBox(6, 2.5, 18, 21.5, 3),
+  GlyphPath('M 10 18.5 H 14', role: GlyphRole.detail),
+]);
+
+const _glyphManage = Glyph([
+  GlyphCircle(12, 12, 6.8),
+  GlyphCircle(12, 12, 2.5, role: GlyphRole.detail),
+  GlyphPath(
+    'M 12 2.5 V 5.2 M 12 18.8 V 21.5 M 2.5 12 H 5.2 M 18.8 12 H 21.5',
+    role: GlyphRole.detail,
+  ),
+]);
+
+/// 唯一 GUI 壳：启用 `prism_ui` LiquidGlass 与 `NavigationDock` / `NavigationSidebar`。
+class AzurPilot extends StatefulWidget {
+  const AzurPilot({super.key, this.host, this.diagnostics});
+  final Host? host;
+  final UiDiagnostics? diagnostics;
+
+  @override
+  State<AzurPilot> createState() => _AzurPilotState();
+}
+
+class _AzurPilotState extends State<AzurPilot> {
+  late final host = widget.host ?? Host();
+  late final _workspace = Workspace(host: host);
+  String _themeSignature = '';
+
+  String _computeThemeSignature() =>
+      '${(host.state['customAccentArgb'] as num?)?.toInt() ?? 0}|'
+      '${host.state['theme']}|'
+      '${host.state['pureBlack'] == true}|'
+      '${host.state['liquidGlass']}|'
+      '${host.state['floatingBar'] != false}|'
+      '${host.state['textScale']}|'
+      '${host.state['localeTag']}';
+
+  void _onHostChanged() {
+    final next = _computeThemeSignature();
+    if (next != _themeSignature && mounted) {
+      setState(() => _themeSignature = next);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _themeSignature = _computeThemeSignature();
+    host.addListener(_onHostChanged);
+    unawaited(host.attach());
+  }
+
+  @override
+  void dispose() {
+    host.removeListener(_onHostChanged);
+    host.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = (host.state['customAccentArgb'] as num?)?.toInt() ?? 0;
+    final pureBlack = host.state['pureBlack'] == true;
+    final liquidGlassQuality = switch (host.state['liquidGlass']) {
+      'none' => null,
+      'standard' => p.LiquidGlassQuality.standard,
+      _ => p.LiquidGlassQuality.ultra,
+    };
+    final textScale = (host.state['textScale'] as num?)?.toDouble() ?? 0.0;
+    final localeTag = host.state['localeTag'] as String?;
+    final resolvedLocale = L10n.resolveLocale(localeTag);
+
+    return p.PrismApp(
+      title: 'AzurPilot',
+      debugShowCheckedModeBanner: false,
+      liquidGlass: liquidGlassQuality,
+      theme: accent == 0 ? lightTheme : buildTheme(Brightness.light, accent),
+      darkTheme: (accent == 0 && !pureBlack)
+          ? darkTheme
+          : buildTheme(Brightness.dark, accent, pureBlack: pureBlack),
+      themeMode: switch (host.state['theme']) {
+        'light' => p.ThemeMode.light,
+        'dark' => p.ThemeMode.dark,
+        _ => p.ThemeMode.system,
+      },
+      supportedLocales: const [
+        Locale('zh', 'CN'),
+        Locale('en', 'US'),
+        Locale('ja', 'JP'),
+        Locale.fromSubtags(
+          languageCode: 'zh',
+          scriptCode: 'Hant',
+          countryCode: 'TW',
+        ),
+      ],
+      locale: resolvedLocale ?? const Locale('zh', 'CN'),
+      localizationsDelegates: const [
+        WordsDelegate(),
+        GlobalWidgetsLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      builder: (context, child) {
+        widget.diagnostics?.rememberTheme(p.Theme.of(context));
+        return _AppViewScope(
+          textScale: textScale,
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+      home: _workspace,
+    );
+  }
+}
+
+class _AppViewScope extends StatelessWidget {
+  const _AppViewScope({
+    required this.child,
+    this.textScale = 0.0,
+  });
+  final Widget child;
+  final double textScale;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final size = media.size;
+    Widget content = DefaultTextStyle.merge(
+      style: appFont,
+      child: RepaintBoundary(child: child),
+    );
+    if (textScale > 0) {
+      content = MediaQuery(
+        data: media.copyWith(textScaler: TextScaler.linear(textScale)),
+        child: content,
+      );
+    }
+    return p.ViewScope(
+      size: size,
+      isMobile: size.width < 840,
+      child: content,
+    );
+  }
+}
+
+class Workspace extends StatefulWidget {
+  const Workspace({super.key, required this.host});
+  final Host host;
+
+  @override
+  State<Workspace> createState() => _WorkspaceState();
+}
+
+class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
+  int selected = 0;
+  bool sidebarExpanded = true;
+  StreamSubscription<String>? shortcutSub;
+  bool promptingLock = false;
+  bool? _landscapeLocked;
+  String _shellSignature = '';
+
+  Host get host => widget.host;
+
+  String _computeShellSignature() =>
+      '${host.state['loaded'] == true}|'
+      '${host.local}|'
+      '${host.state['oobeCompleted'] == false}|'
+      '${host.state['appLockEnabled'] == true}|'
+      '${host.state['appLockSupported'] == true}|'
+      '${host.state['appLockUnlocked'] == true}|'
+      '${host.state['localeTag']}';
+
+  String? _lastNoticeShown;
+  String? _lastFailureShown;
+
+  void _onHostChanged() {
+    final failure = host.failure;
+    if (failure != null && failure != _lastFailureShown && mounted) {
+      _lastFailureShown = failure;
+      p.BannerHost.maybeOf(context)?.show(failure, level: p.BannerLevel.error);
+      host.dismissFailure();
+    } else if (failure == null) {
+      _lastFailureShown = null;
+    }
+    final notice = host.state['notice'] as String?;
+    if (notice != null && notice != _lastNoticeShown && mounted) {
+      _lastNoticeShown = notice;
+      p.BannerHost.maybeOf(context)?.show(notice, level: p.BannerLevel.info);
+    } else if (notice == null) {
+      _lastNoticeShown = null;
+    }
+    final next = _computeShellSignature();
+    if (next != _shellSignature && mounted) {
+      setState(() => _shellSignature = next);
+      _updateOrientation();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _shellSignature = _computeShellSignature();
+    host.addListener(_onHostChanged);
+    shortcutSub = host.shortcuts.listen(_handleShortcut);
+    _updateOrientation();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _setLandscape(false);
+    host.removeListener(_onHostChanged);
+    unawaited(shortcutSub?.cancel());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // 渠道 SDK 可改变主屏方向，回到宿主时重新应用当前页面的方向。
+      _landscapeLocked = null;
+      _updateOrientation();
+    }
+  }
+
+  void _handleShortcut(String id) {
+    if (!mounted) return;
+    if (id == 'open_screen') {
+      _selectPage(3);
+      unawaited(host.consumeShortcut());
+    } else if (id == 'open_runner_log') {
+      _selectPage(0);
+      unawaited(host.consumeShortcut());
+      final l10n = L10n.of(context, host.state['localeTag'] as String?);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(openHostLogViewer(context, host, l10n));
+      });
+    }
+  }
+
+  void _selectPage(int index) {
+    setState(() => selected = index);
+    _updateOrientation();
+  }
+
+  void _updateOrientation() => _setLandscape(
+    selected == 3 && host.local && host.state['loaded'] == true,
+  );
+
+  void _setLandscape(bool locked) {
+    if (_landscapeLocked == locked) return;
+    _landscapeLocked = locked;
+    unawaited(
+      SystemChrome.setPreferredOrientations(
+        locked
+            ? const [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ]
+            : const [DeviceOrientation.portraitUp],
+      ),
+    );
+  }
+
+  Future<void> _unlockApp(L10n l10n) async {
+    if (promptingLock) return;
+    promptingLock = true;
+    try {
+      await host.authenticateAppLock(
+        title: l10n.tr('locked_title'),
+        subtitle: l10n.tr('locked_subtitle'),
+      );
+    } finally {
+      promptingLock = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final localeTag = host.state['localeTag'] as String?;
+    final l10n = L10n.of(context, localeTag);
+
+    if (host.state['loaded'] == true && host.state['oobeCompleted'] == false) {
+      return OobeWizard(host: host);
+    }
+
+    final locked =
+        host.state['appLockEnabled'] == true &&
+        host.state['appLockSupported'] == true &&
+        host.state['appLockUnlocked'] != true;
+
+    final tabs = [
+      (l10n.tr('nav_overview'), _glyphOverview),
+      (l10n.tr('nav_config'), _glyphConfig),
+      (l10n.tr('nav_stats'), _glyphStats),
+      (l10n.tr('nav_device'), _glyphDevice),
+      (l10n.tr('nav_manage'), _glyphManage),
+    ];
+
+    final rawPage = host.state['loaded'] != true
+        ? Center(child: Text(l10n.tr('init_core')))
+        : switch (selected) {
+            0 => Overview(
+              host: host,
+              onOpenHostLogs: () => openHostLogViewer(context, host, l10n),
+              onOpenConfig: () => _selectPage(1),
+            ),
+            1 => Configuration(host: host),
+            2 => StatsPage(host: host),
+            3 => DevicePage(host: host),
+            _ => Management(host: host),
+          };
+
+    // 切页时让旧页面的搜索浮层先卸载，避免旋转和切换导航时重挂同一个浮层。
+    final page = TweenAnimationBuilder<double>(
+      key: ValueKey((host.state['loaded'] == true, selected)),
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 180),
+      builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+      child: RecoveryBoundary(child: rawPage),
+    );
+
+    final width = MediaQuery.sizeOf(context).width;
+    final sidebar = width >= 840;
+    final showLeftRail = sidebar || (selected == 3 && width >= 420);
+    final workspace = KeyedSubtree(key: const ValueKey('active-page'), child: page);
+    final cs = p.Theme.of(context).colorScheme;
+    return p.Surface(
+      color: p.SurfaceLevel.page.colorOf(cs),
+      child: Stack(
+        children: [
+          p.BottomInsetScope(
+            inset: showLeftRail ? 0 : p.NavigationDock.insetOf(context),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Row(
+                    children: [
+                      if (showLeftRail)
+                        p.NavigationSidebar(
+                          destinations: [
+                            for (final tab in tabs)
+                              p.SidebarDestination(
+                                glyph: tab.$2,
+                                label: tab.$1,
+                              ),
+                          ],
+                          selectedIndex: selected,
+                          expanded: sidebarExpanded,
+                          onSelected: _selectPage,
+                          onToggle: () => setState(
+                            () => sidebarExpanded = !sidebarExpanded,
+                          ),
+                        ),
+                      Expanded(
+                        key: const ValueKey('workspace'),
+                        child: workspace,
+                      ),
+                    ],
+                  ),
+                ),
+                if (!showLeftRail)
+                  PositionedDirectional(
+                    start: 0,
+                    end: 0,
+                    bottom: 0,
+                    child: p.BarItemPresence.held(
+                      child: MediaQuery.removePadding(
+                        context: context,
+                        removeTop: true,
+                        removeBottom: false,
+                        removeLeft: true,
+                        removeRight: true,
+                        child: p.NavigationDock(
+                          destinations: [
+                            for (final tab in tabs)
+                              p.NavigationDockDestination(
+                                glyph: tab.$2,
+                                label: tab.$1,
+                              ),
+                          ],
+                          selectedIndex: selected,
+                          onSelected: _selectPage,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (locked)
+            Positioned.fill(
+              child: ColoredBox(
+                color: p.Theme.of(context).scaffoldBackgroundColor,
+                child: SafeArea(
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 360),
+                        child: Panel(
+                          icon: Icons.lock_rounded,
+                          title: l10n.tr('locked_title'),
+                          children: [
+                            Text(l10n.tr('locked_subtitle')),
+                            const SizedBox(height: 18),
+                            AppFilledButton(
+                              onPressed: () => _unlockApp(l10n),
+                              child: Text(l10n.tr('locked_button')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

@@ -12,12 +12,12 @@ License: AGPL-3.0. Package: `com.azurpilot.ghio`.
 | Path | Purpose |
 |---|---|
 | `app/` | Gradle root for the Android project (AGP 9 + KGP 2.3, Kotlin DSL) |
-| `app/app/` | Main `:app` module — all Kotlin/Compose UI, services, and native bridge code |
-| `app/build-logic/` | Convention plugins (`azurpilot.android.*`); SDK/JVM baselines live in `AndroidCommon.kt` |
-| `app/annotation-api/`, `app/ksp-processor/` | `@PrefSchema` / `@PrefKey` KSP code-gen for DataStore preferences |
-| `app/hidden-api/` | Kotlin compile-only stubs for hidden Android framework APIs |
-| `app/app/src/main/native/` | C++17 NDK bridge library (capture, input injection, frame buffer) |
-| `app/app/src/main/prootLibs/` | PRoot nine-library set shipped as `jniLibs` (arm64 committed; x86_64 fetched by CI script) |
+| `src/app/` | Main `:app` module — all Kotlin/Compose UI, services, and native bridge code |
+| `tools/build/android/build-logic/` | Convention plugins (`azurpilot.android.*`); SDK/JVM baselines live in `AndroidCommon.kt` |
+| `src/annotation-api/`, `src/ksp-processor/` | `@PrefSchema` / `@PrefKey` KSP code-gen for DataStore preferences |
+| `src/hidden-api/` | Kotlin compile-only stubs for hidden Android framework APIs |
+| `src/coredevice/native/` | C++17 NDK bridge library (capture, input injection, frame buffer) |
+| `src/core/runtime/proot-libs/` | PRoot nine-library set shipped as `jniLibs` (arm64 committed; x86_64 fetched by CI script) |
 | `rootfs/` | CI build scripts (`build/`), Python overlay shims (`overlays/`), seed configs (`seeds/`), and tests for the Ubuntu rootfs |
 | `doc/` | Bilingual (zh-CN + en) Google-style technical documentation |
 | `docs/` | Screenshots used in READMEs |
@@ -25,7 +25,7 @@ License: AGPL-3.0. Package: `com.azurpilot.ghio`.
 | `spike/` | Proof-of-concept experiments (outputs not committed) |
 | `handoff/` | Session handoff notes; only `latest.md` is tracked |
 
-### Key source packages (`app/app/…/com/azurpilot/ghio/`)
+### Key source packages (`src/app/…/com/azurpilot/ghio/`)
 
 `auth` · `bridge` · `config` · `constant` · `di` · `domain` · `i18n` ·
 `keepalive` · `log` · `overlay` · `privileged` · `proot` · `provision` ·
@@ -37,17 +37,17 @@ License: AGPL-3.0. Package: `com.azurpilot.ghio`.
 ```bash
 # Fast compile check (preferred — unit tests have orphaned stubs that won't compile).
 # -x skips the bundled-runtime verify task, which fails when rootfs.tar.xz is absent:
-cd app && ./gradlew compileDebugKotlin -x verifyBundledAzurPilotRuntime
+cd tools/build/android && ./gradlew compileDebugKotlin -x verifyBundledAzurPilotRuntime
 
 # Slim debug APK (no rootfs required):
-cd app && ./gradlew assembleDebug
+cd tools/build/android && ./gradlew assembleDebug
 
 # Full release APK (needs rootfs.tar.xz + BUILD_MANIFEST in assets/rootfs/,
 # plus keystore/ signing config):
-cd app && ./gradlew assembleRelease
+cd tools/build/android && ./gradlew assembleRelease
 
 # i18n consistency check (values/ zh-CN base vs values-en/):
-python app/scripts/check_i18n_strings.py
+python tools/android/check_i18n_strings.py
 ```
 
 **Do not run `:app:testDebugUnitTest`** — the test source set has orphaned tests
@@ -86,7 +86,7 @@ Key subsystems:
 ### i18n
 - `values/strings.xml` = zh-CN (source of truth).
 - Translations: `values-en/`, `values-ja/`, `values-zh-rTW/`.
-- Run `python app/scripts/check_i18n_strings.py` after touching any strings file.
+- Run `python tools/android/check_i18n_strings.py` after touching any strings file.
 - The script only validates `values-en/` against `values/` (key parity, placeholder match, residual Chinese detection).
 
 ### Comments
@@ -109,7 +109,7 @@ Key subsystems:
 - **`rootfs.yml`** — builds the Ubuntu rootfs per ABI (arm64-v8a, x86_64), assembles APK, and publishes the same verified signed artifacts to GitHub and CNB Releases. Runs on push to `main` and manual dispatch.
 - **`check-upstream.yml`** — polls upstream AzurPilot for changes.
 - **`publish-cnb.yml`** — manually mirrors an existing signed GitHub release to CNB without rebuilding. CNB native build and schedule entries are disabled. Setup: `doc/cnb-ci.md`.
-- x86_64 PRoot libs are fetched by `app/scripts/fetch-proot-libs.sh` (pinned Termux packages), not committed.
+- x86_64 PRoot libs are fetched by `tools/android/fetch-proot-libs.sh` (pinned Termux packages), not committed.
 
 ## Gotchas
 

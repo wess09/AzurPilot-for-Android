@@ -19,9 +19,9 @@ SOURCE_REPO = "wess09/AzurPilot-for-Android"
 
 
 def resolve(manifest: dict, release: dict) -> dict:
-    """校验五个 APK 和两个 rootfs，分别沿用清单中的上游版本号。
+    """校验五个 APK 和两个 rootfs，并用归档哈希区分同版本的 rootfs 重建。
 
-    Validates five APKs and two rootfs archives, preserving their upstream versions.
+    Validates five APKs and two rootfs archives, distinguishing rootfs rebuilds by archive hash.
     """
     if release["tag_name"] != cnb.RELEASE_TAG or release.get("draft"):
         raise ValueError("MirrorChyan must use the published rolling release")
@@ -46,14 +46,17 @@ def resolve(manifest: dict, release: dict) -> dict:
     for package in packages:
         package["version"] = manifest["versionName"]
 
+    runtime_versions = {}
     for abi in cnb.ABIS:
         entry = manifest["runtimes"][abi]
         version = entry.get("version")
         if not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", version):
             raise ValueError(f"Invalid rootfs version: {abi}")
+        upload_version = f"{version}-{entry['sha256'][:16]}"
+        runtime_versions[abi] = upload_version
         packages.append({"rid": "AzurPilotAndroidRootfs", "os": "",
                          "arch": "arm64" if abi == "arm64-v8a" else abi,
-                         "filename": unquote(entry["url"].rsplit("/", 1)[-1]), "version": version,
+                         "filename": unquote(entry["url"].rsplit("/", 1)[-1]), "version": upload_version,
                          "sha256": entry["sha256"], "size": entry["size"]})
 
     available = {asset["name"]: asset for asset in release["assets"]}
@@ -63,8 +66,8 @@ def resolve(manifest: dict, release: dict) -> dict:
             raise ValueError(f"Current release asset is missing or incomplete: {package['filename']}")
 
     return {"version": manifest["versionName"], "matrix": json.dumps({"include": packages}),
-            "arm64_rootfs_version": manifest["runtimes"]["arm64-v8a"]["version"],
-            "x86_64_rootfs_version": manifest["runtimes"]["x86_64"]["version"],
+            "arm64_rootfs_version": runtime_versions["arm64-v8a"],
+            "x86_64_rootfs_version": runtime_versions["x86_64"],
             "release_note": release.get("body") or f"AzurPilot for Android {manifest['versionName']}"}
 
 
@@ -98,7 +101,7 @@ def main() -> None:
     release = json.loads(subprocess.check_output(
         ["gh", "api", f"repos/{SOURCE_REPO}/releases/tags/{cnb.RELEASE_TAG}"],
         encoding="utf-8"))
-    directory = Path(".tmp/mirrorchyan")
+    directory = Path("tools/.cache/mirrorchyan")
     directory.mkdir(parents=True, exist_ok=True)
     subprocess.run(["gh", "release", "download", cnb.RELEASE_TAG, "--repo", SOURCE_REPO,
                     "--pattern", "latest.json", "--dir", str(directory), "--clobber"], check=True)

@@ -59,7 +59,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Verify CNB release synchronization
-        run: python3 tools/tests/test_cnb_release.py
+        run: python3 test/tools/test_cnb_release.py
       - id: resolve
         env:
           INPUT_REF: ${{ inputs.azurpilot_ref }}
@@ -91,7 +91,7 @@ jobs:
           should_build=true
           artifact_inputs_changed=true
           app_inputs_changed=true
-          mkdir -p .tmp/previous-release
+          mkdir -p tools/.cache/previous-release
           previous_ap_commit=''
           previous_version_code=''
           previous_version_name=''
@@ -99,12 +99,12 @@ jobs:
           app_commit=''
           if gh release view azurpilot-android-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release download azurpilot-android-latest --repo "$GITHUB_REPOSITORY" \
-              --pattern latest.json --dir .tmp/previous-release
-            previous_ap_commit="$(jq -r '.azurpilotCommit // empty' .tmp/previous-release/latest.json)"
-            app_commit="$(jq -r '.appCommit // empty' .tmp/previous-release/latest.json)"
-            previous_version_code="$(jq -r '.versionCode // empty' .tmp/previous-release/latest.json)"
-            previous_version_name="$(jq -r '.versionName // empty' .tmp/previous-release/latest.json)"
-            previous_host_commit="$(jq -r '.androidHostCommit // empty' .tmp/previous-release/latest.json)"
+              --pattern latest.json --dir tools/.cache/previous-release
+            previous_ap_commit="$(jq -r '.azurpilotCommit // empty' tools/.cache/previous-release/latest.json)"
+            app_commit="$(jq -r '.appCommit // empty' tools/.cache/previous-release/latest.json)"
+            previous_version_code="$(jq -r '.versionCode // empty' tools/.cache/previous-release/latest.json)"
+            previous_version_name="$(jq -r '.versionName // empty' tools/.cache/previous-release/latest.json)"
+            previous_host_commit="$(jq -r '.androidHostCommit // empty' tools/.cache/previous-release/latest.json)"
           fi
           # 运行时变更也需重建完整 APK；只有 Android 工程变更才前进应用包版本。
           version_code="$(git log -1 --format=%ct HEAD)"
@@ -114,7 +114,7 @@ jobs:
                 "$app_commit" =~ ^[0-9a-f]{40}$ ]] &&
               git cat-file -e "${app_commit}^{commit}" 2>/dev/null &&
               git merge-base --is-ancestor "$app_commit" HEAD; then
-            if git diff --quiet "$app_commit" HEAD -- app; then
+            if git diff --quiet "$app_commit" HEAD -- app flutter_ui src tools/build/android; then
               app_inputs_changed=false
               version_code="$previous_version_code"
               version_name="$previous_version_name"
@@ -134,7 +134,7 @@ jobs:
           if [[ "$previous_host_commit" =~ ^[0-9a-f]{40}$ ]] &&
               git cat-file -e "${previous_host_commit}^{commit}" 2>/dev/null &&
               git merge-base --is-ancestor "$previous_host_commit" HEAD; then
-            if git diff --quiet "$previous_host_commit" HEAD -- app rootfs .github/workflows/rootfs.yml; then
+            if git diff --quiet "$previous_host_commit" HEAD -- app flutter_ui rootfs src runtime tools/android tools/build/android .github/workflows/rootfs.yml; then
               artifact_inputs_changed=false
             fi
           fi
@@ -189,22 +189,22 @@ jobs:
           # wheel 与包，只会补差额；key 里带上游 ref 是为了每次上游更新后能重新存一份最新的。
           # 版本与哈希仍由 uv.lock / package-lock.json 校验，旧缓存不会串味。
           path: |
-            .tmp/azurpilot-build/ubuntu-base.tar.gz
-            .tmp/azurpilot-build/uv-cache
-            .tmp/azurpilot-build/npm-cache
-            .tmp/azurpilot-build/node-*.tar.xz
+            tools/.cache/azurpilot-build/ubuntu-base.tar.gz
+            tools/.cache/azurpilot-build/uv-cache
+            tools/.cache/azurpilot-build/npm-cache
+            tools/.cache/azurpilot-build/node-*.tar.xz
           key: rootfs-${{ runner.os }}-${{ runner.arch }}-${{ needs.resolve.outputs.ref }}
           restore-keys: |
             rootfs-${{ runner.os }}-${{ runner.arch }}-
       - name: Verify runtime packaging
         run: |
-          python3 rootfs/tests/test_compact_runtime.py
-          python3 rootfs/tests/test_compact_ocr_models.py
+          python3 test/runtime/test_compact_runtime.py
+          python3 test/runtime/test_compact_ocr_models.py
       - name: Build rootfs
         env:
           AZURPILOT_REF: ${{ needs.resolve.outputs.ref }}
           AZURPILOT_ABI: ${{ matrix.abi }}
-        run: bash rootfs/build/build-azurpilot.sh
+        run: bash runtime/build/build-azurpilot.sh
       - uses: actions/upload-artifact@v4
         with:
           name: rootfs-${{ matrix.abi }}
@@ -238,13 +238,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: rootfs-arm64-v8a
-          path: .tmp/azurpilot-artifact/arm64-v8a
+          path: tools/.cache/azurpilot-artifact/arm64-v8a
           run-id: ${{ inputs.reuse_rootfs_run_id || github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/download-artifact@v4
         with:
           name: rootfs-x86_64
-          path: .tmp/azurpilot-artifact/x86_64
+          path: tools/.cache/azurpilot-artifact/x86_64
           run-id: ${{ inputs.reuse_rootfs_run_id || github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-java@v4
@@ -253,9 +253,26 @@ jobs:
           java-version: '17'
       - uses: actions/cache@v4
         with:
+          path: tools/.cache/flutter-sdk
+          key: flutter-${{ runner.os }}-${{ runner.arch }}-3.50.2
+      - name: Prepare Flutter interface
+        shell: bash
+        run: |
+          if [ ! -f tools/.cache/flutter-sdk/bin/flutter ]; then
+            git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git tools/.cache/flutter-sdk
+          fi
+          echo "FLUTTER_ROOT=$PWD/tools/.cache/flutter-sdk" >> "$GITHUB_ENV"
+          export PATH="$PWD/tools/.cache/flutter-sdk/bin:$PATH"
+          python3 tools/android/check_i18n_strings.py
+          cd src/ui
+          flutter pub get
+          flutter analyze
+          flutter test ../../test/ui
+      - uses: actions/cache@v4
+        with:
           # 依赖和构建缓存都在 GRADLE_USER_HOME，冷启动会重新下载 AGP、Kotlin 与 Compose。
-          path: .tmp/gradle-home
-          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/gradle/libs.versions.toml', 'app/gradle/wrapper/gradle-wrapper.properties', 'app/**/*.gradle.kts', 'app/build-logic/**/*.kt') }}
+          path: tools/.cache/gradle-home
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/android/gradle/libs.versions.toml', 'tools/build/android/gradle/wrapper/gradle-wrapper.properties', 'tools/build/android/**/*.gradle.kts', 'tools/build/android/build-logic/**/*.kt') }}
           restore-keys: |
             gradle-${{ runner.os }}-${{ runner.arch }}-
       # Termux 池会滚动删除旧版本包（pcre2 10.47 即被删导致 CI 断供），把下载的 deb
@@ -264,61 +281,28 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: /tmp/fetch-proot-libs-x86_64
-          key: proot-debs-x86_64-${{ hashFiles('app/scripts/fetch-proot-libs.sh') }}
+          key: proot-debs-x86_64-${{ hashFiles('tools/android/fetch-proot-libs.sh') }}
           restore-keys: |
             proot-debs-x86_64-
       - name: Fetch proot native libs for x86_64
-        run: bash app/scripts/fetch-proot-libs.sh
+        run: bash tools/android/fetch-proot-libs.sh
       - name: Prepare signing key
         if: ${{ needs.resolve.outputs.publish == 'true' && needs.resolve.outputs.signing_ready == 'true' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.AZURPILOT_ANDROID_KEYSTORE_BASE64 }}
         run: |
           test -n "$KEYSTORE_BASE64" || { echo 'AZURPILOT_ANDROID_KEYSTORE_BASE64 is missing' >&2; exit 1; }
-          mkdir -p .tmp/signing
+          mkdir -p tools/.cache/signing
           # macOS 的 base64 不支持 -d，两个镜像都自带 python3。
-          printf '%s' "$KEYSTORE_BASE64" | python3 -c 'import base64,sys; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))' > .tmp/signing/azurpilot.jks
-      - name: Build offline device name catalog
+          printf '%s' "$KEYSTORE_BASE64" | python3 -c 'import base64,sys; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))' > tools/.cache/signing/azurpilot.jks
+      - name: Prepare Android SDK and pinned MNN source
         run: |
-          python3 app/scripts/test_build_device_catalog.py
-          python3 app/scripts/build_device_catalog.py
-
-      - uses: astral-sh/setup-uv@v6
-      - name: Prepare pinned OCR NPU runtime
-        run: |
-          python3 app/scripts/fetch_ocr_runtime.py
-          python3 app/scripts/test_verify_ocr_assets.py
-          python3 rootfs/tests/test_android_ocr_adapter.py
-          uv run --no-project --python 3.12 --with numpy==2.2.6 --with onnx==1.20.1 --with onnxruntime==1.26.0 rootfs/tests/test_android_ocr.py
-
-      - name: Verify OCR native interfaces
-        if: runner.os == 'Linux'
-        run: |
-          python3 app/scripts/test_ocr_jni.py
-          python3 app/scripts/test_ocr_mtk_dispatch.py
-
-      - name: Inject device reporting mTLS credentials
-        env:
-          REPORT_CERT_BASE64: ${{ secrets.AZURPILOT_DEVICE_REPORT_CERT_BASE64 }}
-          REPORT_KEY_BASE64: ${{ secrets.AZURPILOT_DEVICE_REPORT_KEY_BASE64 }}
-        run: |
-          set -euo pipefail
-          test -n "$REPORT_CERT_BASE64" && test -n "$REPORT_KEY_BASE64" || {
-            echo 'Device reporting mTLS secrets are missing' >&2
-            exit 1
-          }
-          mkdir -p .tmp/report-credentials
-          umask 077
-          printf '%s' "$REPORT_CERT_BASE64" | python3 -c 'import base64,sys; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read(), validate=True))' > .tmp/report-credentials/client-cert.pem
-          printf '%s' "$REPORT_KEY_BASE64" | python3 -c 'import base64,sys; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read(), validate=True))' > .tmp/report-credentials/client-key.pem
-          openssl x509 -in .tmp/report-credentials/client-cert.pem -checkend 0 -noout
-          openssl x509 -in .tmp/report-credentials/client-cert.pem -pubkey -noout | openssl pkey -pubin -outform DER > .tmp/report-credentials/cert-public.der
-          openssl pkey -in .tmp/report-credentials/client-key.pem -pubout -outform DER > .tmp/report-credentials/key-public.der
-          cmp .tmp/report-credentials/cert-public.der .tmp/report-credentials/key-public.der
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          python3 tools/android/fetch_mnn_runtime.py
       - name: Bundle runtime and build APKs
         env:
-          GRADLE_USER_HOME: ${{ github.workspace }}/.tmp/gradle-home
-          KEYSTORE_PATH: ${{ github.workspace }}/.tmp/signing/azurpilot.jks
+          GRADLE_USER_HOME: ${{ github.workspace }}/tools/.cache/gradle-home
+          KEYSTORE_PATH: ${{ github.workspace }}/tools/.cache/signing/azurpilot.jks
           KEYSTORE_PASSWORD: ${{ secrets.AZURPILOT_ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.AZURPILOT_ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.AZURPILOT_ANDROID_KEY_PASSWORD }}
@@ -327,10 +311,11 @@ jobs:
           APP_VERSION_NAME: ${{ needs.resolve.outputs.version_name }}
         run: |
           set -euo pipefail
-          cd app
-          chmod +x gradlew
-          # 此处已 cd 到 Gradle 工程根（仓库的 app/），:app 模块在 app/ 子目录
-          mkdir -p ../dist app/src/main/assets/rootfs
+          gradle_root=tools/build/android
+          apk_output="$gradle_root/app/build/outputs/apk"
+          bundled_runtime=src/core/assets/rootfs
+          chmod +x "$gradle_root/gradlew"
+          mkdir -p dist "$bundled_runtime"
           # 编译期 Kotlin/KSP/Compose 吃内存：给足堆，Kotlin 守护进程单独定额
           gradle_args=(--console=plain --stacktrace --no-build-cache)
           if [ "$RUNNER_OS" = "macOS" ]; then
@@ -349,28 +334,29 @@ jobs:
 
           # ① per-arch full APK：收窄 ABI 并内置同架构 rootfs（verify 任务会核对 rootfs_arch）
           for abi in arm64-v8a x86_64; do
-            cp "../.tmp/azurpilot-artifact/$abi/rootfs.tar.xz" app/src/main/assets/rootfs/rootfs.tar.xz
-            cp "../.tmp/azurpilot-artifact/$abi/BUILD_MANIFEST" app/src/main/assets/rootfs/BUILD_MANIFEST
-            ./gradlew "$build_variant" -Pazurpilot.releaseAbi="$abi" "${gradle_args[@]}"
-            cp "app/build/outputs/apk/$variant/"*.apk "../dist/azurpilot-full-$abi.apk"
-            rm app/src/main/assets/rootfs/rootfs.tar.xz app/src/main/assets/rootfs/BUILD_MANIFEST
+            artifact="tools/.cache/azurpilot-artifact/$abi"
+            test "$(jq -r '.rootfs_arch' "$artifact/BUILD_MANIFEST")" = "$abi"
+            cp "$artifact/rootfs.tar.xz" "$artifact/BUILD_MANIFEST" "$bundled_runtime/"
+            "$gradle_root/gradlew" -p "$gradle_root" "$build_variant" -Pazurpilot.releaseAbi="$abi" "${gradle_args[@]}"
+            cp "$apk_output/$variant/"*.apk "dist/azurpilot-full-$abi.apk"
+            rm "$bundled_runtime/rootfs.tar.xz" "$bundled_runtime/BUILD_MANIFEST"
           done
 
           # ② 通用轻量包（更新通道）：双 ABI 的 proot 库、不内置 rootfs。
           # 第二次不带 clean：assets 变了 Gradle 自己会重跑 merge/package，
           # 把 Kotlin/KSP/CMake 全部重编一遍纯属白烧
-          ./gradlew "$build_variant" -Pazurpilot.slimApk=true "${gradle_args[@]}"
-          cp "app/build/outputs/apk/$variant/"*.apk ../dist/azurpilot-update.apk
+          "$gradle_root/gradlew" -p "$gradle_root" "$build_variant" -Pazurpilot.slimApk=true "${gradle_args[@]}"
+          cp "$apk_output/$variant/"*.apk dist/azurpilot-update.apk
           # ③ 按架构轻量包：模拟器安装通用包时可能优先选择 ARM 转译。
           for abi in arm64-v8a x86_64; do
-            ./gradlew "$build_variant" -Pazurpilot.slimApk=true -Pazurpilot.releaseAbi="$abi" "${gradle_args[@]}"
-            cp "app/build/outputs/apk/$variant/"*.apk "../dist/azurpilot-update-$abi.apk"
+            "$gradle_root/gradlew" -p "$gradle_root" "$build_variant" -Pazurpilot.slimApk=true -Pazurpilot.releaseAbi="$abi" "${gradle_args[@]}"
+            cp "$apk_output/$variant/"*.apk "dist/azurpilot-update-$abi.apk"
           done
           # 模型和厂商运行库增大轻量包；直接检查 tarball 条目，防止误发布完整 rootfs。
-          python3 scripts/verify_ocr_assets.py ../dist/*.apk
+          python3 tools/android/verify_ocr_assets.py dist/*.apk
           python3 - <<'PY'
           import pathlib, zipfile
-          for path in pathlib.Path('../dist').glob('azurpilot-update*.apk'):
+          for path in pathlib.Path('dist').glob('azurpilot-update*.apk'):
               with zipfile.ZipFile(path) as archive:
                   names = archive.namelist()
                   assert 'assets/rootfs/rootfs.tar.xz' not in names, path
@@ -378,22 +364,14 @@ jobs:
                       if path.name == f'azurpilot-update-{abi}.apk':
                           assert {name.split('/')[1] for name in names if name.startswith('lib/')} == {abi}, path
           PY
-          python3 scripts/verify_device_report_assets.py --credentials-dir ../.tmp/report-credentials ../dist/*.apk
-      - name: Clear temporary device reporting credentials
-        if: always()
-        run: |
-          rm -f .tmp/report-credentials/client-cert.pem .tmp/report-credentials/client-key.pem \
-            .tmp/report-credentials/cert-public.der .tmp/report-credentials/key-public.der \
-            app/app/build/generated/deviceReportCredentials/device-report/client-cert.pem \
-            app/app/build/generated/deviceReportCredentials/device-report/client-key.pem
       - name: Read version from build output
         id: version
         run: |
           set -euo pipefail
           # 不用 find -quit / ls|head：BSD 与 GNU 行为不一致，且 set -o pipefail 下 head 会 SIGPIPE
           meta=''
-          for candidate in app/app/build/outputs/apk/release/output-metadata.json \
-                           app/app/build/outputs/apk/debug/output-metadata.json; do
+          for candidate in tools/build/android/app/build/outputs/apk/release/output-metadata.json \
+                           tools/build/android/app/build/outputs/apk/debug/output-metadata.json; do
             if [ -f "$candidate" ]; then meta="$candidate"; break; fi
           done
           test -n "$meta"
@@ -451,13 +429,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: rootfs-arm64-v8a
-          path: .tmp/publish-rootfs/arm64-v8a
+          path: tools/.cache/publish-rootfs/arm64-v8a
           run-id: ${{ inputs.reuse_rootfs_run_id || github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/download-artifact@v4
         with:
           name: rootfs-x86_64
-          path: .tmp/publish-rootfs/x86_64
+          path: tools/.cache/publish-rootfs/x86_64
           run-id: ${{ inputs.reuse_rootfs_run_id || github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish in-app update channel
@@ -493,15 +471,15 @@ jobs:
           # arm64 包），继续指向 arm64 条目，保证旧包的运行时更新不断供。
           for abi in arm64-v8a x86_64; do
             key="$(echo "$abi" | tr 'a-z-' 'A-Z_')"
-            rootfs=".tmp/publish-rootfs/$abi/rootfs.tar.xz"
+            rootfs="tools/.cache/publish-rootfs/$abi/rootfs.tar.xz"
             rsha="$(sha256sum "$rootfs" | awk '{print $1}')"
             runtime_asset="rootfs-$abi-${rsha:0:16}.tar.xz"
             cp "$rootfs" "$runtime_asset"
             payloads+=("$runtime_asset")
-            cp ".tmp/publish-rootfs/$abi/BUILD_MANIFEST" "BUILD_MANIFEST-$abi.json"
+            cp "tools/.cache/publish-rootfs/$abi/BUILD_MANIFEST" "BUILD_MANIFEST-$abi.json"
             metadata+=("BUILD_MANIFEST-$abi.json")
             rsize="$(stat -c %s "$runtime_asset")"
-            rversion="$(jq -r '.rootfs_version' ".tmp/publish-rootfs/$abi/BUILD_MANIFEST")"
+            rversion="$(jq -r '.rootfs_version' "tools/.cache/publish-rootfs/$abi/BUILD_MANIFEST")"
             test -n "$rversion" && test "$rversion" != null
             rurl="https://github.com/${GITHUB_REPOSITORY}/releases/download/azurpilot-android-latest/$runtime_asset"
             json="$(jq -n --arg version "$rversion" --arg url "$rurl" --arg sha256 "$rsha" --argjson size "$rsize" \
@@ -595,10 +573,10 @@ jobs:
           # 预构建前端资产与 ABI 无关，任取一份（arm64）。命名带上游提交，运行时
           # 旧热更服务按提交探测；新镜像已改用内置 Node.js 本地构建。旧 run 复用的产物里没有
           # 该资产时跳过上传，热更探测会视作暂不可更新，不影响发布其余资产。
-          ftar="frontend-$(jq -r '.azurpilot_commit' .tmp/publish-rootfs/arm64-v8a/BUILD_MANIFEST).tar.xz"
-          if [[ -s ".tmp/publish-rootfs/arm64-v8a/$ftar" && -s ".tmp/publish-rootfs/arm64-v8a/$ftar.sha256" ]]; then
-            cp ".tmp/publish-rootfs/arm64-v8a/$ftar" "$ftar"
-            cp ".tmp/publish-rootfs/arm64-v8a/$ftar.sha256" "$ftar.sha256"
+          ftar="frontend-$(jq -r '.azurpilot_commit' tools/.cache/publish-rootfs/arm64-v8a/BUILD_MANIFEST).tar.xz"
+          if [[ -s "tools/.cache/publish-rootfs/arm64-v8a/$ftar" && -s "tools/.cache/publish-rootfs/arm64-v8a/$ftar.sha256" ]]; then
+            cp "tools/.cache/publish-rootfs/arm64-v8a/$ftar" "$ftar"
+            cp "tools/.cache/publish-rootfs/arm64-v8a/$ftar.sha256" "$ftar.sha256"
             metadata+=("$ftar" "$ftar.sha256")
           else
             echo "skip frontend dist asset: $ftar not present in artifact"
@@ -655,7 +633,7 @@ jobs:
           set -euo pipefail
           # frontend 提交取 BUILD_MANIFEST：复用旧 rootfs run 时它可能落后于 AP_REF，
           # 刚上传的 frontend 资产名以 BUILD_MANIFEST 为准，不能按 AP_REF 清掉。
-          ap_commit="$(jq -r '.azurpilot_commit // empty' .tmp/publish-rootfs/arm64-v8a/BUILD_MANIFEST 2>/dev/null || true)"
+          ap_commit="$(jq -r '.azurpilot_commit // empty' tools/.cache/publish-rootfs/arm64-v8a/BUILD_MANIFEST 2>/dev/null || true)"
           ap_commit="${ap_commit:-$AP_REF}"
           assets_json="$(gh release view azurpilot-android-latest --repo "$GITHUB_REPOSITORY" --json assets |
             jq -c '[.assets[] | {name, created_at: .createdAt}]')"
@@ -709,4 +687,4 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/cnb_release.py publish --source-dir . \
-            --output-dir .tmp/cnb-release --expected-host-commit "$HOST_SHA"
+            --output-dir tools/.cache/cnb-release --expected-host-commit "$HOST_SHA"

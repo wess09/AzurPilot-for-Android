@@ -9,7 +9,7 @@
       "author": "AzurPilot Maintainer"
     },
     {
-      "content": "优先覆盖当前有效源码与运行链：app/app/src/main/kotlin/com/azurpilot/ghio、app/app/src/main/native、app/hidden-api、app/annotation-api、app/ksp-processor、app/build-logic、rootfs、.github/workflows/rootfs.yml、README.md、development.md。devlog.md、debug.md、handoff/、docs/roadmap-v3.md 可作为背景和维护资料，但不要把历史方案、已删除模块或旧端口误写为当前架构。",
+      "content": "优先覆盖当前有效源码与运行链：src/app/src/main/kotlin/com/azurpilot/ghio、src/coredevice/native、app/hidden-api、app/annotation-api、app/ksp-processor、app/build-logic、rootfs、.github/workflows/rootfs.yml、README.md、development.md。devlog.md、debug.md、handoff/、docs/roadmap-v3.md 可作为背景和维护资料，但不要把历史方案、已删除模块或旧端口误写为当前架构。",
       "author": "AzurPilot Maintainer"
     },
     {
@@ -164,7 +164,7 @@
     },
     {
       "title": "截图、触控与 Native Bridge（Capture, Input & Native Bridge）",
-      "purpose": "覆盖 bridge/ Java/Kotlin 封装与 app/app/src/main/native 下 bridge.cpp、bridge_capture、bridge_frame_buffer、bridge_input、bridge_preview、launcher.c 等。解释帧捕获、共享缓冲、预览、触控注入、JNI/Native 接口和性能关键点。",
+      "purpose": "覆盖 bridge/ Java/Kotlin 封装与 src/coredevice/native 下 bridge.cpp、bridge_capture、bridge_frame_buffer、bridge_input、bridge_preview、launcher.c 等。解释帧捕获、共享缓冲、预览、触控注入、JNI/Native 接口和性能关键点。",
       "parent": "远程特权服务（Remote Privileged Service）",
       "page_notes": [
         {
@@ -224,7 +224,7 @@
     },
     {
       "title": "Android Runtime 兼容层与实例种子（Overlays & Seeds）",
-      "purpose": "覆盖 rootfs/overlays/android_host.py、android_process_compat.py、sitecustomize.py 与 rootfs/seeds/deploy-azurpilot.yaml、seed_azurpilot.py，解释 Android 专用兼容层、进程枚举修正、sitecustomize 注入和默认实例配置。",
+      "purpose": "覆盖 runtime/overlays/android_host.py、android_process_compat.py、sitecustomize.py 与 runtime/seeds/deploy-azurpilot.yaml、seed_azurpilot.py，解释 Android 专用兼容层、进程枚举修正、sitecustomize 注入和默认实例配置。",
       "parent": "Runtime 总览（PRoot Runtime Overview）",
       "page_notes": [
         {
@@ -254,7 +254,7 @@
     },
     {
       "title": "Gradle 工程与构建约定（Gradle Build System）",
-      "purpose": "说明 app/settings.gradle.kts、根 build.gradle.kts、app/app/build.gradle.kts、gradle/libs.versions.toml、build-logic/convention、ABI/minSdk/namespace、CMake/native/prootLibs、资源与打包校验的整体 Gradle 架构。",
+      "purpose": "说明 tools/build/android/settings.gradle.kts、根 build.gradle.kts、src/tools/build/android/build.gradle.kts、gradle/libs.versions.toml、build-logic/convention、ABI/minSdk/namespace、CMake/native/prootLibs、资源与打包校验的整体 Gradle 架构。",
       "parent": "项目总览（Project Overview）",
       "page_notes": [
         {
@@ -264,7 +264,7 @@
     },
     {
       "title": "Rootfs 构建流水线（Runtime Build Pipeline）",
-      "purpose": "围绕 rootfs/build/build-azurpilot.sh 描述 ARM64 Ubuntu Runtime 的构建过程：依赖准备、固定 Python 版本与 uv.lock、AzurPilot 源码/提交、Python 环境、OCR 验证、React WebUI 预构建、许可证收集、清单与压缩包产出。",
+      "purpose": "围绕 runtime/build/build-azurpilot.sh 描述 ARM64 Ubuntu Runtime 的构建过程：依赖准备、固定 Python 版本与 uv.lock、AzurPilot 源码/提交、Python 环境、OCR 验证、React WebUI 预构建、许可证收集、清单与压缩包产出。",
       "parent": "Gradle 工程与构建约定（Gradle Build System）",
       "page_notes": [
         {

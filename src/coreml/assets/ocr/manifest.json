@@ -1,0 +1,417 @@
+{
+  "version": 2,
+  "upstream_commit": "1841cb1941751a81ab70668b4d2383c369c4506e",
+  "converter": "MNN==3.6.1",
+  "models": [
+    {
+      "asset": "models/ppocr-v6/PP-OCRv6_tiny_rec.onnx",
+      "sha256": "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
+      "inputs": [
+        {
+          "name": "x",
+          "type": "tensor(float)",
+          "shape": [
+            "DynamicDimension.0",
+            3,
+            48,
+            "DynamicDimension.1"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "fetch_name_0",
+          "type": "tensor(float)",
+          "shape": [
+            "DynamicDimension.0",
+            "floor(floor(floor(DynamicDimension.1/2 - 1/2)/2)/2 - 1/2) + 1",
+            6906
+          ]
+        }
+      ],
+      "custom_metadata_map": {},
+      "mnn": {
+        "asset": "mnn/PP-OCRv6_tiny_rec.mnn",
+        "sha256": "775cce425b3d92c12931cb34cf468733f5069c8fa3d5fdc5b223a40ea6e805a9",
+        "converter": "MNN==3.6.1",
+        "input_layout": "nchw",
+        "input_shape": [
+          1,
+          3,
+          48,
+          320
+        ],
+        "output_shape": [
+          1,
+          40,
+          6906
+        ],
+        "validated_dynamic_shapes": [
+          [
+            1,
+            3,
+            48,
+            320
+          ],
+          [
+            1,
+            3,
+            48,
+            64
+          ],
+          [
+            2,
+            3,
+            48,
+            320
+          ]
+        ],
+        "cpu_max_abs_error": 0.004980027675628662
+      },
+      "kind": "recognition",
+      "npu_supported": true,
+      "source_weight_bundled": false
+    },
+    {
+      "asset": "models/ppocr-v6/PP-OCRv6_small_rec.onnx",
+      "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+      "inputs": [
+        {
+          "name": "x",
+          "type": "tensor(float)",
+          "shape": [
+            "DynamicDimension.0",
+            3,
+            48,
+            "DynamicDimension.1"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "fetch_name_0",
+          "type": "tensor(float)",
+          "shape": [
+            "DynamicDimension.0",
+            "Reshape_471_o0__d2",
+            18710
+          ]
+        }
+      ],
+      "custom_metadata_map": {},
+      "mnn": {
+        "asset": "mnn/PP-OCRv6_small_rec.mnn",
+        "sha256": "f06846fdde617c0d1a9d5f724ed97cc03990dda893ef8a596602d528714aae36",
+        "converter": "MNN==3.6.1",
+        "input_layout": "nchw",
+        "input_shape": [
+          1,
+          3,
+          48,
+          320
+        ],
+        "output_shape": [
+          1,
+          40,
+          18710
+        ],
+        "validated_dynamic_shapes": [
+          [
+            1,
+            3,
+            48,
+            320
+          ],
+          [
+            1,
+            3,
+            48,
+            64
+          ],
+          [
+            2,
+            3,
+            48,
+            320
+          ]
+        ],
+        "cpu_max_abs_error": 0.011118710041046143
+      },
+      "kind": "recognition",
+      "npu_supported": true,
+      "source_weight_bundled": false
+    },
+    {
+      "asset": "models/azur_lane/alocr-en-us-v2.6.nvc.onnx",
+      "sha256": "35413805f63b5fb13a0060b1cf3d5fcefb2fba6b88a3e85a1e1ae236533af5f6",
+      "inputs": [
+        {
+          "name": "x",
+          "type": "tensor(float)",
+          "shape": [
+            "DynamicDimension.0",
+            3,
+            48,
+            "DynamicDimension.1"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "fetch_name_0",
+          "type": "tensor(float)",
+          "shape": [
+            "DynamicDimension.2",
+            "DynamicDimension.3",
+            97
+          ]
+        }
+      ],
+      "custom_metadata_map": {},
+      "mnn": {
+        "asset": "mnn/alocr-en-us-v2.6.nvc.mnn",
+        "sha256": "5b71ed54e5f8bb34087d7702124a03573f029e81b520ffd001cf8428a338b8ca",
+        "converter": "MNN==3.6.1",
+        "input_layout": "nchw",
+        "input_shape": [
+          1,
+          3,
+          48,
+          320
+        ],
+        "output_shape": [
+          1,
+          40,
+          97
+        ],
+        "validated_dynamic_shapes": [
+          [
+            1,
+            3,
+            48,
+            320
+          ],
+          [
+            1,
+            3,
+            48,
+            64
+          ],
+          [
+            2,
+            3,
+            48,
+            320
+          ]
+        ],
+        "cpu_max_abs_error": 5.0067901611328125e-06
+      },
+      "kind": "recognition",
+      "npu_supported": true,
+      "source_weight_bundled": false
+    },
+    {
+      "asset": "models/zh-CN/alocr-zh-cn-v3.dtk.onnx",
+      "sha256": "d0cd4977b80b1138239f88ce6b5de8e421d508fdf6da63b744e6077a4e2af0f3",
+      "inputs": [
+        {
+          "name": "x",
+          "type": "tensor(float)",
+          "shape": [
+            "DynamicDimension.0",
+            3,
+            48,
+            "DynamicDimension.1"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "fetch_name_0",
+          "type": "tensor(float)",
+          "shape": [
+            "DynamicDimension.2",
+            "DynamicDimension.3",
+            18385
+          ]
+        }
+      ],
+      "custom_metadata_map": {},
+      "mnn": {
+        "asset": "mnn/alocr-zh-cn-v3.dtk.mnn",
+        "sha256": "05ac9cb307411a2ee4d4ffd5a12c8a0899cba8d0193a1cfcd47a729aeb37cffa",
+        "converter": "MNN==3.6.1",
+        "input_layout": "nchw",
+        "input_shape": [
+          1,
+          3,
+          48,
+          320
+        ],
+        "output_shape": [
+          1,
+          40,
+          18385
+        ],
+        "validated_dynamic_shapes": [
+          [
+            1,
+            3,
+            48,
+            320
+          ],
+          [
+            1,
+            3,
+            48,
+            64
+          ],
+          [
+            2,
+            3,
+            48,
+            320
+          ]
+        ],
+        "cpu_max_abs_error": 0.0002631545066833496
+      },
+      "kind": "recognition",
+      "npu_supported": true,
+      "source_weight_bundled": false
+    },
+    {
+      "asset": "models/det/PP-OCRv6_tiny_det.onnx",
+      "sha256": "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8",
+      "inputs": [
+        {
+          "name": "x",
+          "type": "tensor(float)",
+          "shape": [
+            "DynamicDimension.0",
+            3,
+            "DynamicDimension.1",
+            "DynamicDimension.2"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "fetch_name_0",
+          "type": "tensor(float)",
+          "shape": [
+            "ConvTranspose_459_o0__d0",
+            1,
+            "ConvTranspose_459_o0__d2",
+            "ConvTranspose_459_o0__d3"
+          ]
+        }
+      ],
+      "custom_metadata_map": {},
+      "kind": "detector",
+      "npu_supported": false,
+      "source_weight_bundled": false,
+      "mnn": {
+        "asset": "mnn/PP-OCRv6_tiny_det.mnn",
+        "sha256": "d4d5de9da21c40b7d9bcded00c244dbbeb4490ce94dde4f33c642678897a7cc9",
+        "converter": "MNN==3.6.1",
+        "input_layout": "nchw",
+        "input_shape": [
+          1,
+          3,
+          320,
+          320
+        ],
+        "output_shape": [
+          1,
+          1,
+          320,
+          320
+        ],
+        "validated_dynamic_shapes": [
+          [
+            1,
+            3,
+            320,
+            320
+          ],
+          [
+            1,
+            3,
+            128,
+            128
+          ]
+        ],
+        "cpu_max_abs_error": 6.65843253955245e-06
+      }
+    },
+    {
+      "asset": "models/ppocr-v6/PP-OCRv6_medium_rec.onnx",
+      "sha256": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+      "inputs": [
+        {
+          "name": "x",
+          "type": "tensor(float)",
+          "shape": [
+            "DynamicDimension.0",
+            3,
+            48,
+            "DynamicDimension.1"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "fetch_name_0",
+          "type": "tensor(float)",
+          "shape": [
+            "DynamicDimension.0",
+            "Reshape_498_o0__d2",
+            18710
+          ]
+        }
+      ],
+      "custom_metadata_map": {},
+      "kind": "recognition",
+      "npu_supported": false,
+      "source_weight_bundled": false,
+      "mnn": {
+        "asset": "mnn/PP-OCRv6_medium_rec.mnn",
+        "sha256": "343199fd525c4ea4bdc4b508c35e20da4c11dfeda32eb4b36c00ea34af0049d9",
+        "converter": "MNN==3.6.1",
+        "input_layout": "nchw",
+        "input_shape": [
+          1,
+          3,
+          48,
+          320
+        ],
+        "output_shape": [
+          1,
+          40,
+          18710
+        ],
+        "validated_dynamic_shapes": [
+          [
+            1,
+            3,
+            48,
+            320
+          ],
+          [
+            1,
+            3,
+            48,
+            64
+          ],
+          [
+            2,
+            3,
+            48,
+            320
+          ]
+        ],
+        "cpu_max_abs_error": 0.0042664408683776855
+      }
+    }
+  ]
+}

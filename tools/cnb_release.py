@@ -481,7 +481,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("download", "publish"))
     parser.add_argument("--source-dir", type=Path, required=True)
-    parser.add_argument("--output-dir", type=Path, default=Path(".tmp/cnb-release"))
+    parser.add_argument("--output-dir", type=Path, default=Path("tools/.cache/cnb-release"))
     parser.add_argument("--github-repo", default=os.environ.get("GITHUB_REPOSITORY"))
     parser.add_argument("--github-tag", default="azurpilot-android-latest")
     parser.add_argument("--repo", default=CNB_REPOSITORY)

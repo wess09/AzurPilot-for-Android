@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="app/app/src/main/res/drawable-nodpi/azurpilot_android_logo.png" alt="AzurPilot for Android Logo" width="340">
+<img src="src/core/resources/drawable-nodpi/azurpilot_android_logo.png" alt="AzurPilot for Android Logo" width="340">
 
 # AzurPilot for Android
 

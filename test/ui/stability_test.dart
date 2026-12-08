@@ -1,0 +1,761 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:azurpilot_ui/app.dart';
+import 'package:azurpilot_ui/host.dart';
+import 'package:azurpilot_ui/management.dart';
+import 'package:azurpilot_ui/l10n.dart';
+import 'package:azurpilot_ui/press_buttons.dart';
+import 'package:azurpilot_ui/recovery.dart';
+import 'package:azurpilot_ui/runtime_install.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as p;
+
+Map<String, dynamic> baseState() => {
+  'loaded': true,
+  'oobeCompleted': true,
+  'local': true,
+  'localeTag': 'zh-CN',
+  'target': 'local',
+  'connection': 'connected',
+  'instance': 'Alas',
+  'instances': ['Alas'],
+};
+
+class TestHost extends Host {
+  TestHost() {
+    state = baseState();
+  }
+  Future<dynamic> Function(String, Map<String, dynamic>)? respond;
+
+  @override
+  Future<void> attach() async {}
+
+  void update(Map<String, dynamic> next) {
+    state = next;
+    notifyListeners();
+  }
+
+  @override
+  Future<dynamic> api(
+    String method, [
+    Map<String, dynamic> params = const {},
+  ]) async =>
+      respond == null ? <String, dynamic>{} : await respond!(method, params);
+}
+
+class BuildFailure extends StatelessWidget {
+  const BuildFailure({super.key, required this.shouldFail});
+  final bool Function() shouldFail;
+
+  @override
+  Widget build(BuildContext context) {
+    if (shouldFail()) throw StateError('test build failure');
+    return const Text('recovered');
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  testWidgets('runtime progress animates within each installation stage', (
+    tester,
+  ) async {
+    final host = TestHost();
+    double? progress() => tester
+        .widget<p.LinearProgressIndicator>(
+          find.byType(p.LinearProgressIndicator),
+        )
+        .value;
+    Map<String, dynamic> download(int bytes) => {
+      ...baseState(),
+      'updates': {
+        'phase': 'downloading',
+        'downloadedBytes': bytes,
+        'totalBytes': 1000,
+      },
+    };
+    Map<String, dynamic> unpack(int bytes) => {
+      ...baseState(),
+      'updates': {'phase': 'unpacking'},
+      'installation': 'Extracting',
+      'extractionBytes': bytes,
+      'extractionTotal': 500,
+    };
+
+    host.update(download(200));
+    await tester.pumpWidget(
+      p.PrismApp(
+        theme: lightTheme,
+        builder: (context, child) => p.ViewScope(
+          size: MediaQuery.sizeOf(context),
+          isMobile: true,
+          child: child!,
+        ),
+        home: RuntimeInstallPage(host: host),
+      ),
+    );
+    await tester.pump();
+    expect(progress(), 0.2);
+
+    host.update(download(800));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(progress(), allOf(greaterThan(0.2), lessThan(0.8)));
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(progress(), 0.8);
+
+    host.update(unpack(25));
+    await tester.pump();
+    expect(progress(), 0.05);
+
+    host.update(unpack(100));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(progress(), allOf(greaterThan(0.05), lessThan(0.2)));
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(progress(), 0.2);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    host.dispose();
+  });
+
+  testWidgets('updates page checks and applies source hot updates', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(900, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final host = TestHost();
+    final commands = <String>[];
+    const available = {
+      'enabled': true,
+      'available': true,
+      'distReady': true,
+      'localBuild': true,
+      'localHead': 'old',
+      'upstreamHead': 'new',
+    };
+    Map<String, dynamic> state([Map<String, dynamic> hotUpdate = const {}]) => {
+      ...baseState(),
+      'runtime': 'running',
+      'hotUpdate': hotUpdate,
+    };
+    host.update(state());
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      commands.add(call.method);
+      if (call.method == 'hotUpdateStatus') host.update(state(available));
+      if (call.method == 'hotUpdateApply') {
+        host.update(state({...available, 'busy': true, 'phase': 'git'}));
+      }
+      return 'null';
+    });
+    await tester.pumpWidget(AzurPilot(host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('管理').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('更新与镜像'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('检查热更新'));
+    await tester.pumpAndSettle();
+    expect(commands, contains('hotUpdateStatus'));
+    expect(find.text('有可用的热更新，网页将在本机编译'), findsOneWidget);
+    await tester.tap(find.text('应用热更新'));
+    await tester.pumpAndSettle();
+    expect(commands, contains('hotUpdateApply'));
+    expect(find.text('正在拉取源码'), findsOneWidget);
+    host.update(state({...available, 'busy': true, 'phase': 'dist'}));
+    await tester.pumpAndSettle();
+    expect(find.text('正在本机编译网页'), findsOneWidget);
+    host.update(state({...available, 'localBuild': false, 'distReady': false}));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('当前运行环境无法本地编译网页，请更新完整运行环境'),
+      findsOneWidget,
+    );
+    host.update(state({...available, 'requiresRuntimeUpdate': true}));
+    await tester.pumpAndSettle();
+    expect(find.text('依赖有变更，请更新完整运行环境'), findsOneWidget);
+    await tester.tap(find.text('应用热更新'));
+    await tester.pumpAndSettle();
+    expect(commands.where((command) => command == 'hotUpdateApply'), hasLength(1));
+  });
+
+  testWidgets('a pressed button can go busy without corrupting the widget tree', (
+    tester,
+  ) async {
+    var enabled = true;
+    await tester.pumpWidget(p.PrismApp(
+      theme: lightTheme,
+      home: Center(child: StatefulBuilder(builder: (_, update) {
+        return AppIconButton(
+          icon: const Text('press'),
+          onPressed: enabled ? () => update(() => enabled = false) : null,
+        );
+      })),
+    ));
+    await tester.pumpAndSettle();
+    final press = await tester.startGesture(tester.getCenter(find.text('press')));
+    await tester.pump(const Duration(milliseconds: 180));
+    await press.up();
+    await tester.pumpAndSettle();
+    expect(enabled, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  setUp(() {
+    messenger.setMockMethodCallHandler(Host.channel, (_) async => 'null');
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('azurpilot/state'),
+      (_) async => null,
+    );
+  });
+
+  tearDown(() {
+    messenger.setMockMethodCallHandler(Host.channel, null);
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('azurpilot/state'),
+      null,
+    );
+  });
+
+  void emit(dynamic payload) {
+    ServicesBinding.instance.channelBuffers.push(
+      'azurpilot/state',
+      const StandardMethodCodec().encodeSuccessEnvelope(payload),
+      (_) {},
+    );
+  }
+
+  testWidgets('bad snapshots keep the last state and later events still work', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(
+      Host.channel,
+      (call) async =>
+          call.method == 'snapshot' ? jsonEncode(baseState()) : 'null',
+    );
+    final host = Host();
+    await host.attach();
+    final initial = host.state;
+    for (final invalid in [
+      'null',
+      '[]',
+      '{',
+      '{"topics":42}',
+      '{"localeTag":false}',
+    ]) {
+      emit(invalid);
+      await tester.pump();
+      expect(host.state, same(initial));
+      expect(host.failure, isNotNull);
+      expect(tester.takeException(), isNull);
+    }
+    emit(jsonEncode({...baseState(), 'name': 'recovered'}));
+    await tester.pump();
+    expect(host.state['name'], 'recovered');
+    host.dispose();
+  });
+
+  testWidgets('new events win over delayed snapshot and attach is idempotent', (
+    tester,
+  ) async {
+    final snapshot = Completer<String>();
+    int snapshots = 0;
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      if (call.method == 'snapshot') {
+        snapshots++;
+        return snapshot.future;
+      }
+      return 'null';
+    });
+    final host = Host();
+    final pending = host.attach();
+    await host.attach();
+    await tester.pump();
+    emit(jsonEncode({...baseState(), 'name': 'new'}));
+    await tester.pump();
+    snapshot.complete(jsonEncode({...baseState(), 'name': 'old'}));
+    await pending;
+    expect(snapshots, 1);
+    expect(host.state['name'], 'new');
+    host.dispose();
+  });
+
+  testWidgets(
+    'dispose during attach and malformed command responses are contained',
+    (tester) async {
+      final snapshot = Completer<String>();
+      messenger.setMockMethodCallHandler(
+        Host.channel,
+        (call) async => call.method == 'snapshot' ? snapshot.future : '{',
+      );
+      final host = Host();
+      final pending = host.attach();
+      await tester.pump();
+      host.dispose();
+      snapshot.completeError(PlatformException(code: 'closed'));
+      await pending;
+      final active = Host();
+      await active.command('refresh');
+      expect(active.failure, contains('FormatException'));
+      active.dispose();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('failed build shows retry and remounts only its region', (
+    tester,
+  ) async {
+    final previous = ErrorWidget.builder;
+    addTearDown(() => ErrorWidget.builder = previous);
+    installRecoveryUi();
+    bool fail = true;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          children: [
+            const Text('navigation'),
+            Expanded(
+              child: RecoveryBoundary(
+                child: BuildFailure(shouldFail: () => fail),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(tester.takeException(), isStateError);
+    expect(find.text('此处暂时无法显示，请重试。'), findsOneWidget);
+    expect(find.text('navigation'), findsOneWidget);
+    fail = false;
+    await tester.tap(find.text('重新加载'));
+    await tester.pump();
+    expect(find.text('recovered'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('root failure can show and copy diagnostics, then reload', (
+    tester,
+  ) async {
+    final previous = ErrorWidget.builder;
+    final diagnostics = UiDiagnostics();
+    addTearDown(diagnostics.dispose);
+    addTearDown(() {
+      ErrorWidget.builder = previous;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+    installRecoveryUi(diagnostics);
+    String? copied;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    bool fail = true;
+    await tester.pumpWidget(UiRecoveryHost(
+      diagnostics: diagnostics,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: BuildFailure(shouldFail: () => fail),
+      ),
+    ));
+    final error = tester.takeException();
+    expect(error, isStateError);
+    diagnostics.report('$error', StackTrace.fromString('fixture.dart:31'));
+    diagnostics.report('secondary layout failure', StackTrace.empty);
+    await tester.pumpAndSettle();
+    expect(find.text('界面发生错误'), findsOneWidget);
+    expect(find.textContaining('test build failure'), findsOneWidget);
+    expect(find.text('fixture.dart:31'), findsNothing);
+    expect(find.text('secondary layout failure'), findsNothing);
+
+    await tester.tap(find.text('复制堆栈'));
+    await tester.pumpAndSettle();
+    expect(copied, contains('fixture.dart:31'));
+    expect(find.text('已复制错误详情'), findsOneWidget);
+    await tester.tap(find.text('查看堆栈'));
+    await tester.pumpAndSettle();
+    expect(find.text('fixture.dart:31'), findsOneWidget);
+
+    fail = false;
+    await tester.tap(find.text('重新加载界面'));
+    await tester.pumpAndSettle();
+    expect(find.text('界面发生错误'), findsNothing);
+    expect(find.text('recovered'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('rendering failures replace the app until it is reloaded', (
+    tester,
+  ) async {
+    var nativeCalls = 0;
+    final diagnostics = UiDiagnostics(presentFatal: (_, _) async {
+      nativeCalls++;
+      return true;
+    });
+    addTearDown(diagnostics.dispose);
+    await tester.pumpWidget(UiRecoveryHost(
+      diagnostics: diagnostics,
+      child: const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Text('application'),
+      ),
+    ));
+    diagnostics.report('bad layout', StackTrace.current, needsReload: true);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    expect(nativeCalls, 0);
+    expect(find.text('application'), findsNothing);
+    expect(find.text('界面发生错误'), findsOneWidget);
+    expect(find.text('关闭'), findsNothing);
+    await tester.tap(find.text('重新加载界面'));
+    await tester.pumpAndSettle();
+    expect(find.text('application'), findsOneWidget);
+  });
+
+  testWidgets('native recovery waits for a Flutter frame before taking over', (
+    tester,
+  ) async {
+    final calls = <(String, String)>[];
+    final diagnostics = UiDiagnostics(presentFatal: (message, stack) async {
+      calls.add((message, stack));
+      return true;
+    });
+    addTearDown(diagnostics.dispose);
+    await tester.pumpWidget(const SizedBox.shrink());
+    diagnostics.report('modal could not paint', StackTrace.fromString('root.dart:12'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(calls, isEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    expect(calls, [('modal could not paint', 'root.dart:12')]);
+  });
+
+  testWidgets('recovery uses the active dark theme in a short viewport', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 240);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final diagnostics = UiDiagnostics()..rememberTheme(darkTheme);
+    addTearDown(diagnostics.dispose);
+    await tester.pumpWidget(UiRecoveryHost(
+      diagnostics: diagnostics,
+      child: const SizedBox.shrink(),
+    ));
+    diagnostics.report('failed', StackTrace.fromString('short_view.dart:20'));
+    await tester.pumpAndSettle();
+    final title = tester.element(find.text('界面发生错误'));
+    expect(p.Theme.of(title), same(darkTheme));
+    expect(find.byType(p.AlertDialog), findsOneWidget);
+    await tester.ensureVisible(find.text('查看堆栈'));
+    await tester.tap(find.text('查看堆栈'));
+    await tester.pumpAndSettle();
+    expect(find.text('short_view.dart:20'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'partial overview, invalid dimensions and mixed records do not break pages',
+    (tester) async {
+      final host = TestHost();
+      host.state.addAll({
+        'topics': {
+          'overview': {
+            'resources': [
+              null,
+              1,
+              {'name': 'Oil'},
+            ],
+            'tasks': 'bad',
+          },
+          'logs': {'entries': false},
+        },
+        'device': {
+          'ready': true,
+          'mode': 'VIRTUAL_DISPLAY',
+          'width': 0,
+          'height': -1,
+        },
+        'targets': [
+          null,
+          1,
+          {'name': 'missing id'},
+        ],
+        'screenSaverBrightness': 20,
+        'autoUpdateHour': 'bad',
+      });
+      messenger.setMockMethodCallHandler(
+        Host.channel,
+        (call) async => call.method == 'device.preview.attach' ? 12 : 'null',
+      );
+      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      for (final page in ['设备', '管理', '概览']) {
+        await tester.tap(find.bySemanticsLabel(page).hitTestable().last);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: page);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('statistics ignores stale replies after rapid filter changes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = TestHost();
+    final first = Completer<dynamic>();
+    final second = Completer<dynamic>();
+    host.respond = (method, params) async {
+      if (method != 'statistics.resources') return {};
+      return params['resource'] == 'Oil' ? first.future : second.future;
+    };
+    await tester.pumpWidget(AzurPilot(host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('统计').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.ensureVisible(find.text('资源类型'));
+    await tester.tap(find.text('资源类型'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('物资').last);
+    await tester.pump();
+    second.complete({
+      'series': [10, 20],
+    });
+    await tester.pumpAndSettle();
+    first.complete({
+      'series': [999, 999],
+    });
+    await tester.pumpAndSettle();
+    expect(tester.widget<p.LineChart>(find.byType(p.LineChart)).values, [
+      10.0,
+      20.0,
+    ]);
+    host.update({...baseState(), 'connection': 'disconnected'});
+    await tester.pumpAndSettle();
+    expect(find.byType(p.LineChart), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'statistics tolerates missing rows, mixed records and non-finite samples',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final host = TestHost();
+      host.respond = (method, params) async => switch (method) {
+        'statistics.resources' => {
+          'series': [
+            double.nan,
+            double.infinity,
+            null,
+            'bad',
+            {'value': 5},
+          ],
+        },
+        'statistics.report' => {
+          'metrics': [
+            null,
+            false,
+            {'label': 'valid'},
+          ],
+          'tables': [
+            null,
+            {
+              'rows': [
+                null,
+                'bad',
+                [1, 2],
+              ],
+            },
+          ],
+        },
+        'statistics.resourceFlows' => {
+          'resources': false,
+          'flows': [
+            null,
+            {'resource': 'Oil', 'delta': 'bad'},
+          ],
+        },
+        'meowfficer.scoreReport' => {
+          'cats': [
+            null,
+            false,
+            {'name': 'valid cat'},
+          ],
+        },
+        _ => <String, dynamic>{},
+      };
+      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('统计').last);
+      await tester.pumpAndSettle();
+      expect(tester.widget<p.LineChart>(find.byType(p.LineChart)).values, [
+        5.0,
+        5.0,
+      ]);
+      for (final section in ['报表', '流水', '指挥喵']) {
+        await tester.tap(find.text(section));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: section);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('target switch safely closes an open task page', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = TestHost();
+    host.respond = (method, params) async => switch (method) {
+      'config.get' => {
+        'instance': 'Alas',
+        'revision': 'r1',
+        'values': {
+          'Alas': {
+            'Scheduler': {'Enable': true},
+          },
+        },
+      },
+      _ => <String, dynamic>{},
+    };
+    await tester.pumpWidget(AzurPilot(host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('配置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('task_open_Alas')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('field_Enable')), findsOneWidget);
+    host.update({
+      ...baseState(),
+      'target': 'remote',
+      'connection': 'disconnected',
+      'instance': null,
+    });
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('field_Enable')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'invalid save response rolls back the field and keeps the page usable',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final host = TestHost();
+      host.respond = (method, params) async => switch (method) {
+        'config.get' => {
+          'instance': 'Alas',
+          'revision': 'r1',
+          'values': {
+            'Alas': {
+              'Scheduler': {'Enable': true},
+            },
+          },
+        },
+        _ => <String, dynamic>{},
+      };
+      Map? sent;
+      messenger.setMockMethodCallHandler(Host.channel, (call) async {
+        if (call.method == 'api')
+          sent = jsonDecode(call.arguments as String) as Map;
+        return 'null';
+      });
+      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('配置').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task_open_Alas')));
+      await tester.pumpAndSettle();
+      final toggle = find.descendant(
+        of: find.byKey(const ValueKey('field_Enable')),
+        matching: find.byType(p.Switch),
+      );
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(sent?['target'], 'local');
+      expect(sent?['method'], 'config.patch');
+      expect(tester.widget<p.Switch>(toggle).value, isTrue);
+      expect(find.textContaining('返回数据格式异常'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('settings without an instance also close when target changes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = TestHost();
+    host.state['instance'] = null;
+    await tester.pumpWidget(AzurPilot(host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('配置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AzurPilot 设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cloudflare 远程访问'), findsOneWidget);
+    host.update({
+      ...baseState(),
+      'target': 'remote',
+      'connection': 'disconnected',
+      'instance': null,
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Cloudflare 远程访问'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'closing log dialog while a read is pending does not update disposed state',
+    (tester) async {
+      final tail = Completer<String>();
+      messenger.setMockMethodCallHandler(
+        Host.channel,
+        (call) async => switch (call.method) {
+          'listLogs' => jsonEncode([
+            {'name': 'app.log', 'path': '/app.log', 'sizeBytes': 1},
+          ]),
+          'readLogTail' => tail.future,
+          _ => 'null',
+        },
+      );
+      final host = TestHost();
+      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(Workspace));
+      final dialog = openHostLogViewer(context, host, const L10n('zh-CN'));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.text('本地与崩溃日志'))).pop();
+      await tester.pumpAndSettle();
+      await dialog;
+      tail.complete(jsonEncode({'text': 'late log', 'fromOffset': 0}));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}

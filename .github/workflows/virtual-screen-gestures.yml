@@ -3,10 +3,10 @@ name: Virtual screen gestures
 on:
   pull_request:
     paths:
-      - 'app/app/src/main/kotlin/com/azurpilot/ghio/ui/**'
-      - 'app/app/src/gestureTest/**'
+      - 'src/app/src/main/kotlin/com/azurpilot/ghio/ui/**'
+      - 'src/app/src/gestureTest/**'
       - 'app/navigation-runtime/**'
-      - 'app/app/build.gradle.kts'
+      - 'src/tools/build/android/build.gradle.kts'
       - '.github/workflows/virtual-screen-gestures.yml'
   push:
     branches: [fix/android-virtual-screen-gesture-exclusion]
@@ -30,8 +30,8 @@ jobs:
           cache: gradle
           cache-dependency-path: |
             app/**/*.gradle.kts
-            app/gradle/libs.versions.toml
-            app/gradle/wrapper/gradle-wrapper.properties
+            tools/build/android/gradle/libs.versions.toml
+            tools/build/android/gradle/wrapper/gradle-wrapper.properties
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -39,10 +39,11 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
       - name: Build UI-only gesture test APKs
-        working-directory: app
+        working-directory: tools/build/android
         run: |
           bash gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
             -PgestureTestsOnly=true -PoobeTestApplicationId=com.azurpilot.ghio.gesturetest \
+            -Pazurpilot.flutterUi=false \
             -x verifyBundledAzurPilotRuntime -x verifyBundledOcrRuntime \
             -x 'configureCMakeDebug[arm64-v8a]' -x 'buildCMakeDebug[arm64-v8a]' \
             -x 'configureCMakeDebug[x86_64]' -x 'buildCMakeDebug[x86_64]' --console=plain
@@ -70,8 +71,8 @@ jobs:
           target: default
           disable-animations: true
           script: |
-            adb install -r app/app/build/outputs/apk/debug/app-debug.apk
-            adb install -r app/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb install -r tools/build/android/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r tools/build/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             timeout 180 adb shell am instrument -w -r -e class com.azurpilot.ghio.ui.VirtualScreenPagerInstrumentedTest com.azurpilot.ghio.gesturetest.test/com.azurpilot.ghio.ui.GestureTestRunner | tee gesture-results.txt
             grep -q 'OK (4 tests)' gesture-results.txt
       - name: Upload instrumentation output

@@ -1,0 +1,46 @@
+# 随 rootfs 出厂的上游部署配置种子：构建期安装为 /opt/azurpilot/config/deploy.yaml。
+# Factory seed of upstream deploy config installed to /opt/azurpilot/config/deploy.yaml.
+Deploy:
+  Git:
+    Repository: https://github.com/wess09/AzurPilot.git
+    Branch: dev
+    GitExecutable: /usr/bin/git
+    GitProxy: null
+    SSLVerify: true
+  Python:
+    PythonExecutable: ./.venv/bin/python
+    PypiMirror: https://pypi.org/simple
+    InstallDependencies: false
+  Adb:
+    AdbExecutable: /usr/bin/adb
+    ReplaceAdb: false
+    AutoConnect: false
+    InstallUiautomator2: false
+  Ocr:
+    UseOcrServer: false
+    StartOcrServer: false
+    OcrServerPort: 22268
+    OcrClientAddress: 127.0.0.1:22268
+  Update:
+    EnableReload: true
+    CheckUpdateInterval: 0
+    AutoRestartTime: null
+  Misc:
+    DiscordRichPresence: false
+  RemoteAccess:
+    # 远端访问仅支持 Cloudflare + 扫码配对，不开放局域网直连或 SSH/WebRTC。
+    EnableRemoteAccess: false
+    RemoteAccessMode: cloudflare
+    CloudflareRegistry: https://remote.azurpilot.com
+  Webui:
+    # 始终仅监听回环地址，确保控制通道与前端只通过宿主/Cloudflare 访问。
+    WebuiHost: 127.0.0.1
+    WebuiPort: 25548
+    Language: zh-CN
+    Theme: default
+    DpiScaling: true
+    Password: null
+    CDN: false
+    Run: null
+    WebuiSSLKey: null
+    WebuiSSLCert: null

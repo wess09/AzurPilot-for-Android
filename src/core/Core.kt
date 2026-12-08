@@ -1,0 +1,858 @@
+package com.azurpilot.ghio.core
+
+import android.content.Context
+import com.azurpilot.ghio.core.auth.AppLockManager
+import com.azurpilot.ghio.core.communication.*
+import com.azurpilot.ghio.core.config.AzurPilotConfigImport
+import com.azurpilot.ghio.core.keepalive.KeepAliveManager
+import com.azurpilot.ghio.core.log.*
+import com.azurpilot.ghio.core.manage.*
+import com.azurpilot.ghio.core.runtime.RuntimePort
+import com.azurpilot.ghio.core.runtime.RuntimeState
+import com.azurpilot.ghio.coredevice.DeviceController
+import com.azurpilot.ghio.coredevice.DeviceMode
+import com.azurpilot.ghio.coredevice.GameLaunchStatus
+import com.azurpilot.ghio.coredevice.accessibility.AccessibilityHelperService
+import com.azurpilot.ghio.coredevice.privileged.EmbeddedAdbManager
+import com.azurpilot.ghio.coredevice.privileged.RemoteAccessCoordinator
+import com.azurpilot.ghio.coreml.ModelService
+import com.azurpilot.ghio.domain.RemoteBackend
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.*
+
+/**
+ * 唯一应用协调入口。GUI、设备与 ML 不能自行启动 Runtime 或修改 AP 配置。
+ * Sole application coordinator. GUI, devices, and ML do not independently start runtimes or modify AP settings.
+ */
+class Core(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val communication: CommunicationPort,
+    private val pairing: PairingClient,
+    private val runtime: RuntimePort,
+    private val manager: RuntimeManager,
+    private val updates: UpdateManager,
+    private val preferences: HostPreferences,
+    val device: DeviceController,
+    private val models: ModelService,
+    private val devices: DeviceManager,
+    private val logExport: LogExportService,
+    private val logWriter: AppLogWriter,
+    private val keepAlive: KeepAliveManager,
+    val appLock: AppLockManager,
+) {
+    private val targetMutex = Mutex()
+    private val operationMutex = Mutex()
+    private val deviceAutoMutex = Mutex()
+    private val _view = MutableStateFlow<JsonObject>(buildJsonObject { put("loaded", false) })
+    val view = _view.asStateFlow()
+    private var target = ""
+    private var instance: String? = null
+    private var instances = JsonArray(emptyList())
+    private var topics = JsonObject(emptyMap())
+    private var notice: String? = null
+    private var pending = 0
+    private var loaded = false
+    private var hotUpdateStatus: JsonObject? = null
+    private var hotUpdateError: String? = null
+    private var hotUpdateBusy = false
+
+    /** 首启只加载宿主配置和连接目标，远程目标不会启动本机 Runtime、ML 或设备。 / Startup loads host settings and connects targets; remote targets never start local services. */
+    suspend fun start() {
+        try {
+            preferences.load()
+            loaded = true
+            val initial = preferences.state.value
+            val normalized = if (!initial.local && !initial.endpoint.startsWith("wss://")) {
+                initial.copy(endpoint = manager.localEndpoint, targetName = "本机", local = true, password = null)
+            } else initial
+            val savedBackend = runCatching { RemoteBackend.valueOf(normalized.privilege) }.getOrNull()
+            savedBackend?.let(device::selectBackend)
+            if (savedBackend == RemoteBackend.ROOT) {
+                // 配置的后端是 Root 时先把 su 拉起：su 没有常驻状态回调，不主动拉一次
+                // 首屏就会把已授权的设备显示成「待授权」。
+                // Bring su up when Root is the configured backend: su has no
+                // persistent state callback, so without this first screen
+                // would report a granted device as pending.
+                scope.launch { runCatching { devices.authorize(RemoteBackend.ROOT) } }
+            }
+            device.configureDisplay(normalized.vdWidth, normalized.vdHeight, normalized.vdDpi, normalized.vdFps)
+            val willAutoStartLocal = normalized.local && manager.installer.installed
+            activate(normalized, persist = normalized != initial, connect = !willAutoStartLocal)
+            if (willAutoStartLocal) {
+                scope.launch {
+                    runCatching { startLocalRuntime() }
+                        .onFailure { notice = it.message ?: "运行环境启动失败"; publish() }
+                }
+            }
+        } catch (failure: Exception) { loaded = true; notice = failure.message ?: "宿主初始化失败"; publish() }
+        scope.launch {
+            combine(
+                RemoteAccessCoordinator.state,
+                EmbeddedAdbManager.status,
+                AccessibilityHelperService.isConnected,
+            ) { _, _, _ -> Unit }.collect {
+                if (loaded && preferences.state.value.local && !device.state.value.ready) {
+                    runCatching { ensureDeviceReady(autoRequestPrivilege = false) }
+                }
+            }
+        }
+        scope.launch { communication.state.collect { state ->
+            publish()
+            if (state is ConnectionState.Connected) runCatching { refresh() }.onFailure { notice = it.message; publish() }
+        } }
+        scope.launch { communication.events.collect { event ->
+            if (event.target != target) return@collect
+            val eventInstance = (event.data as? JsonObject)?.get("instance")?.jsonPrimitive?.contentOrNull
+            if (eventInstance != null && eventInstance != instance) return@collect
+            when (event.topic) {
+                "instances" -> if (event.data is JsonArray) {
+                    targetMutex.withLock {
+                        if (event.target == target && updateInstances(event.data)) {
+                            publish()
+                            runCatching { subscribeInstance() }
+                        }
+                    }
+                }
+                "logs" -> {
+                    val data = event.data as? JsonObject ?: return@collect
+                    val before = (topics["logs"] as? JsonObject)?.get("entries") as? JsonArray ?: JsonArray(emptyList())
+                    val incoming = data["entries"] as? JsonArray ?: JsonArray(emptyList())
+                    val combined = if (data["reset"]?.jsonPrimitive?.booleanOrNull == true) incoming else JsonArray(
+                        (before + incoming).distinctBy { (it as? JsonObject)?.get("id") ?: it }.takeLast(500))
+                    topics = JsonObject(topics + ("logs" to JsonObject(data + ("entries" to combined))))
+                }
+                else -> topics = JsonObject(topics + (event.topic to event.data))
+            }
+            publish()
+            if (event.resync) runCatching { refresh() }
+        } }
+        listOf<Flow<*>>(
+            runtime.state,
+            manager.installer.state,
+            updates.state,
+            updates.downloadProgress,
+            device.state,
+            preferences.state,
+            com.azurpilot.ghio.coredevice.accessibility.AccessibilityHelperService.isConnected,
+            com.azurpilot.ghio.coredevice.privileged.EmbeddedAdbManager.status,
+            com.azurpilot.ghio.coredevice.privileged.RemoteAccessCoordinator.state,
+            keepAlive.isAudioPlaying,
+            keepAlive.isPixelOverlayAttached,
+            keepAlive.isWakeLockHeld,
+            keepAlive.isAccessibilityConnected,
+            appLock.isUnlocked,
+        ).forEach { source ->
+            scope.launch { source.collect { publish() } }
+        }
+        scope.launch {
+            var lastCheckedDay: Int? = null
+            while (currentCoroutineContext().isActive) {
+                delay(60_000L)
+                val config = preferences.state.value
+                if (!loaded || !config.local || !config.autoUpdateEnabled) continue
+                val now = java.util.Calendar.getInstance()
+                val day = now.get(java.util.Calendar.DAY_OF_YEAR)
+                val hour = now.get(java.util.Calendar.HOUR_OF_DAY)
+                if (hour >= config.autoUpdateHour && lastCheckedDay != day) {
+                    lastCheckedDay = day
+                    runCatching { updates.check() }
+                }
+            }
+        }
+        scope.launch {
+            var lastCheck = 0L
+            while (currentCoroutineContext().isActive) {
+                delay(60_000L)
+                if (!preferences.state.value.autoHotUpdateEnabled || !canHotUpdate() || pending != 0) continue
+                val now = android.os.SystemClock.elapsedRealtime()
+                if ((lastCheck != 0L && now - lastCheck < 30 * 60_000L) || !operationMutex.tryLock()) continue
+                try {
+                    if (!manager.tasksIdle() || pending != 0) continue
+                    lastCheck = now
+                    runHotUpdate(apply = true, automatic = true)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    timber.log.Timber.d(failure, "Automatic hot update unavailable")
+                } finally {
+                    operationMutex.unlock()
+                }
+            }
+        }
+    }
+
+    /** 命令属于应用协程，不会随着某个 Activity 的销毁中断安装或保存。 / Commands live in application scope, surviving Activity teardown during installation or saves. */
+    fun submit(method: String, args: JsonObject = JsonObject(emptyMap())): Deferred<JsonElement> = scope.async {
+        pending++; publish()
+        try { execute(method, args) }
+        catch (failure: Exception) {
+            val rpcMethod = args["method"]?.jsonPrimitive?.contentOrNull
+            val transientStartup = method == "api" &&
+                preferences.state.value.local &&
+                runtime.state.value != RuntimeState.Ready &&
+                failure.message?.contains("not connected", ignoreCase = true) == true
+            val expectedEmptyReport = method == "api" &&
+                rpcMethod == "meowfficer.scoreReport" &&
+                (failure.message?.contains("NOT_FOUND", ignoreCase = true) == true ||
+                    failure.message?.contains("尚未生成") == true)
+            if (!transientStartup && !expectedEmptyReport && args["quiet"]?.jsonPrimitive?.booleanOrNull != true && method != "launchGame") notice = failure.message ?: "操作失败"
+            throw failure
+        }
+        finally { pending--; publish() }
+    }
+
+    private suspend fun execute(method: String, args: JsonObject): JsonElement {
+        fun string(name: String) = args.getValue(name).jsonPrimitive.content
+        if (method in setOf("api", "selectInstance", "startRunner", "stopRunner")) {
+            check(args["target"]?.jsonPrimitive?.content == target) { "连接目标已改变，请重新操作" }
+        }
+        when (method) {
+            "api" -> {
+                val rpc = string("method")
+                if (preferences.state.value.local && rpc in setOf("scheduler.start", "tasks.run")) {
+                    check(!hotUpdateBusy) { "请等待热更新结束后再启动任务" }
+                }
+                return communication.request(rpc, (args["params"] as? JsonObject) ?: JsonObject(emptyMap()))
+            }
+            "connectLocal" -> activate(preferences.state.value.copy(endpoint = manager.localEndpoint, targetName = "本机", local = true, password = null))
+            "connectSaved" -> {
+                val old = preferences.state.value
+                val saved = old.targets.firstOrNull { it.id == string("id") } ?: throw ApiException("TARGET_NOT_FOUND", "已保存的连接不存在")
+                activate(old.copy(endpoint = saved.entry, targetName = saved.name, local = false, password = saved.password))
+            }
+            "forgetTarget" -> {
+                val old = preferences.state.value
+                val saved = old.targets.firstOrNull { it.id == string("id") } ?: throw ApiException("TARGET_NOT_FOUND", "已保存的连接不存在")
+                val next = old.copy(targets = old.targets.filter { it.id != saved.id })
+                if (!old.local && old.endpoint == saved.entry) activate(next.copy(endpoint = manager.localEndpoint, targetName = "本机", local = true, password = null))
+                else preferences.save(next)
+            }
+            "pairQr" -> {
+                val pair = pairing.claimQr(string("payload"))
+                val old = preferences.state.value
+                activate(old.copy(endpoint = pair.entry, targetName = pair.name, local = false, password = pair.credential))
+            }
+            "reconnect" -> activate(preferences.state.value)
+            "selectInstance" -> selectInstance(string("name"))
+            "refresh" -> refresh()
+            "installRuntime" -> {
+                operationMutex.withLock {
+                    requireLocal()
+                    if (manager.bundledAvailable && manager.bundledMatchesDeviceAbi) manager.installBundled()
+                    else updates.installRuntime()
+                }
+                if (manager.installer.installed) runCatching { startLocalRuntime() }
+            }
+            "startRuntime" -> startLocalRuntime()
+            "stopRuntime" -> operationMutex.withLock {
+                if (preferences.state.value.local) communication.disconnect()
+                manager.stop(); withContext(Dispatchers.IO) { models.stop() }
+            }
+            "startRunner", "stopRunner" -> {
+                if (method == "startRunner" && preferences.state.value.local && runtime.state.value != RuntimeState.Ready && manager.installer.installed) {
+                    startLocalRuntime()
+                }
+                if (method == "startRunner" && preferences.state.value.local && !device.state.value.ready) {
+                    runCatching { ensureDeviceReady(autoRequestPrivilege = true) }
+                }
+                if (method == "startRunner" && preferences.state.value.local) {
+                    check(device.state.value.ready) { "设备未就绪，请先完成授权" }
+                    check(!hotUpdateBusy) { "请等待热更新结束后再启动任务" }
+                }
+                val selected = requireNotNull(instance) { "请先选择 AP 实例" }
+                communication.request(if (method == "startRunner") "scheduler.start" else "scheduler.stop", buildJsonObject { put("instance", selected) })
+            }
+            "startDevice" -> {
+                requireLocal()
+                val mode = args["mode"]?.jsonPrimitive?.contentOrNull?.let(DeviceMode::valueOf)
+                    ?: DeviceMode.valueOf(preferences.state.value.deviceMode)
+                val old = preferences.state.value
+                if (mode == DeviceMode.VIRTUAL_DISPLAY) {
+                    ensureDeviceReady(mode, autoRequestPrivilege = true)
+                    check(device.state.value.ready) { "请先授权 Shizuku、Root 或开启无线调试" }
+                } else {
+                    device.start(mode)
+                }
+                if (old.deviceMode != mode.name) preferences.save(old.copy(deviceMode = mode.name))
+            }
+            "stopDevice" -> {
+                requireLocal()
+                device.stop(force = args["force"]?.jsonPrimitive?.booleanOrNull == true)
+            }
+            "requestGameExit" -> {
+                requireLocal()
+                return JsonPrimitive(device.requestGameExit())
+            }
+            "launchGame" -> targetMutex.withLock {
+                requireLocal()
+                check(args["target"]?.jsonPrimitive?.content == target) { "连接目标已改变，请重新操作" }
+                val overview = topics["overview"] as? JsonObject
+                val configuredPackage = overview?.takeIf { it["instance"]?.jsonPrimitive?.contentOrNull == instance }
+                    ?.get("emulator")?.let { it as? JsonObject }?.get("PackageName")?.jsonPrimitive?.contentOrNull
+                    ?.takeUnless { it.isBlank() || it == "auto" }
+                ensureDeviceReady(DeviceMode.VIRTUAL_DISPLAY)
+                val selectedPackage = args["package"]?.jsonPrimitive?.contentOrNull
+                val returning = args["returnToVirtual"]?.jsonPrimitive?.booleanOrNull == true
+                var packageName = selectedPackage ?: configuredPackage
+                if (!returning && (packageName == null || selectedPackage != null)) {
+                    val packages = device.installedGamePackages().sorted()
+                    if (selectedPackage != null) {
+                        require(selectedPackage in packages) { "所选游戏未安装，请重新选择" }
+                    } else if (packages.size > 1) {
+                        return buildJsonObject { put("packages", JsonArray(packages.map(::JsonPrimitive))) }
+                    } else {
+                        packageName = packages.singleOrNull()
+                    }
+                }
+                return when (device.launchGame(
+                    packageName,
+                    primaryLogin = args["primaryLogin"]?.jsonPrimitive?.booleanOrNull == true,
+                    returnToVirtual = returning,
+                )) {
+                    GameLaunchStatus.OPENED -> JsonPrimitive(true)
+                    GameLaunchStatus.DISPATCHED -> JsonPrimitive(false)
+                    GameLaunchStatus.PRIMARY_LOGIN -> JsonPrimitive("loginOnPrimary")
+                }
+            }
+            "setBackend" -> {
+                val backend = RemoteBackend.valueOf(string("backend"))
+                val old = preferences.state.value
+                if (old.privilege != backend.name) preferences.save(old.copy(privilege = backend.name))
+            }
+            "requestPrivilege" -> {
+                requireLocal()
+                val backend = RemoteBackend.valueOf(string("backend"))
+                devices.authorize(backend)
+                val old = preferences.state.value
+                if (old.privilege != backend.name) preferences.save(old.copy(privilege = backend.name))
+            }
+            "activateAdb" -> { requireLocal(); devices.activateAdb(args["port"]?.jsonPrimitive?.intOrNull) }
+            "pairAdb" -> { requireLocal(); devices.pairAdb(args.getValue("port").jsonPrimitive.int, string("code")) }
+            "startAdbPairingNotification" -> { requireLocal(); devices.startAdbPairingNotification() }
+            "click" -> { requireLocal(); device.click(args.getValue("x").jsonPrimitive.int, args.getValue("y").jsonPrimitive.int) }
+            "swipe" -> {
+                requireLocal()
+                device.swipe(
+                    args.getValue("x1").jsonPrimitive.int,
+                    args.getValue("y1").jsonPrimitive.int,
+                    args.getValue("x2").jsonPrimitive.int,
+                    args.getValue("y2").jsonPrimitive.int,
+                    args["duration"]?.jsonPrimitive?.longOrNull ?: 300L,
+                )
+            }
+            "touchDown" -> { requireLocal(); device.touchDown(args.getValue("x").jsonPrimitive.int, args.getValue("y").jsonPrimitive.int) }
+            "touchMove" -> { requireLocal(); device.touchMove(args.getValue("x").jsonPrimitive.int, args.getValue("y").jsonPrimitive.int) }
+            "touchUp" -> { requireLocal(); device.touchUp(args.getValue("x").jsonPrimitive.int, args.getValue("y").jsonPrimitive.int) }
+            "inputText" -> { requireLocal(); device.input(string("text")) }
+            "setDisplayConfig" -> {
+                requireLocal()
+                val old = preferences.state.value
+                val width = args["width"]?.jsonPrimitive?.intOrNull ?: old.vdWidth
+                val height = args["height"]?.jsonPrimitive?.intOrNull ?: old.vdHeight
+                val dpi = args["dpi"]?.jsonPrimitive?.intOrNull ?: old.vdDpi
+                val fps = args["fps"]?.jsonPrimitive?.floatOrNull ?: old.vdFps
+                device.configureDisplay(width, height, dpi, fps)
+                preferences.save(old.copy(vdWidth = width, vdHeight = height, vdDpi = dpi, vdFps = fps))
+            }
+            "setDisplayPower" -> { requireLocal(); device.setDisplayPower(args.getValue("on").jsonPrimitive.boolean) }
+            "lockAndSleep" -> { requireLocal(); return JsonPrimitive(device.lockAndSleep()) }
+            "unlockDisplay" -> {
+                requireLocal()
+                val pin = args["pin"]?.jsonPrimitive?.contentOrNull ?: preferences.state.value.unlockPin
+                return JsonPrimitive(device.unlock(pin))
+            }
+            "setUnlockPin" -> {
+                requireLocal()
+                val pin = args["pin"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                require(pin.isEmpty() || pin.matches(Regex("[0-9]{4,16}"))) { "解锁 PIN 仅支持 4-16 位数字或留空" }
+                preferences.save(preferences.state.value.copy(unlockPin = pin))
+            }
+            "stopTargetApp" -> {
+                requireLocal()
+                check(device.stopTargetApp()) { "未能关闭游戏，请确认游戏是否已启动" }
+                device.stop(force = true)
+            }
+            "grantPermissions" -> {
+                requireLocal()
+                val perms = args["permissions"]?.jsonPrimitive?.intOrNull ?: com.azurpilot.ghio.constant.PrivilegedGrant.ALL
+                return JsonPrimitive(device.grantPermissions(permissions = perms))
+            }
+            "modelStatus" -> {
+                requireLocal()
+                val cfg = preferences.state.value
+                return withContext(Dispatchers.IO) {
+                    models.configure(cfg.ocrThreads, cfg.ocrPrecision, cfg.ocrPower)
+                    models.status()
+                }
+            }
+            "testModel" -> { requireLocal(); return withContext(Dispatchers.IO) { models.test(string("hash")) } }
+            "testSampleOcr" -> {
+                requireLocal()
+                val cfg = preferences.state.value
+                return withContext(Dispatchers.IO) {
+                    models.configure(cfg.ocrThreads, cfg.ocrPrecision, cfg.ocrPower)
+                    models.testSample(args["hash"]?.jsonPrimitive?.contentOrNull)
+                }
+            }
+            "setOcrConfig" -> {
+                requireLocal()
+                val old = preferences.state.value
+                val threads = (args["threads"]?.jsonPrimitive?.intOrNull ?: old.ocrThreads).coerceIn(0, 16)
+                val precision = args["precision"]?.jsonPrimitive?.contentOrNull ?: old.ocrPrecision
+                val power = args["power"]?.jsonPrimitive?.contentOrNull ?: old.ocrPower
+                require(precision in setOf("normal", "high", "low")) { "无效的推理精度：$precision" }
+                require(power in setOf("normal", "high", "low")) { "无效的功耗模式：$power" }
+                preferences.save(old.copy(ocrThreads = threads, ocrPrecision = precision, ocrPower = power))
+                return withContext(Dispatchers.IO) { models.configure(threads, precision, power) }
+            }
+            "setKeepAlive" -> {
+                val enabled = args.getValue("enabled").jsonPrimitive.boolean
+                preferences.save(preferences.state.value.copy(keepAliveEnabled = enabled))
+            }
+            "setAppLock" -> {
+                val enabled = args.getValue("enabled").jsonPrimitive.boolean
+                if (enabled) check(appLock.canAuthenticate(context)) { "请先在系统设置中配置锁屏密码或生物识别" }
+                preferences.save(preferences.state.value.copy(appLockEnabled = enabled))
+                if (!enabled) appLock.markUnlocked()
+            }
+            "listLogs" -> {
+                val files = withContext(Dispatchers.IO) { logExport.listHostLogFiles() }
+                return buildJsonArray {
+                    files.forEach { file ->
+                        add(buildJsonObject {
+                            put("path", file.absolutePath)
+                            put("name", file.name)
+                            put("sizeBytes", file.length())
+                            put("modifiedMs", file.lastModified())
+                        })
+                    }
+                }
+            }
+            "readLogTail" -> {
+                val path = string("path")
+                val endOffset = args["endOffset"]?.jsonPrimitive?.longOrNull ?: Long.MAX_VALUE
+                return withContext(Dispatchers.IO) {
+                    val file = logExport.resolveSafeLogFile(path)
+                    val chunk = LogTailReader.readChunk(file, endOffset)
+                    buildJsonObject {
+                        put("text", chunk.text)
+                        put("fromOffset", chunk.fromOffset)
+                        put("hasMore", chunk.hasMore)
+                    }
+                }
+            }
+            "exportLogs" -> {
+                val kind = LogExportKind.valueOf(args["kind"]?.jsonPrimitive?.contentOrNull ?: "LAUNCHER")
+                return buildJsonObject { put("shared", logExport.shareZip(kind)) }
+            }
+            "cleanLogs" -> {
+                val removed = withContext(Dispatchers.IO) {
+                    LogCleaner.clean(
+                        roots = listOf(File(context.filesDir, "log"), File(context.filesDir, "debug"), File(context.filesDir, "azurpilot/log")),
+                        activeLogFile = logWriter.activeFile(),
+                    )
+                }
+                return buildJsonObject { put("removed", removed) }
+            }
+            "storageDiagnostics" -> return withContext(Dispatchers.IO) { AppStorageDiagnostics.measure(context) }
+            "clearCaches" -> return withContext(Dispatchers.IO) { AppStorageDiagnostics.clearCaches(context) }
+            "clearRollback" -> return withContext(Dispatchers.IO) { AppStorageDiagnostics.clearRollback(context) }
+            "sanitizeConfigImport" -> {
+                val content = string("content")
+                val lang = args["language"]?.jsonPrimitive?.contentOrNull ?: "zh-CN"
+                val schema = communication.request("schema.get", buildJsonObject { put("language", lang) }).jsonObject
+                val schemaArgs = schema.getValue("args").jsonObject
+                val cleaned = AzurPilotConfigImport.sanitizeContent(content, schemaArgs)
+                return buildJsonObject { put("content", cleaned) }
+            }
+            "importSanitizedConfig" -> {
+                val name = string("name")
+                val content = string("content")
+                val lang = args["language"]?.jsonPrimitive?.contentOrNull ?: "zh-CN"
+                val schema = communication.request("schema.get", buildJsonObject { put("language", lang) }).jsonObject
+                val cleaned = AzurPilotConfigImport.sanitizeContent(content, schema.getValue("args").jsonObject)
+                return communication.request("instances.importConfig", buildJsonObject {
+                    put("name", name)
+                    put("content", cleaned)
+                })
+            }
+            "patchSanitizedConfig" -> {
+                val targetInstance = args["instance"]?.jsonPrimitive?.contentOrNull ?: instance
+                    ?: throw ApiException("NO_INSTANCE", "请先选择 AP 实例")
+                val content = string("content")
+                val lang = args["language"]?.jsonPrimitive?.contentOrNull ?: "zh-CN"
+                val schema = communication.request("schema.get", buildJsonObject { put("language", lang) }).jsonObject
+                var current = communication.request("config.get", buildJsonObject { put("instance", targetInstance) }).jsonObject
+                var revision = current.getValue("revision").jsonPrimitive.content
+                val batches = AzurPilotConfigImport.buildPatchBatches(
+                    importedContent = content,
+                    schemaArgs = schema.getValue("args").jsonObject,
+                    currentValues = current["values"] as? JsonObject,
+                )
+                var applied = 0
+                for (batch in batches) {
+                    val patched = communication.request("config.patch", buildJsonObject {
+                        put("instance", targetInstance)
+                        put("revision", revision)
+                        put("changes", batch)
+                    }).jsonObject
+                    revision = patched["revision"]?.jsonPrimitive?.contentOrNull ?: revision
+                    applied += batch.size
+                }
+                refresh()
+                return buildJsonObject { put("appliedChanges", applied); put("batches", batches.size) }
+            }
+            "checkUpdates" -> updates.check()
+            "updateRuntime" -> operationMutex.withLock { requireLocal(); updates.updateRuntime(serviceEnvironment()) }
+            "updateApp" -> updates.updateApp()
+            "installPermission" -> updates.openInstallPermissionSettings()
+            "hotUpdateStatus", "hotUpdateApply" -> return operationMutex.withLock {
+                requireLocal()
+                runHotUpdate(apply = method == "hotUpdateApply")
+            }
+            "setTheme" -> {
+                val old = preferences.state.value
+                preferences.save(old.copy(theme = string("value")))
+            }
+            "setUiPrefs" -> {
+                val old = preferences.state.value
+                val nextTheme = args["theme"]?.jsonPrimitive?.contentOrNull?.takeIf { it in setOf("system", "light", "dark") } ?: old.theme
+                val nextLocale = args["localeTag"]?.jsonPrimitive?.contentOrNull?.takeIf {
+                    it in setOf("system", "zh-CN", "en", "ja", "zh-TW")
+                } ?: old.localeTag
+                preferences.save(
+                    old.copy(
+                        theme = nextTheme,
+                        localeTag = nextLocale,
+                        oobeCompleted = args["oobeCompleted"]?.jsonPrimitive?.booleanOrNull ?: old.oobeCompleted,
+                        communityNoticeAccepted = args["communityNoticeAccepted"]?.jsonPrimitive?.booleanOrNull ?: old.communityNoticeAccepted,
+                        floatingBallEnabled = args["floatingBallEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.floatingBallEnabled,
+                        borderOverlayEnabled = args["borderOverlayEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.borderOverlayEnabled,
+                        screenSaverAuto = args["screenSaverAuto"]?.jsonPrimitive?.booleanOrNull ?: old.screenSaverAuto,
+                        screenSaverBrightness = args["screenSaverBrightness"]?.jsonPrimitive?.floatOrNull?.coerceIn(0.01f, 0.5f)
+                            ?: old.screenSaverBrightness,
+                        useDynamicColor = args["useDynamicColor"]?.jsonPrimitive?.booleanOrNull ?: old.useDynamicColor,
+                        customAccentArgb = args["customAccentArgb"]?.jsonPrimitive?.longOrNull ?: old.customAccentArgb,
+                        pureBlack = args["pureBlack"]?.jsonPrimitive?.booleanOrNull ?: old.pureBlack,
+                        liquidGlass = args["liquidGlass"]?.jsonPrimitive?.contentOrNull?.takeIf { it in setOf("none", "standard", "ultra") } ?: old.liquidGlass,
+                        floatingBar = args["floatingBar"]?.jsonPrimitive?.booleanOrNull ?: old.floatingBar,
+                        textScale = args["textScale"]?.jsonPrimitive?.floatOrNull?.let { if (it > 0f) it.coerceIn(0.8f, 1.4f) else 0f } ?: old.textScale,
+                        hiddenResources = (args["hiddenResources"] as? JsonArray)
+                            ?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: old.hiddenResources,
+                    ),
+                )
+            }
+            "setReleaseSource" -> {
+                val old = preferences.state.value
+                val mirrorId = args["mirrorId"]?.jsonPrimitive?.contentOrNull
+                    ?: args["value"]?.jsonPrimitive?.contentOrNull?.let { raw ->
+                        if (raw == "CNB") ReleaseUrls.CNB else if (raw == "GITHUB") ReleaseUrls.DIRECT else raw
+                    }
+                    ?: old.mirrorId
+                val sourceEnum = if (mirrorId == ReleaseUrls.CNB) ReleaseSource.CNB else ReleaseSource.GITHUB
+                preferences.save(
+                    old.copy(
+                        releaseSource = sourceEnum,
+                        mirrorId = mirrorId,
+                        customMirror = args["customMirror"]?.jsonPrimitive?.contentOrNull ?: old.customMirror,
+                        mirrorChyanEnabled = args["mirrorChyanEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.mirrorChyanEnabled,
+                        mirrorChyanCdk = args["mirrorChyanCdk"]?.jsonPrimitive?.contentOrNull ?: old.mirrorChyanCdk,
+                        autoUpdateEnabled = args["autoUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.autoUpdateEnabled,
+                        autoHotUpdateEnabled = args["autoHotUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.autoHotUpdateEnabled,
+                        autoUpdateHour = args["autoUpdateHour"]?.jsonPrimitive?.intOrNull?.coerceIn(0, 23) ?: old.autoUpdateHour,
+                    ),
+                )
+            }
+            "dismissNotice" -> notice = null
+            else -> throw ApiException("UNKNOWN_COMMAND", "Unknown host command: $method")
+        }
+        return JsonNull
+    }
+
+    private fun requireLocal() = check(preferences.state.value.local) { "当前正在管理远程 AP，请先切回本机" }
+
+    private fun canHotUpdate(): Boolean = loaded && preferences.state.value.local &&
+        runtime.state.value == RuntimeState.Ready && !updates.state.value.busy
+
+    /** 与运行环境安装、停止和整包更新共用操作锁，重启间隙继续等候。 / Shares the runtime operation lock and keeps polling through restart. */
+    private suspend fun runHotUpdate(apply: Boolean, automatic: Boolean = false): JsonObject {
+        check(canHotUpdate()) { "请先启动本机运行环境，并等待其他更新完成" }
+        hotUpdateBusy = true
+        hotUpdateError = null
+        publish()
+        try {
+            val initial = readHotUpdateStatus()
+            if (!apply || initial["enabled"] != JsonPrimitive(true) || initial["available"] != JsonPrimitive(true) ||
+                initial["distReady"] != JsonPrimitive(true) || initial["requiresRuntimeUpdate"] == JsonPrimitive(true) ||
+                initial["busy"] == JsonPrimitive(true)) return initial
+            if (automatic && (!preferences.state.value.autoHotUpdateEnabled || !canHotUpdate() || !manager.tasksIdle())) return initial
+
+            // 请求超时时，运行环境可能已受理。继续查状态，避免整包更新同时切换文件。
+            val response = try { manager.applyHotUpdate() } catch (_: IOException) { null }
+            check(response == null || response["accepted"] == JsonPrimitive(true)) { "运行环境未接受热更新请求" }
+            val expectedHead = response?.get("target") ?: initial["upstreamHead"]
+            return withTimeoutOrNull(30 * 60_000L) {
+                val startedAt = android.os.SystemClock.elapsedRealtime()
+                var completed: JsonObject? = null
+                while (completed == null) {
+                    delay(3_000L)
+                    val status = try { readHotUpdateStatus() } catch (_: IOException) { continue }
+                    if (status["busy"] == JsonPrimitive(false)) {
+                        val advanced = (expectedHead is JsonPrimitive && status["localHead"] == expectedHead) ||
+                            status["updatedAt"] != initial["updatedAt"]
+                        if (response != null || advanced) completed = status
+                        else if (android.os.SystemClock.elapsedRealtime() - startedAt >= 40_000L) {
+                            error("未收到热更新确认，请重新检查")
+                        }
+                    }
+                }
+                completed
+            } ?: error("等待热更新完成超时，请重新检查进度")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            hotUpdateError = failure.message ?: "热更新失败"
+            throw failure
+        } finally {
+            hotUpdateBusy = false
+            publish()
+        }
+    }
+
+    private suspend fun readHotUpdateStatus(): JsonObject = manager.hotUpdateStatus().also {
+        check(it["enabled"] is JsonPrimitive && it["busy"] is JsonPrimitive) { "本机运行环境不支持热更新状态查询" }
+        hotUpdateStatus = it
+        publish()
+    }
+
+    private suspend fun startLocalRuntime() = operationMutex.withLock {
+        requireLocal()
+        if (runtime.state.value == RuntimeState.Ready) return@withLock
+        withContext(Dispatchers.IO) { models.start() }
+        try { manager.start(serviceEnvironment()) }
+        catch (failure: Exception) { withContext(Dispatchers.IO) { models.stop() }; throw failure }
+        communication.connect(Endpoint(target, manager.localEndpoint, local = true))
+    }
+
+    /**
+     * 按当前或首选模式自动准备设备：优先使用已授权的提权后端启动 720p 虚拟屏，无需手动多步点击。
+     * Automatically prepares the device by selecting a granted backend and starting the fixed 720p virtual display.
+     */
+    private suspend fun ensureDeviceReady(preferredMode: DeviceMode? = null, autoRequestPrivilege: Boolean = true) = deviceAutoMutex.withLock {
+        val mode = preferredMode ?: runCatching { DeviceMode.valueOf(preferences.state.value.deviceMode) }
+            .getOrDefault(DeviceMode.VIRTUAL_DISPLAY)
+        if (device.state.value.ready && (preferredMode == null || device.state.value.mode == mode)) return@withLock
+        when (mode) {
+            DeviceMode.VIRTUAL_DISPLAY -> {
+                val configured = runCatching { RemoteBackend.valueOf(preferences.state.value.privilege) }
+                    .getOrDefault(RemoteBackend.SHIZUKU)
+                var backend: RemoteBackend? = when {
+                    RemoteAccessCoordinator.isGranted(configured) -> configured
+                    RemoteAccessCoordinator.isGranted(RemoteBackend.SHIZUKU) || EmbeddedAdbManager.isReady -> RemoteBackend.SHIZUKU
+                    RemoteAccessCoordinator.isGranted(RemoteBackend.ROOT) -> RemoteBackend.ROOT
+                    else -> null
+                }
+                if (backend == null && autoRequestPrivilege) {
+                    if (RemoteAccessCoordinator.isAvailable(RemoteBackend.SHIZUKU) &&
+                        withContext(Dispatchers.Main) { RemoteAccessCoordinator.request(RemoteBackend.SHIZUKU) }
+                    ) {
+                        backend = RemoteBackend.SHIZUKU
+                    } else if (RemoteAccessCoordinator.isAvailable(RemoteBackend.ROOT) &&
+                        withContext(Dispatchers.Main) { RemoteAccessCoordinator.request(RemoteBackend.ROOT) }
+                    ) {
+                        backend = RemoteBackend.ROOT
+                    } else if (EmbeddedAdbManager.activate()) {
+                        backend = RemoteBackend.SHIZUKU
+                    }
+                }
+                if (backend != null) {
+                    device.selectBackend(backend)
+                    val config = preferences.state.value
+                    device.configureDisplay(config.vdWidth, config.vdHeight, config.vdDpi, config.vdFps)
+                    device.start(DeviceMode.VIRTUAL_DISPLAY)
+                }
+            }
+            DeviceMode.ACCESSIBILITY -> {
+                if (AccessibilityHelperService.connectedService != null) {
+                    device.start(DeviceMode.ACCESSIBILITY)
+                }
+            }
+        }
+    }
+    private fun serviceEnvironment() = mapOf(
+        "AZURPILOT_INFERENCE_URL" to models.address,
+        "AZURPILOT_INFERENCE_TOKEN" to models.token,
+        "COLUMNS" to "80",
+    )
+    private suspend fun activate(
+        configuration: HostConfiguration,
+        persist: Boolean = true,
+        connect: Boolean = true,
+    ) = targetMutex.withLock {
+        val id = UUID.randomUUID().toString()
+        val endpoint = pairing.endpoint(id, configuration.endpoint, configuration.password, configuration.local)
+        communication.disconnect()
+        target = id; instance = null; instances = JsonArray(emptyList()); topics = JsonObject(emptyMap()); notice = null
+        if (persist) {
+            val remembered = if (configuration.local) configuration else {
+                val previous = configuration.targets.firstOrNull { it.entry == configuration.endpoint }
+                val saved = SavedTarget(previous?.id ?: UUID.randomUUID().toString(), configuration.targetName, configuration.endpoint, configuration.password)
+                configuration.copy(targets = configuration.targets.filter { it.entry != saved.entry } + saved)
+            }
+            preferences.save(remembered)
+        }
+        communication.subscribe(Subscription(topics = setOf("instances")))
+        if (connect) communication.connect(endpoint)
+        publish()
+    }
+    private suspend fun refresh() = targetMutex.withLock { refreshInstances() }
+
+    private suspend fun refreshInstances() {
+        val list = communication.request("instances.list") as? JsonArray ?: throw ApiException("INVALID_RESPONSE", "AP instances.list did not return an array")
+        updateInstances(list)
+        publish()
+        subscribeInstance()
+        instance?.let { name ->
+            val overview = communication.request("overview.get", buildJsonObject { put("instance", name) })
+            topics = JsonObject(topics + ("overview" to overview))
+            val logs = communication.request("logs.get", buildJsonObject { put("instance", name); put("after", 0) })
+            topics = JsonObject(topics + ("logs" to logs))
+        }
+        publish()
+    }
+
+    private fun instanceNames(list: JsonArray) = list.mapNotNull {
+        (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull
+    }
+
+    private fun updateInstances(list: JsonArray): Boolean {
+        instances = list
+        val names = instanceNames(list)
+        if (instance in names) return false
+        val selected = names.firstOrNull()
+        if (instance == selected) return false
+        instance = selected
+        topics = JsonObject(emptyMap())
+        return true
+    }
+
+    private suspend fun selectInstance(name: String) = targetMutex.withLock {
+        if (name !in instanceNames(instances)) refreshInstances()
+        require(name in instanceNames(instances)) { "该实例已删除，请选择其他实例" }
+        instance = name; topics = JsonObject(emptyMap())
+        refreshInstances()
+    }
+    private suspend fun subscribeInstance() = communication.subscribe(Subscription(instance,
+        if (instance == null) setOf("instances") else setOf("instances", "overview", "logs")))
+
+    private fun publish() {
+        val config = preferences.state.value
+        _view.value = buildJsonObject {
+            put("loaded", loaded); put("target", target); put("name", config.targetName); put("local", config.local)
+            put("theme", config.theme); put("busy", pending > 0); put("installed", manager.installer.installed)
+            put("releaseSource", config.releaseSource.name)
+            put("mirrorId", config.mirrorId)
+            put("customMirror", config.customMirror)
+            put("mirrorChyanEnabled", config.mirrorChyanEnabled)
+            put("hasMirrorChyanCdk", config.mirrorChyanCdk.isNotBlank())
+            put("autoUpdateEnabled", config.autoUpdateEnabled)
+            put("autoHotUpdateEnabled", config.autoHotUpdateEnabled)
+            put("autoUpdateHour", config.autoUpdateHour)
+            put("bundledAvailable", manager.bundledAvailable)
+            put("bundledMatchesAbi", manager.bundledMatchesDeviceAbi)
+            manager.installer.installedVersion()?.let { put("runtimeVersion", it) }
+            put("targets", buildJsonArray { config.targets.forEach { saved -> add(buildJsonObject {
+                put("id", saved.id); put("name", saved.name); put("entry", saved.entry)
+                put("active", !config.local && config.endpoint == saved.entry)
+            }) } })
+            (communication.state.value as? ConnectionState.Failed)?.let {
+                put("connectionError", it.message); put("connectionErrorCode", it.code)
+            }
+            put("connection", when (communication.state.value) {
+                is ConnectionState.Connected -> "connected"; is ConnectionState.Connecting -> "connecting"
+                is ConnectionState.AuthenticationRequired -> "authenticationRequired"; is ConnectionState.Failed -> "failed"; else -> "disconnected"
+            })
+            put("runtime", when (runtime.state.value) { RuntimeState.Ready -> "running"; is RuntimeState.Starting -> "starting"; is RuntimeState.Failed -> "failed"; else -> "stopped" })
+            put("installation", manager.installer.state.value.javaClass.simpleName)
+            (manager.installer.state.value as? com.azurpilot.ghio.core.manage.InstallationState.Extracting)?.let {
+                put("extractionEntries", it.entries)
+                put("extractionBytes", it.read)
+                put("extractionTotal", it.total)
+            }
+            (runtime.state.value as? RuntimeState.Failed)?.let { put("runtimeError", it.reason) }
+            instance?.let { put("instance", it) }; put("instances", instances); put("topics", topics)
+            notice?.let { put("notice", it) }
+            put("keepalive", keepAlive.statusJson())
+            put("appLockEnabled", config.appLockEnabled)
+            put("appLockSupported", appLock.canAuthenticate(context))
+            put("appLockUnlocked", appLock.isUnlocked.value)
+            put("ocrConfig", buildJsonObject {
+                put("threads", config.ocrThreads)
+                put("precision", config.ocrPrecision)
+                put("power", config.ocrPower)
+            })
+            put("localeTag", config.localeTag)
+            put("oobeCompleted", config.oobeCompleted)
+            put("communityNoticeAccepted", config.communityNoticeAccepted)
+            put("floatingBallEnabled", config.floatingBallEnabled)
+            put("borderOverlayEnabled", config.borderOverlayEnabled)
+            put("screenSaverAuto", config.screenSaverAuto)
+            put("screenSaverBrightness", config.screenSaverBrightness)
+            put("useDynamicColor", config.useDynamicColor)
+            put("customAccentArgb", config.customAccentArgb)
+            put("pureBlack", config.pureBlack)
+            put("liquidGlass", config.liquidGlass)
+            put("floatingBar", config.floatingBar)
+            put("textScale", config.textScale)
+            put("hiddenResources", buildJsonArray { config.hiddenResources.forEach { add(it) } })
+            put("canDrawOverlays", android.provider.Settings.canDrawOverlays(context))
+            put("device", buildJsonObject {
+                val dev = device.state.value
+                put("ready", dev.ready)
+                put("loginOnPrimary", dev.loginOnPrimary)
+                dev.mode?.let { put("mode", it.name) }
+                dev.displayId?.let { put("displayId", it) }
+                put("width", dev.width); put("height", dev.height)
+                put("dpi", dev.dpi); put("refreshRate", dev.refreshRate)
+                put("savedMode", config.deviceMode)
+                put("savedPrivilege", config.privilege)
+                put("vdWidth", config.vdWidth); put("vdHeight", config.vdHeight)
+                put("vdDpi", config.vdDpi); put("vdFps", config.vdFps)
+                put("hasUnlockPin", config.unlockPin.isNotEmpty())
+                put("embeddedAdbReady", com.azurpilot.ghio.coredevice.privileged.EmbeddedAdbManager.isReady)
+                put("accessibilityConnected", com.azurpilot.ghio.coredevice.accessibility.AccessibilityHelperService.isConnected.value)
+                put("shizukuGranted", com.azurpilot.ghio.coredevice.privileged.RemoteAccessCoordinator.isGranted(RemoteBackend.SHIZUKU))
+                put("rootGranted", com.azurpilot.ghio.coredevice.privileged.RemoteAccessCoordinator.isGranted(RemoteBackend.ROOT))
+            })
+            put("updates", buildJsonObject {
+                val up = updates.state.value
+                put("busy", up.busy); up.error?.let { put("error", it) }
+                up.phase?.let { put("phase", it) }
+                up.app?.let { put("app", it.version) }; up.runtime?.let { put("runtime", it.version) }
+                put("checked", up.runtimeCheck.checked)
+                up.runtimeCheck.latestVersion?.let { put("latestRuntime", it) }
+                up.runtimeCheck.installedVersion?.let { put("installedRuntime", it) }
+                up.latestAppVersion?.let { put("latestApp", it) }
+                put("currentApp", com.azurpilot.ghio.BuildConfig.VERSION_NAME)
+                put("commitOnly", up.runtimeCheck.commitOnly)
+                up.mirrorNotice?.let { put("mirrorNotice", it.name) }
+                put("needsInstallPermission", up.needsInstallPermission)
+                put("downloadedBytes", updates.downloadProgress.value.downloaded)
+                updates.downloadProgress.value.total?.let { put("totalBytes", it) }
+            })
+            if (config.local) put("hotUpdate", buildJsonObject {
+                hotUpdateStatus?.forEach { (key, value) -> put(key, value) }
+                put("hostBusy", hotUpdateBusy)
+                hotUpdateError?.let { put("error", it) }
+            })
+        }
+        com.azurpilot.ghio.core.widget.AzurPilotWidgetUpdater.updateAll(context)
+    }
+}

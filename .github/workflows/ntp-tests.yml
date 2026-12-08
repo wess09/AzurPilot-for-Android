@@ -3,20 +3,20 @@ name: Android background NTP
 on:
   pull_request:
     paths:
-      - 'rootfs/overlays/**'
-      - 'rootfs/tests/test_android_ntp.py'
-      - 'rootfs/tests/test_android_equipment.py'
-      - 'rootfs/build/build-azurpilot.sh'
-      - 'app/app/build.gradle.kts'
-      - 'app/app/src/main/kotlin/com/azurpilot/ghio/proot/ProotHost.kt'
+      - 'runtime/overlays/**'
+      - 'test/runtime/test_android_ntp.py'
+      - 'test/runtime/test_android_equipment.py'
+      - 'runtime/build/build-azurpilot.sh'
+      - 'src/tools/build/android/build.gradle.kts'
+      - 'src/app/src/main/kotlin/com/azurpilot/ghio/proot/ProotHost.kt'
       - '.github/azurpilot-upstream.txt'
       - '.github/workflows/ntp-tests.yml'
   push:
     branches: [main, fix/android-ntp-background-sync]
     paths:
       - 'rootfs/**'
-      - 'app/app/build.gradle.kts'
-      - 'app/app/src/main/kotlin/com/azurpilot/ghio/proot/ProotHost.kt'
+      - 'src/tools/build/android/build.gradle.kts'
+      - 'src/app/src/main/kotlin/com/azurpilot/ghio/proot/ProotHost.kt'
       - '.github/azurpilot-upstream.txt'
       - '.github/workflows/ntp-tests.yml'
 
@@ -39,9 +39,9 @@ jobs:
       - name: Test NTP against pinned core
         env:
           AZURPILOT_SOURCE: ${{ github.workspace }}/upstream-core
-        run: python3 rootfs/tests/test_android_ntp.py -v
+        run: python3 test/runtime/test_android_ntp.py -v
       - name: Check Python and shell syntax
         run: |
-          python3 -m py_compile rootfs/overlays/android_ntp.py rootfs/overlays/sitecustomize.py
-          bash -n rootfs/build/build-azurpilot.sh
+          python3 -m py_compile runtime/overlays/android_ntp.py runtime/overlays/sitecustomize.py
+          bash -n runtime/build/build-azurpilot.sh
           git diff --check

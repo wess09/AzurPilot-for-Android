@@ -34,11 +34,11 @@ jobs:
           [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid AzurPilot dev ref: $ref" >&2; exit 1; }
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           published=''
-          mkdir -p .tmp/previous-release
+          mkdir -p tools/.cache/previous-release
           if gh release view azurpilot-android-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release download azurpilot-android-latest --repo "$GITHUB_REPOSITORY" \
-              --pattern latest.json --dir .tmp/previous-release
-            published="$(jq -r '.azurpilotCommit // empty' .tmp/previous-release/latest.json)"
+              --pattern latest.json --dir tools/.cache/previous-release
+            published="$(jq -r '.azurpilotCommit // empty' tools/.cache/previous-release/latest.json)"
           fi
           if [[ "$ref" == "$published" ]]; then
             {

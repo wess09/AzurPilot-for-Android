@@ -1,0 +1,4 @@
+version:
+  revision: "7ba05ddf9b7af365a5d690bd7c42718d74a17a75"
+  channel: stable
+project_type: module

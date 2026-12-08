@@ -1,0 +1,15 @@
+analyzer:
+  language:
+    strict-casts: true
+  errors:
+    use_build_context_synchronously: error
+    unawaited_futures: error
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+
+linter:
+  rules:
+    - use_build_context_synchronously
+    - unawaited_futures

@@ -1,0 +1,5 @@
+AzurPilot uses prism_ui, the component library used by FlClash.
+Source: https://github.com/chen08209/prism_ui
+Pinned revision: cae9a43572bddb9b20b9350ef7fde3f434a758c7
+prism_ui is distributed under GPL-3.0. Its license is included with the dependency.
+This application's interface is newly authored and distributed under AGPL-3.0.

@@ -1,0 +1,90 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_USE_DATA_IN_BACKGROUND" />
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <application android:name="com.azurpilot.ghio.core.manage.ApplicationHost"
+        android:label="${appLabel}" android:icon="${appIcon}" android:roundIcon="${appRoundIcon}"
+        android:theme="@style/Theme.AzurPilotApp" android:allowBackup="false"
+        android:usesCleartextTraffic="true" android:enableOnBackInvokedCallback="true">
+        <activity android:name="com.azurpilot.ghio.MainActivity" android:exported="true"
+            android:hardwareAccelerated="true" android:launchMode="singleTop" android:resizeableActivity="true"
+            android:theme="@style/Theme.AzurPilotApp.Starting" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
+            <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/Theme.AzurPilotApp" />
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter>
+                <action android:name="com.azurpilot.ghio.action.SHORTCUT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+        <activity android:name="com.azurpilot.ghio.core.overlay.screensaver.ScreenSaverActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:excludeFromRecents="true" android:exported="false"
+            android:launchMode="singleTask" android:taskAffinity=""
+            android:theme="@style/Theme.AzurPilotApp.ScreenSaver" />
+        <meta-data android:name="flutterEmbedding" android:value="2" />
+        <service android:name="com.azurpilot.ghio.core.manage.HostService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Hosts the local AzurPilot Python runtime and device capabilities" />
+        </service>
+        <service android:name="com.azurpilot.ghio.coreml.InferenceService" android:exported="false" android:process=":ml" />
+        <service android:name="com.azurpilot.ghio.coredevice.accessibility.AccessibilityHelperService" android:exported="false" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_helper_service_config" />
+        </service>
+        <service android:name="com.azurpilot.ghio.coredevice.privileged.AdbPairingService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name="com.azurpilot.ghio.core.keepalive.KeepAliveCompanionService" android:exported="true" android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
+            <intent-filter><action android:name="android.companion.CompanionDeviceService" /></intent-filter>
+        </service>
+        <service android:name="com.azurpilot.ghio.core.keepalive.KeepAliveStickyService" android:exported="false" />
+        <service android:name="com.azurpilot.ghio.core.keepalive.KeepAliveLocalService" android:exported="false" />
+        <service android:name="com.azurpilot.ghio.core.keepalive.KeepAliveDaemonService" android:exported="false" android:process=":daemon" />
+        <service android:name="com.azurpilot.ghio.core.keepalive.KeepAliveJobService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name="com.azurpilot.ghio.core.keepalive.KeepAliveAlarmReceiver" android:exported="false" />
+        <receiver android:name="com.azurpilot.ghio.core.keepalive.KeepAliveBroadcastReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.REBOOT" />
+                <action android:name="android.intent.action.USER_PRESENT" />
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name="com.azurpilot.ghio.core.widget.AzurPilotControlWidgetReceiver"
+            android:label="@string/widget_control_name" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_control_info" />
+        </receiver>
+        <receiver android:name="com.azurpilot.ghio.core.widget.AzurPilotQuickWidgetReceiver"
+            android:label="@string/widget_quick_name" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick_info" />
+        </receiver>
+        <receiver android:name="com.azurpilot.ghio.core.widget.AzurPilotWidgetActionReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="com.azurpilot.ghio.action.WIDGET_TOGGLE_RUNNER" />
+                <action android:name="com.azurpilot.ghio.action.WIDGET_REFRESH" />
+            </intent-filter>
+        </receiver>
+        <provider android:name="com.azurpilot.ghio.coredevice.root.RootServiceBootstrapProvider" android:authorities="${applicationId}.root.bootstrap" android:exported="true" android:multiprocess="false" />
+        <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:exported="true" android:enabled="true" android:multiprocess="false" />
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
+        </provider>
+    </application>
+</manifest>

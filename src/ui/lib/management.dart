@@ -1,0 +1,2191 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show Icons;
+import 'package:prism_ui/prism_ui.dart' as p;
+
+import 'connections.dart';
+import 'dashboard_kit.dart';
+import 'data.dart';
+import 'fl_ui/fl_ui.dart' as fl;
+import 'host.dart';
+import 'l10n.dart';
+import 'press_buttons.dart';
+import 'widgets.dart';
+
+/// 管理页：按 FlClash 工具页分组导航到连接、日志、存储、主题、显示、保活、更新与 OCR 子页面。
+class Management extends StatefulWidget {
+  const Management({super.key, required this.host});
+  final Host host;
+
+  @override
+  State<Management> createState() => _ManagementState();
+}
+
+const _mirrors = [
+  ('direct', 'GitHub'),
+  ('cnb', 'Cloud Native Build'),
+];
+
+String _mirrorDisplayLabel(String id, {bool mirrorChyan = false}) {
+  if (mirrorChyan) return 'Mirror酱';
+  for (final m in _mirrors) {
+    if (m.$1 == id) return m.$2;
+  }
+  return id;
+}
+
+class _ManagementState extends State<Management> {
+  Host get host => widget.host;
+
+  void _onHostChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    host.addListener(_onHostChanged);
+  }
+
+  @override
+  void didUpdateWidget(Management oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.host != widget.host) {
+      oldWidget.host.removeListener(_onHostChanged);
+      widget.host.addListener(_onHostChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    host.removeListener(_onHostChanged);
+    super.dispose();
+  }
+
+  String _languageLabel(String tag) => switch (tag) {
+    'zh-CN' => '简体中文',
+    'en' => 'English',
+    'ja' => '日本語',
+    'zh-TW' => '繁體中文',
+    _ => '跟随系统',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context, host.state['localeTag'] as String?);
+    final mirrorId = '${host.state['mirrorId'] ?? 'direct'}';
+    final mirrorChyan = host.state['mirrorChyanEnabled'] == true;
+    final localeTag = '${host.state['localeTag'] ?? 'system'}';
+    final connName = '${host.state['name'] ?? '本机'}';
+    final connLabel = host.connected
+        ? '$connName · 已连接'
+        : '$connName · ${host.state['connection'] ?? '未连接'}';
+
+    return fl.Scaffold(
+      title: l10n.tr('manage_title'),
+      body: ListView(
+        padding: fl.pageListPadding(context),
+        children: [
+          p.generateSection(
+            items: [
+              fl.ListItem.open(
+                leading: const Icon(Icons.hub_outlined, size: 20),
+                title: const Text('连接与配对'),
+                subtitle: Text(connLabel),
+                builder: (_) => _ConnectionsSubPage(host: host),
+              ),
+              fl.ListItem.open(
+                leading: const Icon(Icons.article_outlined, size: 20),
+                title: const Text('日志查看'),
+                builder: (_) => _LogsMenuSubPage(host: host),
+              ),
+              fl.ListItem.open(
+                leading: const Icon(Icons.pie_chart_outline_rounded, size: 20),
+                title: const Text('存储空间'),
+                builder: (_) => _StorageSubPage(host: host),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          p.generateSection(
+            title: '设置',
+            items: [
+              fl.ListItem<String>.options(
+                leading: const Icon(Icons.translate_rounded, size: 20),
+                title: const Text('语言'),
+                options: const ['system', 'zh-CN', 'en', 'ja', 'zh-TW'],
+                value: const {'system', 'zh-CN', 'en', 'ja', 'zh-TW'}
+                        .contains(localeTag)
+                    ? localeTag
+                    : 'system',
+                textBuilder: _languageLabel,
+                onChanged: (v) =>
+                    unawaited(host.command('setUiPrefs', {'localeTag': v})),
+              ),
+              fl.ListItem.open(
+                leading: const Icon(Icons.palette_outlined, size: 20),
+                title: const Text('主题'),
+                builder: (_) => _ThemeSubPage(host: host),
+              ),
+              fl.ListItem.open(
+                leading: const Icon(Icons.smartphone_rounded, size: 20),
+                title: const Text('虚拟屏与显示'),
+                builder: (_) => _DisplaySubPage(host: host),
+              ),
+              fl.ListItem.open(
+                leading: const Icon(Icons.shield_outlined, size: 20),
+                title: const Text('后台与保活'),
+                builder: (_) => _KeepAliveSubPage(host: host),
+              ),
+              fl.ListItem.open(
+                leading: const Icon(Icons.system_update_rounded, size: 20),
+                title: const Text('更新与镜像'),
+                subtitle: Text(
+                  _mirrorDisplayLabel(mirrorId, mirrorChyan: mirrorChyan),
+                ),
+                builder: (_) => _UpdatesSubPage(host: host),
+              ),
+              if (host.local)
+                fl.ListItem.open(
+                  leading: const Icon(Icons.memory_rounded, size: 20),
+                  title: const Text('OCR 引擎'),
+                  builder: (_) => _OcrSubPage(host: host),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          p.generateSection(
+            title: '其他',
+            items: [
+              fl.ListItem.open(
+                leading: const Icon(Icons.gavel_rounded, size: 20),
+                title: const Text('开源组件与许可'),
+                builder: (_) => _LicensesSubPage(host: host),
+              ),
+              fl.ListItem.open(
+                leading: const Icon(Icons.info_outline_rounded, size: 20),
+                title: const Text('关于'),
+                builder: (_) => _AboutSubPage(host: host),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ConnectionsSubPage extends StatelessWidget {
+  const _ConnectionsSubPage({required this.host});
+  final Host host;
+
+  Future<void> _scan(BuildContext context) async {
+    final granted = await Host.channel.invokeMethod<bool>('camera.permission');
+    if (!context.mounted || granted != true) return;
+    await Navigator.of(context).push(
+      p.CardPageRoute<void>(builder: (_) => PairingScanner(host: host)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: host,
+      builder: (context, _) {
+        final cs = p.Theme.of(context).colorScheme;
+        final targets = dataRecords(host.state['targets'])
+            .where((item) => item['id'] is String)
+            .toList();
+        return fl.Scaffold(
+          title: '连接与配对',
+          body: ListView(
+            padding: fl.pageListPadding(context),
+            children: [
+              p.generateSection(
+                title: '当前连接',
+                footer: host.state['connectionError'] != null
+                    ? '${host.state['connectionError']}'
+                    : null,
+                items: [
+                  fl.ListItem(
+                    leading: Icon(
+                      host.local
+                          ? Icons.smartphone_rounded
+                          : Icons.cloud_done_rounded,
+                      size: 20,
+                      color: host.connected ? cs.primary : cs.outline,
+                    ),
+                    title: Text('${host.state['name'] ?? '本机'}'),
+                    subtitle: Text('${host.state['connection'] ?? 'disconnected'}'),
+                    trailing: DashChip(
+                      label: host.connected ? '已连接' : '未连接',
+                      tone: host.connected ? DashChipTone.ok : DashChipTone.idle,
+                      dot: true,
+                    ),
+                  ),
+                  fl.ListItem(
+                    leading: const Icon(Icons.qr_code_scanner_rounded, size: 20),
+                    title: const Text('扫描配对二维码'),
+                    onTap: host.state['busy'] == true
+                        ? null
+                        : () => unawaited(_scan(context)),
+                  ),
+                  if (!host.local)
+                    fl.ListItem(
+                      leading: const Icon(Icons.phone_android_rounded, size: 20),
+                      title: const Text('切回本机'),
+                      onTap: host.state['busy'] == true
+                          ? null
+                          : () => unawaited(host.command('connectLocal')),
+                    ),
+                  fl.ListItem(
+                    leading: const Icon(Icons.refresh_rounded, size: 20),
+                    title: const Text('重新连接'),
+                    onTap: host.state['busy'] == true
+                        ? null
+                        : () => unawaited(host.command('reconnect')),
+                  ),
+                ],
+              ),
+              if (targets.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                p.generateSection(
+                  title: '已保存设备',
+                  items: [
+                    for (final target in targets)
+                      fl.ListItem(
+                        leading: Icon(
+                          Icons.devices_rounded,
+                          size: 20,
+                          color: target['active'] == true ? cs.primary : null,
+                        ),
+                        title: Text('${target['name']}'),
+                        subtitle: Text(
+                          target['active'] == true ? '当前连接' : '点击连接此设备',
+                        ),
+                        trailing: AppTextButton(
+                          onPressed: host.state['busy'] == true
+                              ? null
+                              : () => unawaited(
+                                  host.command('forgetTarget', {
+                                    'id': target['id'],
+                                  }),
+                                ),
+                          child: const Text('移除'),
+                        ),
+                        onTap: host.state['busy'] == true
+                            ? null
+                            : () => unawaited(
+                                host.command('connectSaved', {
+                                  'id': target['id'],
+                                }),
+                              ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ThemeSubPage extends StatefulWidget {
+  const _ThemeSubPage({required this.host});
+  final Host host;
+
+  @override
+  State<_ThemeSubPage> createState() => _ThemeSubPageState();
+}
+
+class _ThemeSubPageState extends State<_ThemeSubPage> {
+  double? _textScaleDraft;
+
+  Host get host => widget.host;
+
+  static const _swatches = [
+    (0, Color(0xff1b6ef3)),
+    (0xFF0284C7, Color(0xFF0284C7)),
+    (0xFF059669, Color(0xFF059669)),
+    (0xFF7C3AED, Color(0xFF7C3AED)),
+    (0xFFE11D48, Color(0xFFE11D48)),
+    (0xFFEF4444, Color(0xFFEF4444)),
+    (0xFFF97316, Color(0xFFF97316)),
+    (0xFFEAB308, Color(0xFFEAB308)),
+  ];
+
+  Future<void> _openCustomColorDialog(int currentAccent) async {
+    final initialHex = currentAccent != 0
+        ? '#${(currentAccent & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}'
+        : '#1B6EF3';
+    final raw = await p.showFloatingDialog<String>(
+      context: Navigator.of(context, rootNavigator: true).context,
+      child: p.InputDialog(
+        title: '自定义主题色 (HEX)',
+        value: initialHex,
+        hintText: '#1B6EF3',
+      ),
+    );
+    if (!mounted || raw == null) return;
+    final cleaned = raw.trim().replaceFirst('#', '');
+    final parsed = int.tryParse(cleaned, radix: 16);
+    if (parsed == null || cleaned.length != 6) return;
+    await host.command('setUiPrefs', {'customAccentArgb': 0xFF000000 | parsed});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: host,
+      builder: (context, _) {
+        final l10n = L10n.of(context, host.state['localeTag'] as String?);
+        final theme = '${host.state['theme'] ?? 'system'}';
+        final pureBlack = host.state['pureBlack'] == true;
+        final accent = (host.state['customAccentArgb'] as num?)?.toInt() ?? 0;
+        final liquidGlass = '${host.state['liquidGlass'] ?? 'ultra'}';
+        final savedScale = (host.state['textScale'] as num?)?.toDouble() ?? 0.0;
+        final customScaleEnabled = _textScaleDraft != null || savedScale > 0;
+        final scaleValue =
+            (_textScaleDraft ?? (savedScale > 0 ? savedScale : 1.0))
+                .clamp(0.8, 1.4);
+        final cs = p.Theme.of(context).colorScheme;
+        final darkPreview = theme == 'dark' ||
+            (theme == 'system' &&
+                MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+        final isCustomAccent =
+            accent != 0 && _swatches.every((s) => s.$1 != accent);
+
+        return fl.Scaffold(
+          title: '主题',
+          body: ListView(
+            padding: fl.pageListPadding(context).add(const EdgeInsets.only(top: 18)),
+            children: [
+              _ThemePhonePreviewCard(
+                dark: darkPreview,
+                pureBlack: pureBlack && darkPreview,
+                accent: cs.primary,
+              ),
+              const SizedBox(height: 16),
+              p.generateSection(
+                title: '主题模式',
+                items: [
+                  for (final mode in [
+                    ('system', l10n.tr('theme_system')),
+                    ('light', l10n.tr('theme_light')),
+                    ('dark', l10n.tr('theme_dark')),
+                  ])
+                    fl.ListItem(
+                      leading: _ThemeModeThumb(
+                        mode: mode.$1,
+                        accent: cs.primary,
+                      ),
+                      title: Text(mode.$2),
+                      trailing: theme == mode.$1
+                          ? Icon(Icons.check_rounded, size: 18, color: cs.primary)
+                          : null,
+                      onTap: () => unawaited(
+                        host.command('setTheme', {'value': mode.$1}),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              p.generateSection(
+                title: '纯黑模式',
+                items: [
+                  for (final opt in [
+                    (false, '标准'),
+                    (true, '纯黑'),
+                  ])
+                    fl.ListItem(
+                      leading: _ThemeModeThumb(
+                        mode: 'dark',
+                        pureBlack: opt.$1,
+                        accent: cs.primary,
+                      ),
+                      title: Text(opt.$2),
+                      trailing: pureBlack == opt.$1
+                          ? Icon(Icons.check_rounded, size: 18, color: cs.primary)
+                          : null,
+                      onTap: () => unawaited(
+                        host.command('setUiPrefs', {'pureBlack': opt.$1}),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              p.generateSection(
+                title: '主题色彩',
+                items: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    child: Wrap(
+                      spacing: 14,
+                      runSpacing: 12,
+                      children: [
+                        for (final swatch in _swatches)
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => unawaited(
+                              host.command('setUiPrefs', {
+                                'customAccentArgb': swatch.$1,
+                              }),
+                            ),
+                            child: Container(
+                              width: 42,
+                              height: 42,
+                              padding: const EdgeInsets.all(2.5),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: accent == swatch.$1
+                                    ? Border.all(color: swatch.$2, width: 2)
+                                    : null,
+                              ),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: swatch.$2,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: accent == swatch.$1
+                                    ? const Icon(
+                                        Icons.check_rounded,
+                                        size: 18,
+                                        color: Color(0xFFFFFFFF),
+                                      )
+                                    : null,
+                              ),
+                            ),
+                          ),
+                        if (isCustomAccent)
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => unawaited(_openCustomColorDialog(accent)),
+                            child: Container(
+                              width: 42,
+                              height: 42,
+                              padding: const EdgeInsets.all(2.5),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Color(accent),
+                                  width: 2,
+                                ),
+                              ),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Color(accent),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.check_rounded,
+                                  size: 18,
+                                  color: Color(0xFFFFFFFF),
+                                ),
+                              ),
+                            ),
+                          ),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => unawaited(_openCustomColorDialog(accent)),
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: cs.surfaceContainerHighest,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.add_rounded,
+                              size: 20,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              p.generateSection(
+                title: '液态玻璃',
+                items: [
+                  for (final opt in [
+                    ('none', '无'),
+                    ('standard', '标准'),
+                    ('ultra', '极致'),
+                  ])
+                    fl.ListItem(
+                      leading: _ThemeModeThumb(
+                        mode: darkPreview ? 'dark' : 'light',
+                        accent: cs.primary,
+                      ),
+                      title: Text(opt.$2),
+                      trailing: liquidGlass == opt.$1
+                          ? Icon(Icons.check_rounded, size: 18, color: cs.primary)
+                          : null,
+                      onTap: () => unawaited(
+                        host.command('setUiPrefs', {'liquidGlass': opt.$1}),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              p.generateSection(
+                title: '字体',
+                items: [
+                  const fl.ListItem(
+                    leading: Icon(Icons.text_fields_rounded, size: 20),
+                    title: Text('应用字体'),
+                    trailing: Text('MiSans VF'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              p.generateSection(
+                title: '文本缩放',
+                items: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        p.SegmentedControl<bool>(
+                          segments: const [
+                            (false, '跟随系统'),
+                            (true, '自定义'),
+                          ],
+                          value: customScaleEnabled,
+                          onChanged: (custom) {
+                            setState(() {
+                              _textScaleDraft = custom ? scaleValue : null;
+                            });
+                            unawaited(
+                              host.command('setUiPrefs', {
+                                'textScale': custom ? scaleValue : 0.0,
+                              }),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Text(
+                              'Aa',
+                              style: p.AppTextStyle.title3.of(
+                                context,
+                                emphasized: true,
+                              ),
+                            ),
+                            const Spacer(),
+                            DashChip(
+                              label: customScaleEnabled
+                                  ? '${(scaleValue * 100).round()}%'
+                                  : '100%',
+                              tone: DashChipTone.idle,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '应用内的文字将以这个大小显示',
+                          style: p.AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(color: cs.onSurfaceVariant),
+                        ),
+                        if (customScaleEnabled) ...[
+                          const SizedBox(height: 8),
+                          p.Slider(
+                            value: scaleValue,
+                            min: 0.8,
+                            max: 1.4,
+                            onChanged: (v) =>
+                                setState(() => _textScaleDraft = v),
+                            onChangeEnd: (v) {
+                              setState(() => _textScaleDraft = null);
+                              unawaited(
+                                host.command('setUiPrefs', {'textScale': v}),
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              p.generateSection(
+                items: [
+                  fl.ListItem(
+                    leading: const Icon(Icons.replay_rounded, size: 20),
+                    title: const Text('重新体验欢迎向导'),
+                    onTap: () => unawaited(
+                      host.command('setUiPrefs', {'oobeCompleted': false}),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ThemePhonePreviewCard extends StatelessWidget {
+  const _ThemePhonePreviewCard({
+    required this.dark,
+    this.pureBlack = false,
+    required this.accent,
+  });
+  final bool dark;
+  final bool pureBlack;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = dark
+        ? (pureBlack ? const Color(0xFF000000) : const Color(0xFF14161A))
+        : const Color(0xFFF3F5F8);
+    final card = dark ? const Color(0xFF1E2229) : const Color(0xFFFFFFFF);
+    final line = dark ? const Color(0xFF3A414D) : const Color(0xFFD9DEE6);
+    final cs = p.Theme.of(context).colorScheme;
+    return p.Card(
+      inert: true,
+      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+      child: Center(
+        child: Container(
+          width: 146,
+          height: 206,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: cs.outlineVariant.withValues(alpha: 0.35),
+              width: 1.5,
+            ),
+          ),
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: line,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  const Spacer(),
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: line,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: card,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: line,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Container(
+                            width: 46,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: line,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: accent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.pause_rounded,
+                        size: 13,
+                        color: Color(0xFFFFFFFF),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 7),
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: card,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Container(
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: line.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 7),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: card,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 30,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: line,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      width: 22,
+                      height: 11,
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Container(
+                height: 24,
+                decoration: BoxDecoration(
+                  color: card,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (var i = 0; i < 4; i++)
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: i == 0 ? accent : line,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemeModeThumb extends StatelessWidget {
+  const _ThemeModeThumb({
+    required this.mode,
+    required this.accent,
+    this.pureBlack = false,
+  });
+  final String mode;
+  final Color accent;
+  final bool pureBlack;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = p.Theme.of(context).colorScheme;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(7),
+      child: Container(
+        width: 44,
+        height: 30,
+        decoration: BoxDecoration(
+          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.4)),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: mode == 'system'
+            ? Row(
+                children: [
+                  Expanded(child: _MiniThemePreview(dark: false, accent: accent)),
+                  Expanded(
+                    child: _MiniThemePreview(
+                      dark: true,
+                      pureBlack: pureBlack,
+                      accent: accent,
+                    ),
+                  ),
+                ],
+              )
+            : _MiniThemePreview(
+                dark: mode == 'dark',
+                pureBlack: pureBlack,
+                accent: accent,
+              ),
+      ),
+    );
+  }
+}
+
+class _MiniThemePreview extends StatelessWidget {
+  const _MiniThemePreview({
+    required this.dark,
+    this.pureBlack = false,
+    required this.accent,
+  });
+  final bool dark;
+  final bool pureBlack;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = dark
+        ? (pureBlack ? const Color(0xFF000000) : const Color(0xFF14161A))
+        : const Color(0xFFF3F5F8);
+    final card = dark ? const Color(0xFF1E2229) : const Color(0xFFFFFFFF);
+    return Container(
+      color: bg,
+      padding: const EdgeInsets.all(4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 10,
+            height: 3,
+            decoration: BoxDecoration(
+              color: accent,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Expanded(
+            child: Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: card,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DisplaySubPage extends StatefulWidget {
+  const _DisplaySubPage({required this.host});
+  final Host host;
+
+  @override
+  State<_DisplaySubPage> createState() => _DisplaySubPageState();
+}
+
+class _DisplaySubPageState extends State<_DisplaySubPage> {
+  double? _fpsDraft;
+  double? _brightnessDraft;
+
+  Host get host => widget.host;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: host,
+      builder: (context, _) {
+        final dev = dataMap(host.state['device']);
+        final currentMode =
+            '${dev['mode'] ?? dev['savedMode'] ?? 'VIRTUAL_DISPLAY'}';
+        final isVd = currentMode == 'VIRTUAL_DISPLAY';
+        final rawFps = dataNumber(
+          dev['refreshRate'],
+          dataNumber(dev['vdFps']),
+        ).toDouble().clamp(0.0, 120.0);
+        final sliderFps = _fpsDraft ?? rawFps;
+        final displayFps = sliderFps < 15 ? 0 : sliderFps.round();
+
+        final rawBrightness = dataNumber(
+          host.state['screenSaverBrightness'],
+          0.08,
+        ).toDouble().clamp(0.01, 0.5);
+        final brightness = (_brightnessDraft ?? rawBrightness).clamp(0.01, 0.5);
+
+        final l10n = L10n.of(context, host.state['localeTag'] as String?);
+        return fl.Scaffold(
+          title: '虚拟屏与显示',
+          body: ListView(
+            padding: fl.pageListPadding(context),
+            children: [
+              p.generateSection(
+                title: '显示模式',
+                items: [
+                  fl.ListItem<String>.options(
+                    title: const Text('模式'),
+                    options: const ['VIRTUAL_DISPLAY', 'ACCESSIBILITY'],
+                    value: isVd ? 'VIRTUAL_DISPLAY' : 'ACCESSIBILITY',
+                    textBuilder: (m) => m == 'VIRTUAL_DISPLAY' ? '虚拟屏' : '主屏无障碍',
+                    onChanged: (mode) =>
+                        unawaited(host.command('startDevice', {'mode': mode})),
+                  ),
+                  if (isVd)
+                    fl.ListItem(
+                      title: Row(
+                        children: [
+                          const Expanded(child: Text('刷新率')),
+                          Text(
+                            displayFps == 0 ? '默认' : '$displayFps FPS',
+                            style: TextStyle(
+                              color: p.Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: p.Slider(
+                        value: sliderFps,
+                        min: 0,
+                        max: 120,
+                        onChanged: (v) => setState(() => _fpsDraft = v),
+                        onChangeEnd: (v) {
+                          final nextFps = v < 15 ? 0 : v.round();
+                          setState(() => _fpsDraft = null);
+                          unawaited(
+                            host.command('setDisplayConfig', {
+                              'width': 1280,
+                              'height': 720,
+                              'dpi': 0,
+                              'fps': nextFps,
+                            }),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              p.generateSection(
+                title: '息屏与小组件',
+                items: [
+                  fl.ListItem.toggle(
+                    title: const Text('任务启动时自动进入息屏运行'),
+                    value: host.state['screenSaverAuto'] == true,
+                    onChanged: (v) => unawaited(
+                      host.command('setUiPrefs', {'screenSaverAuto': v}),
+                    ),
+                  ),
+                  fl.ListItem(
+                    title: Row(
+                      children: [
+                        const Expanded(child: Text('息屏亮度')),
+                        Text(
+                          '${(brightness * 100).round()}%',
+                          style: TextStyle(
+                            color: p.Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    subtitle: p.Slider(
+                      value: brightness,
+                      min: 0.01,
+                      max: 0.5,
+                      onChanged: (v) => setState(() => _brightnessDraft = v),
+                      onChangeEnd: (v) {
+                        setState(() => _brightnessDraft = null);
+                        unawaited(
+                          host.command('setUiPrefs', {
+                            'screenSaverBrightness': v,
+                          }),
+                        );
+                      },
+                    ),
+                  ),
+                  fl.ListItem(
+                    leading: const Icon(Icons.widgets_outlined, size: 20),
+                    title: Text(l10n.tr('pin_widget_control')),
+                    onTap: () async {
+                      final ok = await host.pinWidget(control: true);
+                      if (context.mounted) {
+                        p.BannerHost.maybeOf(context)?.show(
+                          ok
+                              ? '已请求系统固定 4x2 控制面板小组件'
+                              : '当前桌面启动器不支持自动固定，请在桌面手动添加',
+                          level: ok ? p.BannerLevel.info : p.BannerLevel.error,
+                        );
+                      }
+                    },
+                  ),
+                  fl.ListItem(
+                    leading: const Icon(Icons.toggle_on_outlined, size: 20),
+                    title: Text(l10n.tr('pin_widget_quick')),
+                    onTap: () async {
+                      final ok = await host.pinWidget(control: false);
+                      if (context.mounted) {
+                        p.BannerHost.maybeOf(context)?.show(
+                          ok
+                              ? '已请求系统固定 2x1 快捷开关小组件'
+                              : '当前桌面启动器不支持自动固定，请在桌面手动添加',
+                          level: ok ? p.BannerLevel.info : p.BannerLevel.error,
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _KeepAliveSubPage extends StatelessWidget {
+  const _KeepAliveSubPage({required this.host});
+  final Host host;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: host,
+      builder: (context, _) {
+        final keepalive = dataMap(host.state['keepalive']);
+        final lockSupported = host.state['appLockSupported'] == true;
+        return fl.Scaffold(
+          title: '后台与保活',
+          body: ListView(
+            padding: fl.pageListPadding(context),
+            children: [
+              p.generateSection(
+                title: '后台保活',
+                items: [
+                  fl.ListItem.toggle(
+                    title: const Text('启用后台多重保活'),
+                    value: keepalive['enabled'] == true,
+                    onChanged: (v) =>
+                        unawaited(host.command('setKeepAlive', {'enabled': v})),
+                  ),
+                  fl.ListItem(
+                    leading: const Icon(Icons.battery_saver_rounded, size: 20),
+                    title: const Text('电池优化白名单'),
+                    onTap: host.openBatterySettings,
+                  ),
+                  fl.ListItem(
+                    leading: const Icon(Icons.layers_outlined, size: 20),
+                    title: const Text('悬浮窗权限'),
+                    trailing: Text(
+                      host.state['canDrawOverlays'] == true ? '已授权' : '未授权',
+                    ),
+                    onTap: host.openOverlaySettings,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              p.generateSection(
+                items: [
+                  fl.ListItem.toggle(
+                    title: const Text('应用锁'),
+                    subtitle: lockSupported
+                        ? const Text('退后台或熄屏后需要重新验证')
+                        : const Text('设备未启用锁屏凭据'),
+                    value: host.state['appLockEnabled'] == true,
+                    onChanged: lockSupported
+                        ? (v) => unawaited(
+                            host.command('setAppLock', {'enabled': v}),
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _UpdatesSubPage extends StatelessWidget {
+  const _UpdatesSubPage({required this.host});
+  final Host host;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: host,
+      builder: (context, _) {
+        final updates = dataMap(host.state['updates']);
+        final hotUpdate = dataMap(host.state['hotUpdate']);
+        final l10n = L10n.of(context, host.state['localeTag'] as String?);
+        final hotUpdateRunning = hotUpdate['busy'] == true;
+        final hotUpdateBusy = hotUpdateRunning || hotUpdate['hostBusy'] == true;
+        final canCheckHotUpdate = host.state['runtime'] == 'running' &&
+            hotUpdate['hostBusy'] != true &&
+            updates['busy'] != true &&
+            host.state['busy'] != true;
+        final hotUpdateFullRequired = hotUpdate['requiresRuntimeUpdate'] == true;
+        final hotUpdateLocalBuild = hotUpdate['localBuild'] == true;
+        final hotUpdateAvailable = hotUpdate['available'] == true &&
+            hotUpdate['enabled'] == true &&
+            hotUpdate['distReady'] == true &&
+            !hotUpdateRunning &&
+            !hotUpdateFullRequired;
+        final hotUpdateSummary = switch (hotUpdate) {
+          _ when hotUpdateRunning => l10n.tr(
+            switch (hotUpdate['phase']) {
+              'git' => 'hot_update_fetching',
+              'dist' => hotUpdateLocalBuild
+                  ? 'hot_update_compiling_locally'
+                  : 'hot_update_building',
+              'manifest' || 'reload' => 'hot_update_restarting',
+              _ => 'hot_update_working',
+            },
+          ),
+          _ when hotUpdateBusy => l10n.tr('hot_update_working'),
+          _ when host.state['runtime'] != 'running' =>
+            l10n.tr('hot_update_runtime_required'),
+          _ when hotUpdateFullRequired => l10n.tr('hot_update_full_required'),
+          _ when hotUpdateAvailable => l10n.tr(
+            hotUpdateLocalBuild
+                ? 'hot_update_available_local'
+                : 'hot_update_available',
+          ),
+          {'enabled': false} => l10n.tr('hot_update_unsupported'),
+          {'upstreamHead': final String head, 'localHead': final String local}
+              when head == local => l10n.tr('hot_update_latest'),
+          {'upstreamHead': String(), 'distReady': false} =>
+            l10n.tr('hot_update_local_build_unavailable'),
+          _ => l10n.tr('hot_update_summary'),
+        };
+        final hotUpdateError = (hotUpdate['error'] as String?)?.trim();
+        final mirrorId = '${host.state['mirrorId'] ?? 'direct'}';
+        final mirrorChyan = host.state['mirrorChyanEnabled'] == true;
+        final autoHour = dataNumber(
+          host.state['autoUpdateHour'],
+          4,
+        ).toInt().clamp(0, 23);
+        final cs = p.Theme.of(context).colorScheme;
+        return fl.Scaffold(
+          title: '更新与镜像',
+          body: ListView(
+            padding: fl.pageListPadding(context),
+            children: [
+              p.generateSection(
+                title: '版本与检查',
+                footer: updates['error'] != null ? '${updates['error']}' : null,
+                items: [
+                  fl.ListItem(
+                    title: const Text('宿主版本'),
+                    trailing: Text(
+                      '${updates['currentApp'] ?? '当前'} → ${updates['latestApp'] ?? (updates['checked'] == true ? '已最新' : '未检查')}',
+                      style: TextStyle(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+                  fl.ListItem(
+                    title: const Text('Runtime'),
+                    trailing: Text(
+                      '${updates['latestRuntime'] ?? (updates['checked'] == true ? '已最新' : '未检查')}',
+                      style: TextStyle(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+                  fl.ListItem(
+                    leading: const Icon(Icons.system_update_alt_rounded, size: 20),
+                    title: const Text('检查更新'),
+                    onTap: host.state['busy'] == true
+                        ? null
+                        : () => unawaited(host.command('checkUpdates')),
+                  ),
+                  if (updates['runtime'] != null && host.local)
+                    fl.ListItem(
+                      leading: const Icon(Icons.download_rounded, size: 20),
+                      title: Text('更新 Runtime (${updates['runtime']})'),
+                      onTap: hotUpdateBusy
+                          ? null
+                          : () => unawaited(host.command('updateRuntime')),
+                    ),
+                  if (updates['app'] != null)
+                    fl.ListItem(
+                      leading: const Icon(Icons.install_mobile_rounded, size: 20),
+                      title: Text('安装应用更新 (${updates['app']})'),
+                      onTap: () => unawaited(host.command('updateApp')),
+                    ),
+                  if (updates['needsInstallPermission'] == true)
+                    fl.ListItem(
+                      leading: const Icon(Icons.security_rounded, size: 20),
+                      title: const Text('授予安装权限'),
+                      onTap: () => unawaited(host.command('installPermission')),
+                    ),
+                ],
+              ),
+              if (host.local) ...[
+                const SizedBox(height: 14),
+                p.generateSection(
+                  title: l10n.tr('hot_update'),
+                  footer: hotUpdateError?.isNotEmpty == true
+                      ? hotUpdateError
+                      : null,
+                  items: [
+                    fl.ListItem(
+                      title: Text(hotUpdateSummary),
+                      subtitle: hotUpdateAvailable
+                          ? Text(
+                              '${hotUpdate['localHead'] ?? '—'} → '
+                              '${hotUpdate['upstreamHead'] ?? '—'}',
+                            )
+                          : null,
+                    ),
+                    fl.ListItem(
+                      title: Text(l10n.tr('hot_update_check')),
+                      onTap: canCheckHotUpdate
+                          ? () => unawaited(host.command('hotUpdateStatus'))
+                          : null,
+                    ),
+                    fl.ListItem(
+                      title: Text(l10n.tr('hot_update_apply')),
+                      onTap: canCheckHotUpdate && hotUpdateAvailable
+                          ? () => unawaited(host.command('hotUpdateApply'))
+                          : null,
+                    ),
+                    fl.ListItem.toggle(
+                      title: Text(l10n.tr('hot_update_auto')),
+                      value: host.state['autoHotUpdateEnabled'] == true,
+                      onChanged: (value) => unawaited(
+                        host.command('setReleaseSource', {
+                          'autoHotUpdateEnabled': value,
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 14),
+              p.generateSection(
+                title: '下载渠道',
+                items: [
+                  fl.ListItem.open(
+                    leading: const Icon(Icons.public_rounded, size: 20),
+                    title: const Text('下载镜像源'),
+                    subtitle: Text(
+                      _mirrorDisplayLabel(mirrorId, mirrorChyan: mirrorChyan),
+                    ),
+                    builder: (_) => _MirrorPickerSubPage(host: host),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              p.generateSection(
+                title: '自动检查',
+                items: [
+                  fl.ListItem.toggle(
+                    leading: const Icon(Icons.schedule_rounded, size: 20),
+                    title: const Text('每日定时检查更新'),
+                    value: host.state['autoUpdateEnabled'] == true,
+                    onChanged: (v) => unawaited(
+                      host.command('setReleaseSource', {
+                        'autoUpdateEnabled': v,
+                      }),
+                    ),
+                  ),
+                  fl.ListItem<int>.options(
+                    title: const Text('检查时间'),
+                    options: List<int>.generate(24, (i) => i),
+                    value: autoHour,
+                    textBuilder: (h) => '$h:00',
+                    onChanged: (h) => unawaited(
+                      host.command('setReleaseSource', {'autoUpdateHour': h}),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MirrorPickerSubPage extends StatelessWidget {
+  const _MirrorPickerSubPage({required this.host});
+  final Host host;
+
+  /// Mirror酱 CDK 的购买入口。
+  static const _mirrorChyanSite =
+      'https://mirrorchyan.com/zh/get-start?source=azurpilot_for_android';
+
+  Future<void> _openCdkDialog(BuildContext context) async {
+    final value = await p.showFloatingDialog<String>(
+      context: Navigator.of(context, rootNavigator: true).context,
+      child: CdkDialog(
+        title: 'Mirror酱 CDK',
+        hintText: host.state['hasMirrorChyanCdk'] == true
+            ? '输入新 CDK 可覆盖，留空清除'
+            : '输入 Mirror酱 CDK',
+        tip: '还没有 Mirror酱 CDK？点击「去获取 CDK」购买',
+        getLabel: '去获取 CDK',
+        onGet: () => unawaited(host.openUrl(_mirrorChyanSite)),
+      ),
+    );
+    if (!context.mounted || value == null) return;
+    await host.command('setReleaseSource', {
+      'mirrorChyanEnabled': true,
+      'mirrorChyanCdk': value.trim(),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: host,
+      builder: (context, _) {
+        final mirrorId = '${host.state['mirrorId'] ?? 'direct'}';
+        final mirrorChyan = host.state['mirrorChyanEnabled'] == true;
+        final hasCdk = host.state['hasMirrorChyanCdk'] == true;
+        final cs = p.Theme.of(context).colorScheme;
+        return fl.Scaffold(
+          title: '下载镜像源',
+          body: ListView(
+            padding: fl.pageListPadding(context),
+            children: [
+              p.generateSection(
+                items: [
+                  for (final mirror in _mirrors)
+                    fl.ListItem(
+                      leading: !mirrorChyan && mirrorId == mirror.$1
+                          ? Icon(Icons.check_rounded, size: 18, color: cs.primary)
+                          : const SizedBox(width: 18),
+                      title: Text(mirror.$2),
+                      onTap: host.state['busy'] == true
+                          ? null
+                          : () => unawaited(
+                              host.command('setReleaseSource', {
+                                'mirrorId': mirror.$1,
+                                'mirrorChyanEnabled': false,
+                              }),
+                            ),
+                    ),
+                  fl.ListItem(
+                    leading: mirrorChyan
+                        ? Icon(Icons.check_rounded, size: 18, color: cs.primary)
+                        : const SizedBox(width: 18),
+                    title: const Text('Mirror酱'),
+                    subtitle: Text(hasCdk ? '已设置 CDK' : '未设置 CDK，点击获取'),
+                    onTap: host.state['busy'] == true
+                        ? null
+                        : () {
+                            unawaited(
+                              host.command('setReleaseSource', {
+                                'mirrorChyanEnabled': true,
+                              }),
+                            );
+                            if (!hasCdk) {
+                              unawaited(_openCdkDialog(context));
+                            }
+                          },
+                  ),
+                ],
+              ),
+              if (mirrorChyan || hasCdk) ...[
+                const SizedBox(height: 14),
+                p.generateSection(
+                  items: [
+                    fl.ListItem(
+                      leading: const Icon(Icons.key_rounded, size: 20),
+                      title: Text(hasCdk ? '更新 / 清除 Mirror酱 CDK' : '设置 Mirror酱 CDK'),
+                      onTap: () => unawaited(_openCdkDialog(context)),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _OcrSubPage extends StatelessWidget {
+  const _OcrSubPage({required this.host});
+  final Host host;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: host,
+      builder: (context, _) {
+        final ocrConfig = dataMap(host.state['ocrConfig']);
+        final threads = dataNumber(ocrConfig['threads']).toInt();
+        final threadVal = const {0, 2, 4, 6}.contains(threads) ? threads : 0;
+        final precision = '${ocrConfig['precision'] ?? 'normal'}';
+        final precVal = const {'normal', 'low', 'high'}.contains(precision)
+            ? precision
+            : 'normal';
+
+        return fl.Scaffold(
+          title: 'OCR 引擎',
+          body: ListView(
+            padding: fl.pageListPadding(context),
+            children: [
+              p.generateSection(
+                title: 'MNN 推理策略',
+                items: [
+                  fl.ListItem<int>.options(
+                    title: const Text('推理线程'),
+                    options: const [0, 2, 4, 6],
+                    value: threadVal,
+                    textBuilder: (t) => t == 0 ? '自动线程' : '$t 线程',
+                    onChanged: (t) => unawaited(
+                      host.command('setOcrConfig', {'threads': t}),
+                    ),
+                  ),
+                  fl.ListItem<String>.options(
+                    title: const Text('推理精度'),
+                    options: const ['normal', 'low', 'high'],
+                    value: precVal,
+                    textBuilder: (p) => switch (p) {
+                      'low' => 'FP16 低精加速',
+                      'high' => '高精度',
+                      _ => '标准精度',
+                    },
+                    onChanged: (p) => unawaited(
+                      host.command('setOcrConfig', {'precision': p}),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _LogsMenuSubPage extends StatelessWidget {
+  const _LogsMenuSubPage({required this.host});
+  final Host host;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context, host.state['localeTag'] as String?);
+    return fl.Scaffold(
+      title: '日志查看',
+      body: ListView(
+        padding: fl.pageListPadding(context),
+        children: [
+          p.generateSection(
+            items: [
+              fl.ListItem.open(
+                leading: const Icon(Icons.article_outlined, size: 20),
+                title: const Text('查看本地 / 崩溃日志'),
+                builder: (_) => _HostLogViewerPage(host: host),
+              ),
+              fl.ListItem(
+                leading: const Icon(Icons.ios_share_rounded, size: 20),
+                title: Text(l10n.tr('export_ap_logs')),
+                onTap: () => unawaited(
+                  host.command('exportLogs', {'kind': 'AZURPILOT'}),
+                ),
+              ),
+              fl.ListItem(
+                leading: const Icon(Icons.ios_share_rounded, size: 20),
+                title: Text(l10n.tr('export_host_logs')),
+                onTap: () => unawaited(
+                  host.command('exportLogs', {'kind': 'LAUNCHER'}),
+                ),
+              ),
+              fl.ListItem(
+                leading: const Icon(Icons.cleaning_services_outlined, size: 20),
+                title: Text(l10n.tr('clean_old_logs')),
+                onTap: () async {
+                  final r = await host.call('cleanLogs');
+                  if (context.mounted) {
+                    p.BannerHost.maybeOf(context)?.show(
+                      '已清理 ${r['removed']} 份过期日志',
+                      level: p.BannerLevel.info,
+                    );
+                  }
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StorageSubPage extends StatefulWidget {
+  const _StorageSubPage({required this.host});
+  final Host host;
+
+  @override
+  State<_StorageSubPage> createState() => _StorageSubPageState();
+}
+
+class _StorageSubPageState extends State<_StorageSubPage> {
+  Map<String, dynamic>? _stats;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_measureStorage());
+  }
+
+  Future<void> _measureStorage() async {
+    setState(() => _loading = true);
+    try {
+      final value = await widget.host.call('storageDiagnostics');
+      if (mounted && value is Map) {
+        setState(() {
+          _stats = Map<String, dynamic>.from(value);
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  String _groupLabel(String key) => switch (key) {
+    'runtime_rootfs' => 'Ubuntu 运行环境',
+    'runtime_python_dependencies' => 'Python 依赖环境',
+    'runtime_rollback' => '更新回滚备份',
+    'runtime_staging' => '更新暂存文件',
+    'runtime_downloads' => '运行环境下载包',
+    'runtime_ap_code' => 'AzurPilot 核心代码',
+    'cache' || 'external_cache' => '缓存数据',
+    'apk' => '应用与安装包',
+    'native_libraries' => '原生运行库',
+    'ap_logs' || 'app_logs' || 'crash_reports' => '日志数据',
+    'ap_configuration' => '配置数据',
+    'ap_screenshots' => '截图缓存',
+    'ocr_model_cache' => 'OCR 模型缓存',
+    _ => '其他数据',
+  };
+
+  String _groupDesc(String key) => switch (key) {
+    'runtime_rootfs' => '运行 AzurPilot 所需的系统环境与依赖',
+    'runtime_rollback' => '版本升级保留的回退镜像，可安全删除释放空间',
+    'runtime_ap_code' => '脚本与自动化模块文件',
+    'cache' || 'external_cache' => '运行时生成的临时缓存，清理不影响正常使用',
+    'apk' => '宿主应用程序本体资源',
+    'ap_logs' || 'app_logs' || 'crash_reports' => '运行记录与错误诊断文件',
+    _ => '',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = p.Theme.of(context).colorScheme;
+    final groups = dataMap(_stats?['groups']);
+    final totalBytes = dataNumber(_stats?['total_allocated_bytes']);
+    final entries = groups.entries.where((e) => e.value is Map).toList()
+      ..sort(
+        (a, b) => dataNumber(dataMap(b.value)['allocated_bytes'])
+            .compareTo(dataNumber(dataMap(a.value)['allocated_bytes'])),
+      );
+    final palette = [
+      cs.primary,
+      cs.secondary,
+      cs.tertiary,
+      cs.error,
+      const Color(0xFF10B981),
+      const Color(0xFFF59E0B),
+    ];
+
+    return fl.Scaffold(
+      title: '存储空间',
+      actions: [
+        AppIconButton(
+          tooltip: '刷新',
+          onPressed: _loading ? null : _measureStorage,
+          icon: const Icon(Icons.refresh_rounded, size: 20),
+        ),
+      ],
+      body: _loading && _stats == null
+          ? const Center(child: p.ActivityIndicator(size: 40))
+          : ListView(
+        padding: fl.pageListPadding(context).add(const EdgeInsets.only(top: 18)),
+        children: [
+          p.Card(
+            inert: true,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+            child: Column(
+              children: [
+                SizedBox(
+                  width: 156,
+                  height: 156,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CustomPaint(
+                        size: const Size(156, 156),
+                        painter: _StorageRingPainter(
+                          segments: [
+                            for (final (i, e) in entries.indexed)
+                              (
+                                dataNumber(dataMap(e.value)['allocated_bytes'])
+                                    .toDouble(),
+                                palette[i % palette.length],
+                              ),
+                          ],
+                          trackColor: cs.surfaceContainerHighest,
+                        ),
+                      ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _stats == null ? '统计中' : formatBytes(totalBytes),
+                            style: p.AppTextStyle.title3.of(
+                              context,
+                              emphasized: true,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '已占用空间',
+                            style: p.AppTextStyle.caption1
+                                .of(context)
+                                .copyWith(color: cs.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (entries.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 14,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      for (final (i, e) in entries.take(5).indexed)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: palette[i % palette.length],
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              _groupLabel(e.key),
+                              style: p.AppTextStyle.caption1.of(context),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (entries.isNotEmpty)
+            p.generateSection(
+              items: [
+                for (final e in entries)
+                  fl.ListItem(
+                    title: Text(_groupLabel(e.key)),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          formatBytes(
+                            dataNumber(dataMap(e.value)['allocated_bytes']),
+                          ),
+                          style: p.AppTextStyle.subheadline.of(
+                            context,
+                            emphasized: true,
+                          ),
+                        ),
+                        if (_groupDesc(e.key).isNotEmpty)
+                          Text(
+                            _groupDesc(e.key),
+                            style: p.AppTextStyle.caption1
+                                .of(context)
+                                .copyWith(color: cs.onSurfaceVariant),
+                          ),
+                      ],
+                    ),
+                    trailing: e.key == 'cache' || e.key == 'external_cache'
+                        ? AppFilledButton(
+                            onPressed: () async {
+                              final r = await widget.host.call('clearCaches');
+                              if (context.mounted) {
+                                p.BannerHost.maybeOf(context)?.show(
+                                  '已清理缓存 ${formatBytes(dataNumber(dataMap(r)['reclaimed_bytes']))}',
+                                  level: p.BannerLevel.info,
+                                );
+                              }
+                              await _measureStorage();
+                            },
+                            child: const Text('清理'),
+                          )
+                        : e.key == 'runtime_rollback'
+                        ? AppFilledButton(
+                            onPressed: () async {
+                              final r = await widget.host.call('clearRollback');
+                              if (context.mounted) {
+                                p.BannerHost.maybeOf(context)?.show(
+                                  '已删除回滚备份 ${formatBytes(dataNumber(dataMap(r)['reclaimed_bytes']))}',
+                                  level: p.BannerLevel.info,
+                                );
+                              }
+                              await _measureStorage();
+                            },
+                            child: const Text('清理'),
+                          )
+                        : (e.key == 'ap_logs' || e.key == 'app_logs')
+                        ? AppOutlinedButton(
+                            onPressed: () async {
+                              final r = await widget.host.call('cleanLogs');
+                              if (context.mounted) {
+                                p.BannerHost.maybeOf(context)?.show(
+                                  '已清理 ${r['removed']} 份过期日志',
+                                  level: p.BannerLevel.info,
+                                );
+                              }
+                              await _measureStorage();
+                            },
+                            child: const Text('清理'),
+                          )
+                        : null,
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StorageRingPainter extends CustomPainter {
+  const _StorageRingPainter({
+    required this.segments,
+    required this.trackColor,
+  });
+  final List<(double, Color)> segments;
+  final Color trackColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    const stroke = 14.0;
+    final radius = (math.min(size.width, size.height) - stroke) / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final trackPaint = Paint()
+      ..color = trackColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke;
+    canvas.drawArc(rect, 0, math.pi * 2, false, trackPaint);
+
+    final total = segments.fold<double>(0, (sum, s) => sum + s.$1);
+    if (total <= 0) return;
+    var startAngle = -math.pi / 2;
+    for (final seg in segments) {
+      if (seg.$1 <= 0) continue;
+      final sweep = (seg.$1 / total) * math.pi * 2;
+      final paint = Paint()
+        ..color = seg.$2
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.round;
+      canvas.drawArc(rect, startAngle, math.max(0.03, sweep - 0.04), false, paint);
+      startAngle += sweep;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StorageRingPainter oldDelegate) =>
+      oldDelegate.segments != segments || oldDelegate.trackColor != trackColor;
+}
+
+class _AboutSubPage extends StatelessWidget {
+  const _AboutSubPage({required this.host});
+  final Host host;
+
+  @override
+  Widget build(BuildContext context) {
+    final updates = dataMap(host.state['updates']);
+    return fl.Scaffold(
+      title: '关于',
+      body: ListView(
+        padding: fl.pageListPadding(context),
+        children: [
+          p.generateSection(
+            title: 'AzurPilot for Android',
+            footer: '基于 PRoot Ubuntu 24.04、MNN OCR 与 Cloudflare Quick Tunnel 的独立安卓客户端。',
+            items: [
+              fl.ListItem(
+                title: const Text('版本'),
+                trailing: Text('${updates['currentApp'] ?? '1.3.300'}'),
+              ),
+              const fl.ListItem(
+                title: Text('许可协议'),
+                trailing: Text('AGPL-3.0'),
+              ),
+              fl.ListItem.open(
+                title: const Text('开源组件与许可'),
+                builder: (_) => _LicensesSubPage(host: host),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> openHostLogViewer(
+  BuildContext context,
+  Host host,
+  L10n l10n,
+) async {
+  await Navigator.of(context).push(
+    p.CardPageRoute<void>(builder: (_) => _HostLogViewerPage(host: host)),
+  );
+}
+
+class _HostLogViewerPage extends StatefulWidget {
+  const _HostLogViewerPage({required this.host});
+  final Host host;
+
+  @override
+  State<_HostLogViewerPage> createState() => _HostLogViewerPageState();
+}
+
+class _HostLogViewerPageState extends State<_HostLogViewerPage> {
+  List<dynamic> files = const [];
+  String? selectedPath;
+  String logText = '';
+  bool hasMore = false;
+  int? fromOffset;
+  String? err;
+  int requestGeneration = 0;
+  bool reading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadFiles());
+  }
+
+  Future<void> _loadFiles() async {
+    try {
+      final res = await widget.host.call('listLogs');
+      if (!mounted) return;
+      if (res is List) {
+        final next = dataRecords(res)
+            .where((file) => file['path'] is String)
+            .toList();
+        setState(() {
+          files = next;
+          if (next.isNotEmpty) {
+            selectedPath = '${next.first['path']}';
+          }
+        });
+        if (selectedPath != null) {
+          await _loadTail(selectedPath!);
+        }
+      }
+    } catch (e) {
+      if (mounted) setState(() => err = '$e');
+    }
+  }
+
+  Future<void> _loadTail(String path, {bool prepend = false}) async {
+    final request = ++requestGeneration;
+    reading = true;
+    try {
+      final chunk = requireDataMap(
+        await widget.host.call('readLogTail', {
+          'path': path,
+          if (prepend && fromOffset != null) 'endOffset': fromOffset,
+        }),
+      );
+      if (!mounted || request != requestGeneration) return;
+      setState(() {
+        final chunkText = '${chunk['text'] ?? ''}';
+        logText = prepend ? '$chunkText$logText' : chunkText;
+        fromOffset = chunk['fromOffset'] is num
+            ? dataNumber(chunk['fromOffset']).toInt()
+            : null;
+        hasMore = chunk['hasMore'] == true;
+        err = null;
+      });
+    } catch (e) {
+      if (mounted && request == requestGeneration) {
+        setState(() => err = '$e');
+      }
+    } finally {
+      if (request == requestGeneration) reading = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = p.Theme.of(context).colorScheme;
+    return fl.Scaffold(
+      title: '本地与崩溃日志',
+      actions: [
+        AppIconButton(
+          tooltip: '刷新',
+          onPressed: _loadFiles,
+          icon: const Icon(Icons.refresh_rounded, size: 20),
+        ),
+      ],
+      body: ListView(
+        padding: fl.pageListPadding(context).add(const EdgeInsets.only(top: 18)),
+        children: [
+          if (files.isNotEmpty)
+            SizedBox(
+              height: 40,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: files.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, i) {
+                  final f = files[i] as Map;
+                  final path = '${f['path']}';
+                  return p.Chip(
+                    label: '${f['name']} (${formatBytes(dataNumber(f['sizeBytes']))})',
+                    selected: selectedPath == path,
+                    onPressed: () {
+                      setState(() {
+                        selectedPath = path;
+                        logText = '';
+                        fromOffset = null;
+                        hasMore = false;
+                      });
+                      unawaited(_loadTail(path));
+                    },
+                  );
+                },
+              ),
+            ),
+          if (err != null) ...[
+            const SizedBox(height: 10),
+            Text(err!, style: TextStyle(color: cs.error)),
+          ],
+          if (hasMore && selectedPath != null) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: AppOutlinedButton(
+                onPressed: () => _loadTail(selectedPath!, prepend: true),
+                child: const Text('加载更早日志'),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          p.Card(
+            inert: true,
+            padding: const EdgeInsets.all(14),
+            child: p.SelectableText(
+              logText.isEmpty ? '暂无内容' : logText,
+              style: const TextStyle(
+                fontSize: 11.5,
+                height: 1.45,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> openLicensesModal(
+  BuildContext context,
+  Host host,
+  L10n l10n,
+) async {
+  await Navigator.of(context).push(
+    p.CardPageRoute<void>(builder: (_) => _LicensesSubPage(host: host)),
+  );
+}
+
+class _LicensesSubPage extends StatefulWidget {
+  const _LicensesSubPage({required this.host});
+  final Host host;
+
+  @override
+  State<_LicensesSubPage> createState() => _LicensesSubPageState();
+}
+
+class _LicensesSubPageState extends State<_LicensesSubPage> {
+  List<dynamic> _all = const [];
+  String _query = '';
+  String _groupFilter = 'all';
+  late final fl.AppBarSearchState _searchState;
+
+  void _handleSearch(String value) {
+    if (!mounted || _query == value) return;
+    setState(() => _query = value);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _searchState = fl.AppBarSearchState(onSearch: _handleSearch);
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final list = await widget.host.loadLicenses();
+      if (mounted) {
+        setState(() {
+          _all = list;
+        });
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final filtered = _all.where((item) {
+      if (item is! Map) return false;
+      if (_groupFilter == 'core' && item['category'] != 'core') return false;
+      if (_groupFilter == 'libs' && item['category'] == 'core') return false;
+      if (q.isEmpty) return true;
+      return '${item['name'] ?? ''}'.toLowerCase().contains(q) ||
+          '${item['license'] ?? item['spdx'] ?? ''}'.toLowerCase().contains(q);
+    }).toList();
+
+    return fl.Scaffold(
+      title: '开源组件 (${_all.length})',
+      searchState: _searchState,
+      searchInBar: true,
+      body: _all.isEmpty
+          ? const Center(child: p.ActivityIndicator(size: 40))
+          : ListView(
+        padding: fl.pageListPadding(context).add(const EdgeInsets.only(top: 18)),
+        children: [
+          p.SegmentedControl<String>(
+            segments: const [
+              ('all', '全部'),
+              ('core', '核心'),
+              ('libs', '依赖库'),
+            ],
+            value: _groupFilter,
+            onChanged: (v) => setState(() => _groupFilter = v),
+          ),
+          const SizedBox(height: 12),
+          if (filtered.isNotEmpty)
+            p.generateSection(
+              items: [
+                for (final item in filtered)
+                  if (item is Map)
+                    fl.ListItem.open(
+                      title: Text('${item['name'] ?? ''}'),
+                      trailing: Text('${item['license'] ?? item['spdx'] ?? ''}'),
+                      builder: (_) => _LicenseDetailSubPage(
+                        item: Map<String, dynamic>.from(item),
+                      ),
+                    ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LicenseDetailSubPage extends StatelessWidget {
+  const _LicenseDetailSubPage({required this.item});
+  final Map<String, dynamic> item;
+
+  @override
+  Widget build(BuildContext context) {
+    final text =
+        '${item['licenseText'] ?? item['description'] ?? item['license'] ?? ''}';
+    return fl.Scaffold(
+      title: '${item['name'] ?? ''}',
+      body: ListView(
+        padding: fl.pageListPadding(context).add(const EdgeInsets.only(top: 18)),
+        children: [
+          p.Card(
+            inert: true,
+            padding: const EdgeInsets.all(16),
+            child: p.SelectableText(text),
+          ),
+        ],
+      ),
+    );
+  }
+}

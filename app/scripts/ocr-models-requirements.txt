@@ -1,9 +1,0 @@
-# Linux / Python 3.12；仅供开发者转换与数值对照，不进入 APK 或 rootfs。
-onnx2tf==2.6.9
-onnx==1.20.1
-onnxruntime==1.26.0
-onnxsim==0.6.5
-ai-edge-litert==2.1.2
-numpy==2.2.6
-flatbuffers==25.12.19
-MNN==3.6.1

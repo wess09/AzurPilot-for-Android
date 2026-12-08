@@ -83,5 +83,5 @@ if __name__ == '__main__':
     cfg_p = Path(sys.argv[1])
     sch_p = Path(sys.argv[2]) if len(sys.argv) > 2 else Path('module/config/argument/args.json')
     if not sch_p.is_file():
-        sch_p = Path('rootfs/seeds/deploy-azurpilot.yaml')  # 备用
+        sch_p = Path('runtime/seeds/deploy-azurpilot.yaml')  # 备用
     sys.exit(audit_config(cfg_p, sch_p))

@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify rolling release selection
-        run: python3 tools/tests/test_mirrorchyan_release.py
+        run: python3 test/tools/test_mirrorchyan_release.py
       - name: Resolve current release assets
         id: release
         env:

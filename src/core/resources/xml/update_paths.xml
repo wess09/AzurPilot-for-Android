@@ -1,0 +1,7 @@
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="updates" path="updates/" />
+    <cache-path name="exports" path="exports/" />
+    <cache-path name="apk_cache" path="." />
+    <files-path name="app_files" path="." />
+    <external-files-path name="azurpilot_files" path="." />
+</paths>

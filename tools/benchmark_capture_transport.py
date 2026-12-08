@@ -20,7 +20,7 @@ import time
 import numpy as np
 
 
-OVERLAYS = Path(__file__).resolve().parents[1] / 'rootfs' / 'overlays'
+OVERLAYS = Path(__file__).resolve().parents[1] / 'runtime' / 'overlays'
 if OVERLAYS.is_dir():
     sys.path.insert(0, str(OVERLAYS))
 from android_capture import MAX_BYTES, SharedFrameClient

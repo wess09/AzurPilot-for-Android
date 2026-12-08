@@ -1,0 +1,38 @@
+AzurPilot Privacy Policy
+Updated: 2026-10-14
+
+This policy explains how AzurPilot handles information. The software primarily runs locally, does not require an account, and does not actively collect personal data for marketing.
+
+1 Information handled
+The software stores interface settings, task configuration, run logs, and required preferences on your device to restore settings, diagnose issues, and keep features working.
+
+A CDK or custom mirror address you enter is used only for the corresponding feature.
+
+2 Local processing
+Screenshots, image recognition, and touch scheduling are performed locally by default. The maintainers cannot remotely view your screen, read your game account, or control your tasks through the software.
+
+The software contains no centralized channel for uploading personal information.
+
+3 Permissions
+Accessibility, Shizuku, Root, or notification access is used only after you grant it, for the virtual display, screen reading, touch injection, or shortcuts. You can revoke access at any time in Android settings.
+
+4 Third-party services
+Checking for updates, downloading the runtime, or using a mirror may contact GitHub, CNB, MirrorChyan, or another source you select. Those services follow their own privacy policies.
+
+If you enable MirrorChyan and enter a CDK, the CDK is used only to request an accelerated download link.
+
+5 Storage and security
+Configuration and logs are stored in the app sandbox or local device storage. We use reasonable technical safeguards, but no environment is perfectly secure. Protect your device and account credentials.
+
+Uninstalling the app normally removes app data. Data kept by system backups or other apps is managed by those services.
+
+6 Your choices
+You can change or clear local settings and preferences in the app. You can also clear app data or uninstall the app through system settings.
+
+Public project information is available in the project repository and documentation.
+
+7 Minors
+Minors should use the software with parental guidance and consent, and in compliance with applicable laws.
+
+8 Changes
+This policy may change with future releases. Updated terms will be published in the app. Continued use means you accept the updated policy.

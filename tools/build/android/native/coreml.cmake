@@ -1,0 +1,20 @@
+# 全部 ABI 使用同一 MNN 引擎；CPU 始终可用，不再打包其他推理运行库。
+# All ABIs use MNN, with CPU always available and no additional inference engines.
+get_filename_component(OCR_MNN_SOURCE
+    "${AZURPILOT_REPOSITORY_ROOT}/tools/.cache/mnn-runtime/source" ABSOLUTE)
+if (NOT EXISTS "${OCR_MNN_SOURCE}/CMakeLists.txt")
+    message(FATAL_ERROR "Prepare the pinned MNN source before building")
+endif ()
+set(MNN_BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+set(MNN_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(MNN_BUILD_CONVERTER OFF CACHE BOOL "" FORCE)
+set(MNN_BUILD_QUANTOOLS OFF CACHE BOOL "" FORCE)
+set(MNN_BUILD_DEMO OFF CACHE BOOL "" FORCE)
+set(MNN_NPU OFF CACHE BOOL "" FORCE)
+set(MNN_NNAPI OFF CACHE BOOL "" FORCE)
+set(MNN_OPENCL OFF CACHE BOOL "" FORCE)
+set(MNN_VULKAN OFF CACHE BOOL "" FORCE)
+add_subdirectory("${OCR_MNN_SOURCE}" "${CMAKE_CURRENT_BINARY_DIR}/ocr-mnn")
+add_library(ocrmnn SHARED "${AZURPILOT_REPOSITORY_ROOT}/src/coreml/native/ocr_mnn.cpp")
+target_include_directories(ocrmnn PRIVATE "${OCR_MNN_SOURCE}/include")
+target_link_libraries(ocrmnn MNN)
