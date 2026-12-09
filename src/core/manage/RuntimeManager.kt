@@ -72,6 +72,15 @@ class RuntimeManager(
     /** ML 的启动与凭据由 Core 显式传入，不由 Runtime 发现或拉起。 / Core explicitly supplies ML lifecycle and credentials. */
     suspend fun start(serviceEnvironment: Map<String, String>) = transaction.withLock {
         check(installer.installed) { "请先安装运行环境" }
+        // x86 设备上运行 ARM 包（翻译层）时，PRoot 的 ptrace 无法驱动原生进程，
+        // tracee 会永久停在 ptrace stop，界面只会一直停在「正在启动」。
+        // 必须在拉起 HostService 之前失败：服务刚启动就停会触发
+        // ForegroundServiceDidNotStartInTime 崩掉应用。
+        // An ARM build running on an x86 host through a translation layer leaves the
+        // PRoot tracee parked in a ptrace stop, so startup hangs on "starting" forever.
+        // Fail before HostService starts: starting then immediately stopping it raises
+        // ForegroundServiceDidNotStartInTime and kills the app.
+        require(!armAbiOnX86()) { "当前为 x86_64 设备，但安装的是 ARM 版应用；请安装 x86_64 安装包" }
         prepareGuestEnvironment()
         HostService.start(context)
         try { runtime.start(spec(serviceEnvironment)) }
@@ -188,6 +197,11 @@ class RuntimeManager(
         }
     }
 
+    /** 渠道切换后立即同步部署配置，不必等下次启动。 / Applies a channel switch without waiting for the next start. */
+    suspend fun syncUpdateChannel() = withContext(Dispatchers.IO) {
+        if (installer.installed) ensureDeployYaml()
+    }
+
     private fun ensureDeployYaml() {
         val configDir = File(data, "config").apply { mkdirs() }
         val target = File(configDir, "deploy.yaml")
@@ -197,14 +211,63 @@ class RuntimeManager(
         }
         if (!target.isFile) return
         val raw = target.readText()
-        val patched = raw
+        var patched = raw
             .replace(Regex("""(?m)^([ \t]*WebuiHost:[ \t]*)\S+(.*)$"""), """$1127.0.0.1$2""")
             .replace(Regex("""(?m)^([ \t]*RemoteAccessMode:[ \t]*)\S+(.*)$"""), """$1cloudflare$2""")
+        // 把宿主「下载渠道」同步进上游部署配置，让运行时自带的上游更新器使用同一套源。
+        // Mirrors the host download channel into the upstream deploy config so the
+        // runtime's own updater picks the same repository.
+        val configuration = preferences.state.value
+        val mirrorChyan = configuration.mirrorChyanEnabled
+        val cdk = configuration.mirrorChyanCdk.trim()
+        val repository = if (mirrorChyan || configuration.mirrorId == ReleaseUrls.CNB) {
+            GIT_OVER_CDN_REPOSITORY
+        } else {
+            AZURPILOT_REPOSITORY
+        }
+        // Mirror 酱稳定通道只发布 master 的 Git Pack，上游也只在 master 上启用它；
+        // 镜像本身已按 master 构建，这里仍显式指定，兼容装在旧 dev 镜像上的用户。
+        // MirrorChyan's stable channel only ships master packs (upstream enables it on
+        // master alone). Images build from master now; the override keeps older dev
+        // installations from mixing the two lines.
+        val branch = if (mirrorChyan) MIRROR_CHYAN_BRANCH else deployedBranch()
+        val trailingNewline = patched.endsWith("\n")
+        val lines = patched.lines().toMutableList()
+        setGitOption(lines, "Repository", repository)
+        setGitOption(lines, "Branch", branch)
+        // 关掉 Mirror 酱时必须清空 CDK，避免残留凭据继续被使用。
+        // Clearing the CDK when MirrorChyan is off stops leftovers from being used.
+        setGitOption(lines, "UseMirrorChyan", mirrorChyan.toString())
+        setGitOption(lines, "MirrorChyanCdk", if (mirrorChyan && cdk.isNotEmpty()) "\"$cdk\"" else "null")
+        patched = lines.joinToString("\n").let { if (trailingNewline) "$it\n" else it }
         if (patched != raw) {
             val tmp = File(configDir, "deploy.yaml.tmp")
             tmp.writeText(patched)
             tmp.renameTo(target)
         }
+    }
+
+    /** 已安装镜像构建时的上游分支，读不到时按 master 处理。 / Build branch of the installed image, defaulting to master. */
+    private fun deployedBranch(): String = runCatching {
+        Json.parseToJsonElement(File(installer.current, "opt/azurpilot/BUILD_MANIFEST").readText())
+            .jsonObject["azurpilot_branch"]?.jsonPrimitive?.contentOrNull
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: DEFAULT_BRANCH
+
+    /**
+     * 在 `Git:` 段内设置键值，缺失时补一行；保留上游模板的注释与键顺序。
+     * Sets a key inside the `Git:` block, inserting it when absent, so the upstream
+     * template keeps its comments and ordering.
+     */
+    private fun setGitOption(lines: MutableList<String>, key: String, value: String) {
+        val pattern = Regex("""^(\s*)${Regex.escape(key)}:.*$""")
+        val index = lines.indexOfFirst { pattern.containsMatchIn(it) }
+        if (index >= 0) {
+            val indent = pattern.matchEntire(lines[index])?.groupValues?.get(1) ?: "    "
+            lines[index] = "$indent$key: $value"
+            return
+        }
+        val gitIndex = lines.indexOfFirst { it.trimEnd() == "  Git:" }
+        lines.add(if (gitIndex >= 0) gitIndex + 1 else lines.size, "    $key: $value")
     }
 
     private fun seedInstanceIfNeeded(root: File) {
@@ -285,5 +348,35 @@ class RuntimeManager(
         command += listOf(".venv/bin/python", "/opt/azurpilot/android_overlays/android_host.py")
         return LaunchSpec(command, File(root, "opt/azurpilot"), baseProotEnvironment(root) + serviceEnvironment,
             URI("http://127.0.0.1:25548/healthz"), File(data, "log/runtime.log"))
+    }
+
+    /**
+     * x86 设备上是否装到了 ARM 版原生库。
+     * Whether an x86 device got ARM native libraries installed.
+     *
+     * 只能按已安装的 ABI 目录判断：翻译层下 `os.arch` 与真实安装的 ABI 不一致。
+     * Only the installed ABI directory tells the truth: under a translation layer
+     * `os.arch` disagrees with the ABI that was actually installed.
+     */
+    private fun armAbiOnX86(): Boolean {
+        val host = Build.SUPPORTED_ABIS.firstOrNull()?.lowercase() ?: return false
+        if (host != "x86_64" && host != "x86") return false
+        // 解包后目录名是 arm64 / x86_64，APK 内嵌时是 arm64-v8a / x86_64。
+        // Extracted dirs use arm64 / x86_64; APK-embedded paths use arm64-v8a / x86_64.
+        return File(context.applicationInfo.nativeLibraryDir).name.lowercase().startsWith("arm")
+    }
+
+    private companion object {
+        /** 上游用哨兵值表达国内源，由 config_redirect() 解析为 CNB 或 GitCode。 / Upstream sentinel for domestic mirrors. */
+        const val GIT_OVER_CDN_REPOSITORY = "git://git.pull/AzurPilot"
+
+        /** 上游官方仓库，与出厂 deploy.yaml 种子保持一致。 / Official upstream repository used by the seeded deploy.yaml. */
+        const val AZURPILOT_REPOSITORY = "https://github.com/wess09/AzurPilot.git"
+
+        /** Mirror 酱 Git Pack 只发布 master；上游同理。 / MirrorChyan ships Git packs for master only. */
+        const val MIRROR_CHYAN_BRANCH = "master"
+
+        /** 镜像构建分支读不到时的回退值，与构建脚本默认分支一致。 / Fallback matching the build script default branch. */
+        const val DEFAULT_BRANCH = "master"
     }
 }

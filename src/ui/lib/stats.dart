@@ -21,6 +21,67 @@ import 'press_buttons.dart';
 /// 仓库盘点与单品历史、指挥喵多口径评分，并统一采用 `fl_ui` + `prism_ui` + `dashboard_kit` 风格。
 /// Statistics page aligned with AzurPilot WebUI across reports, resource flows,
 /// storage inventory, and Meowfficer score panels using unified `fl_ui`/`prism_ui`.
+/// 紧凑筛选芯片：替代 `p.Chip`。prism `Card` 强制 64×40 最小尺寸并外扩
+/// 触控区，每个芯片实际占宽比文字多约 64px，资源快筛行尾出现大片留空。
+/// Compact filter chip replacing `p.Chip`: the underlying prism Card
+/// enforces a 64×40 minimum plus expanded tap padding (~64px extra width
+/// per chip), which left large blanks at the end of quick-filter rows.
+class _CompactChip extends StatelessWidget {
+  const _CompactChip({
+    required this.label,
+    this.selected = false,
+    this.onPressed,
+    this.onDeleted,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onPressed;
+  final VoidCallback? onDeleted;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = p.Theme.of(context).colorScheme;
+    final foreground = selected ? cs.onPrimary : cs.onSurface;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onDeleted ?? onPressed,
+      child: Container(
+        height: 32,
+        padding: EdgeInsets.only(left: 12, right: onDeleted != null ? 6 : 12),
+        decoration: ShapeDecoration(
+          color: selected ? cs.primary : cs.surfaceContainerHighest,
+          shape: const StadiumBorder(),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 2,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: p.AppTextStyle.subheadline
+                  .of(context)
+                  .copyWith(color: foreground),
+            ),
+            if (onDeleted != null)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onDeleted,
+                child: GlyphIcon(
+                  Glyphs.close,
+                  size: 14,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class StatsPage extends StatefulWidget {
   const StatsPage({super.key, required this.host});
 
@@ -153,6 +214,24 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
     _ => key,
   };
 
+  /// 资源展示名：已知枚举 key 直接用界面语言本地化名，保证与流水账本列一致；
+  /// 未知 key 回退后端 label 并按 glossary 翻译，避免英文界面下漏出中文原名。
+  /// Resource display name: localized label for known enum keys (consistent
+  /// with the flow ledger), otherwise the backend label via the glossary.
+  String _resourceDisplayName(
+    AppLocalizations l10n,
+    String key,
+    String? backendLabel,
+    Map<String, dynamic>? glossary,
+  ) {
+    final local = _resourceLabel(l10n, key);
+    if (local != key) return local;
+    if (backendLabel != null && backendLabel.isNotEmpty) {
+      return _translateWithGlossary(backendLabel, glossary);
+    }
+    return local;
+  }
+
   /// 报表分类 key → 本地化显示名。
   static String _categoryLabel(AppLocalizations l10n, String key) => switch (key) {
     'resources' => l10n.catResources,
@@ -279,7 +358,9 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
       });
       final data = requireDataMap(res);
       if (mounted && request == generation && !_clearingMeow) {
-        setState(() => meowData = data);
+        if (jsonEncode(data) != jsonEncode(meowData)) {
+          setState(() => meowData = data);
+        }
       }
     } catch (e) {
       final msg = '$e';
@@ -2385,8 +2466,15 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
       final q = flowInventoryQuery.trim().toLowerCase();
       if (q.isEmpty) return true;
       final key = '${r['key'] ?? ''}';
-      final lbl = '${r['label'] ?? _resourceLabel(l10n, key)}';
-      return key.toLowerCase().contains(q) || lbl.toLowerCase().contains(q);
+      final lbl = _resourceDisplayName(
+        l10n,
+        key,
+        dataString(r['label']),
+        glossary,
+      );
+      return key.toLowerCase().contains(q) ||
+          lbl.toLowerCase().contains(q) ||
+          '${r['label'] ?? ''}'.toLowerCase().contains(q);
     }).toList();
 
     final sankeyRows = <SankeyFlowRow>[
@@ -2487,13 +2575,14 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
         ),
         // 资源筹码快速筛选栏（含活动任务清除芯片）
         if (resources.isNotEmpty || flowTask.isNotEmpty) ...[
+          const SizedBox(height: 12),
           DashCard(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                p.Chip(
+                _CompactChip(
                   label: l10n.allResources,
                   selected: flowResource.isEmpty,
                   onPressed: () {
@@ -2506,26 +2595,26 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                   },
                 ),
                 for (final r in resources)
-                  Builder(
-                    builder: (_) {
+                  _CompactChip(
+                    label: _resourceDisplayName(
+                      l10n,
+                      '${r['key'] ?? ''}',
+                      dataString(r['label']),
+                      glossary,
+                    ),
+                    selected: flowResource == '${r['key'] ?? ''}',
+                    onPressed: () {
                       final key = '${r['key'] ?? ''}';
-                      final label = '${r['label'] ?? _resourceLabel(l10n, key)}';
-                      return p.Chip(
-                        label: label,
-                        selected: flowResource == key,
-                        onPressed: () {
-                          setState(() {
-                            flowResource = flowResource == key ? '' : key;
-                            flowOffset = 0;
-                            flowThroughId = null;
-                          });
-                          unawaited(load());
-                        },
-                      );
+                      setState(() {
+                        flowResource = flowResource == key ? '' : key;
+                        flowOffset = 0;
+                        flowThroughId = null;
+                      });
+                      unawaited(load());
                     },
                   ),
                 if (flowTask.isNotEmpty)
-                  p.Chip(
+                  _CompactChip(
                     label: l10n.taskChipLabel(_taskLabel(l10n, flowTask)),
                     onDeleted: () {
                       setState(() {
@@ -2658,7 +2747,12 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               for (final r in shownResources)
                 () {
                   final key = '${r['key'] ?? ''}';
-                  final label = '${r['label'] ?? _resourceLabel(l10n, key)}';
+                  final label = _resourceDisplayName(
+                    l10n,
+                    key,
+                    dataString(r['label']),
+                    glossary,
+                  );
                   final current = r['current'];
                   final observedAt = dataString(r['observedAt']);
                   final currentText = current is! num || !current.isFinite

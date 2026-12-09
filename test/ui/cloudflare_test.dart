@@ -108,7 +108,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const AzurPilot());
+    await tester.pumpWidget(const AzurPilot(showStartupNotice: false));
     await tester.pumpAndSettle();
     await tester.tap(find.text('配置').last);
     await tester.pumpAndSettle();
@@ -180,7 +180,7 @@ void main() {
   testWidgets('saved connection switches by identity without GUI credentials', (
     tester,
   ) async {
-    await tester.pumpWidget(const AzurPilot());
+    await tester.pumpWidget(const AzurPilot(showStartupNotice: false));
     await tester.pumpAndSettle();
     await tester.tap(find.text('管理').last);
     await tester.pumpAndSettle();

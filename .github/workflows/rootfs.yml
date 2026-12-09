@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       azurpilot_ref:
-        description: AzurPilot dev commit SHA; blank uses current dev head
+        description: AzurPilot master commit SHA; blank uses current master head
         required: false
         type: string
       reuse_rootfs_run_id:
@@ -75,7 +75,9 @@ jobs:
           set -euo pipefail
           ref="${INPUT_REF:-}"
           if [[ -z "$ref" ]]; then
-            ref="$(git ls-remote https://github.com/wess09/AzurPilot.git refs/heads/dev | awk '{print $1}')"
+            # 镜像固定跟随上游 master；Mirror 酱只发布 master 的 Git Pack。
+            # Images follow upstream master; MirrorChyan only publishes master packs.
+            ref="$(git ls-remote https://github.com/wess09/AzurPilot.git refs/heads/master | awk '{print $1}')"
           fi
           [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "invalid AzurPilot ref: $ref" >&2; exit 1; }
           publish=false
@@ -189,7 +191,7 @@ jobs:
           # wheel 与包，只会补差额；key 里带上游 ref 是为了每次上游更新后能重新存一份最新的。
           # 版本与哈希仍由 uv.lock / package-lock.json 校验，旧缓存不会串味。
           path: |
-            tools/.cache/azurpilot-build/ubuntu-base.tar.gz
+            tools/.cache/azurpilot-build/debian-rootfs.tar.gz
             tools/.cache/azurpilot-build/uv-cache
             tools/.cache/azurpilot-build/npm-cache
             tools/.cache/azurpilot-build/node-*.tar.xz

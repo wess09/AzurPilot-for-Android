@@ -21,6 +21,7 @@ import 'package:prism_ui/prism_ui.dart' as p;
 
 import 'app_font.dart';
 import 'configuration.dart';
+import 'data.dart';
 import 'device.dart';
 import 'host.dart';
 import 'l10n.dart';
@@ -104,9 +105,15 @@ const _glyphManage = Glyph([
 
 /// 唯一 GUI 壳：启用 `prism_ui` LiquidGlass 与 `NavigationDock` / `NavigationSidebar`。
 class AzurPilot extends StatefulWidget {
-  const AzurPilot({super.key, this.host, this.diagnostics});
+  const AzurPilot({
+    super.key,
+    this.host,
+    this.diagnostics,
+    this.showStartupNotice = true,
+  });
   final Host? host;
   final UiDiagnostics? diagnostics;
+  final bool showStartupNotice;
 
   @override
   State<AzurPilot> createState() => _AzurPilotState();
@@ -114,7 +121,10 @@ class AzurPilot extends StatefulWidget {
 
 class _AzurPilotState extends State<AzurPilot> {
   late final host = widget.host ?? Host();
-  late final _workspace = Workspace(host: host);
+  late final _workspace = Workspace(
+    host: host,
+    showStartupNotice: widget.showStartupNotice,
+  );
   String _themeSignature = '';
 
   String _computeThemeSignature() =>
@@ -230,8 +240,13 @@ class _AppViewScope extends StatelessWidget {
 }
 
 class Workspace extends StatefulWidget {
-  const Workspace({super.key, required this.host});
+  const Workspace({
+    super.key,
+    required this.host,
+    this.showStartupNotice = true,
+  });
   final Host host;
+  final bool showStartupNotice;
 
   @override
   State<Workspace> createState() => _WorkspaceState();
@@ -259,6 +274,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   String? _lastNoticeShown;
   String? _lastFailureShown;
   bool _startupNoticeShown = false;
+  bool _startupNoticeOpen = false;
+  String? _updatePromptVersion;
 
   void _onHostChanged() {
     final failure = host.failure;
@@ -281,11 +298,20 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       setState(() => _shellSignature = next);
       _updateOrientation();
     }
+    _showStartupNotice();
+    _showUpdateAvailable();
   }
 
   void _showStartupNotice() {
-    if (_startupNoticeShown || !mounted) return;
+    if (!widget.showStartupNotice || _startupNoticeShown || !mounted) return;
+    // 引导与锁屏期间不弹窗，等状态就绪后再由 _onHostChanged 触发。
+    // Keep OOBE and app lock unobstructed; retry once host state is ready.
+    if (host.state['loaded'] != true || host.state['oobeCompleted'] != true) return;
+    if (host.state['appLockEnabled'] == true &&
+        host.state['appLockSupported'] == true &&
+        host.state['appLockUnlocked'] != true) return;
     _startupNoticeShown = true;
+    _startupNoticeOpen = true;
     // 首帧后再弹窗，确保 PrismApp 的浮层导航已就绪。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !context.mounted) return;
@@ -305,6 +331,65 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
             ],
           ),
         ),
+      ).whenComplete(() {
+        // 关闭后才轮到版本提示，避免两个弹窗叠在一起。
+        // The release prompt waits for this dialog so two sheets never stack.
+        _startupNoticeOpen = false;
+        _showUpdateAvailable();
+      }));
+    });
+  }
+
+  /// 新版本只提示一次：同一版本重复出现时不再弹窗，被忽略的版本完全不弹。
+  /// The release prompt shows once per version; a skipped version never shows again.
+  void _showUpdateAvailable() {
+    if (!widget.showStartupNotice || !mounted || _startupNoticeOpen) return;
+    // 引导、锁屏与安装过程中不打扰，状态就绪后由 _onHostChanged 再次触发。
+    // Stay out of OOBE, the lock screen, and an update already in flight.
+    if (host.state['loaded'] != true || host.state['oobeCompleted'] != true) return;
+    if (host.state['appLockEnabled'] == true &&
+        host.state['appLockSupported'] == true &&
+        host.state['appLockUnlocked'] != true) return;
+    final updates = dataMap(host.state['updates']);
+    final version = updates['app'];
+    if (version is! String || version.isEmpty) return;
+    if (updates['busy'] == true) return;
+    if (_updatePromptVersion == version) return;
+    if (host.state['dismissedUpdateVersion'] == version) return;
+    _updatePromptVersion = version;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !context.mounted) return;
+      final l10n = AppLocalizations.of(context);
+      unawaited(p.showFloatingDialog<void>(
+        context: Navigator.of(context, rootNavigator: true).context,
+        child: Builder(
+          builder: (dialogContext) => p.AlertDialog(
+            title: l10n.updateDialogTitle,
+            child: Text(l10n.updateDialogBody(version)),
+            actions: [
+              AppTextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text(l10n.updateLater),
+              ),
+              AppTextButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  unawaited(
+                    host.command('dismissUpdate', {'version': version}),
+                  );
+                },
+                child: Text(l10n.updateIgnoreVersion),
+              ),
+              AppFilledButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  unawaited(host.command('updateApp'));
+                },
+                child: Text(l10n.updateNow),
+              ),
+            ],
+          ),
+        ),
       ));
     });
   }
@@ -317,7 +402,6 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     host.addListener(_onHostChanged);
     shortcutSub = host.shortcuts.listen(_handleShortcut);
     _updateOrientation();
-    _showStartupNotice();
   }
 
   @override
@@ -340,6 +424,18 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   void _handleShortcut(String id) {
     if (!mounted) return;
+    // 未就绪或锁屏时丢弃快捷方式，避免新路由盖过锁屏层。
+    // Drop shortcuts until ready and unlocked; a new route would bury the lock overlay.
+    final ready = host.state['loaded'] == true &&
+        host.state['oobeCompleted'] == true;
+    final locked =
+        host.state['appLockEnabled'] == true &&
+        host.state['appLockSupported'] == true &&
+        host.state['appLockUnlocked'] != true;
+    if (!ready || locked) {
+      unawaited(host.consumeShortcut());
+      return;
+    }
     if (id == 'open_screen') {
       _selectPage(3);
       unawaited(host.consumeShortcut());

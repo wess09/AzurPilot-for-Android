@@ -20,7 +20,31 @@ import time
 STATE_FILE = 'config/android-update-state.json'
 JOURNAL_FILE = 'config/android-update-transaction.json'
 CNB_REPOSITORY = 'https://cnb.cool/AzurPilot/AzurPilot.git'
+GITCODE_REPOSITORY = 'https://gitcode.com/ddl2/AzurPilot.git'
 GITHUB_REPOSITORY = 'https://github.com/wess09/AzurPilot.git'
+# 上游用哨兵值表达「国内源」；这里必须先解析成真实地址，否则 git 会去连假域名。
+# Upstream stores domestic sources as sentinels; resolve them before git ever sees one.
+CNB_SENTINELS = ('git://git.pull/AzurPilot', 'cn', 'cnb', 'mirrorchyan')
+GITCODE_SENTINEL = 'gitcode'
+GLOBAL_SENTINEL = 'global'
+# Mirror 酱稳定通道只发布 master 的 Git Pack，上游也只在 master 上启用它。
+# MirrorChyan's stable channel only ships master Git packs; upstream enables it on master alone.
+MIRROR_CHYAN_BRANCH = 'master'
+
+
+def resolve_repository(repository):
+    """把上游部署配置里的源标识解析成真实仓库地址。
+
+    Maps upstream repository sentinels (`git://git.pull/AzurPilot` etc.) to real URLs.
+    """
+    cleaned = (repository or '').strip()
+    if cleaned in CNB_SENTINELS:
+        return CNB_REPOSITORY
+    if cleaned == GITCODE_SENTINEL:
+        return GITCODE_REPOSITORY
+    if cleaned == GLOBAL_SENTINEL:
+        return GITHUB_REPOSITORY
+    return cleaned
 
 
 def write_json(path, value):
@@ -200,8 +224,13 @@ def patch_service(module):
 
         def sources(self):
             manifest = module.frontend_deploy.android_manifest(self.root)
-            repository = manifest.get('azurpilot_repo') or self.updater.Repository
-            branch = manifest.get('azurpilot_branch') or 'dev'
+            repository = resolve_repository(manifest.get('azurpilot_repo') or self.updater.Repository)
+            # 宿主把渠道也同步进 deploy.yaml 的 Branch（Mirror 酱下是 master），
+            # 因此部署配置优先，只有缺失时才退回镜像构建分支。
+            # The host mirrors the channel into deploy.yaml Branch (master under MirrorChyan),
+            # so deploy config wins and the build branch is only a fallback.
+            branch = (getattr(self.updater, 'Branch', '') or '').strip() \
+                or manifest.get('azurpilot_branch') or MIRROR_CHYAN_BRANCH
             mirror = os.environ.get('AZURPILOT_ANDROID_GIT_MIRROR', '')
             if mirror and repository.startswith('https://github.com/'):
                 repository = mirror + repository
@@ -209,8 +238,98 @@ def patch_service(module):
                 manifest.get('azurpilot_repo', '').rstrip('/').removesuffix('.git')
                 == GITHUB_REPOSITORY.removesuffix('.git')
             )
-            primary = manifest.get('azurpilot_update_repo') or (CNB_REPOSITORY if official else repository)
+            # 部署配置里的国内源哨兵已解析成真实地址，官方源仍优先走 CNB。
+            # Sentinels are resolved above, and the official source still prefers CNB.
+            update_repo = resolve_repository(manifest.get('azurpilot_update_repo') or '')
+            primary = update_repo or (CNB_REPOSITORY if official else repository)
             return list(dict.fromkeys((primary, repository))), branch
+
+        def mirror_chyan(self, folder=None):
+            """按部署配置构造 Mirror 酱客户端；未启用、缺 CDK 或条件不满足时返回 None。
+
+            Builds a MirrorChyan client from deploy config; None when disabled or unavailable.
+            """
+            if not getattr(self.updater, 'UseMirrorChyan', False):
+                return None
+            cdk = (getattr(self.updater, 'MirrorChyanCdk', None) or '').strip()
+            if not cdk:
+                return None
+            try:
+                from deploy.mirrorchyan.client import MirrorChyanClient
+            except ImportError:
+                module.logger.warning('[Android-热更] 上游缺少 Mirror 酱客户端，回退到 Git 通道')
+                return None
+            _, branch = self.sources()
+            # 与上游同一门控：镜像检出不是 master 时不套用 master 的 Git Pack，
+            # 否则会把 dev 检出整体换成更旧的 master 快照。
+            # Same gate as upstream: a non-master checkout must not take master packs,
+            # otherwise the dev tree would be replaced by an older master snapshot.
+            if branch != MIRROR_CHYAN_BRANCH:
+                module.logger.warning(
+                    f'[Android-热更] Mirror 酱仅支持 {MIRROR_CHYAN_BRANCH} 分支，'
+                    f'当前为 {branch}，回退到 Git 通道'
+                )
+                return None
+            return MirrorChyanClient(
+                folder=str(folder or self.root),
+                cdk=cdk,
+                source='origin',
+                branch=branch,
+                git=shutil.which('git') or 'git',
+            )
+
+        def _mirror_fetch(self, candidate, target):
+            """在候选仓库用 Mirror 酱 Git Pack 取目标版本；失败返回 None 交给 Git 通道。
+
+            Imports the MirrorChyan pack into the candidate repo; returns the commit or None.
+            """
+            client = self.mirror_chyan(candidate)
+            if client is None:
+                return None
+            try:
+                if not client.fetch():
+                    return None
+                _, branch = self.sources()
+                resolved = git(candidate, 'rev-parse', f'refs/remotes/origin/{branch}')
+                if re.fullmatch(r'[0-9a-f]{40}', resolved or ''):
+                    return resolved
+                return None
+            except Exception:
+                module.logger.exception('[Android-热更] Mirror 酱增量拉取失败，回退到 Git 通道')
+                return None
+            finally:
+                client.close()
+
+        def apply(self):
+            """Mirror 酱模式下放宽「必须先知上游 commit」的限制，其余校验保持一致。
+
+            In MirrorChyan mode the target commit is only known after the pack download,
+            so availability comes from the version check instead of a remote commit.
+            """
+            if self.mirror_chyan() is None:
+                return super().apply()
+            if self.updater_state_locked():
+                raise module.ApiError('UPDATE_BUSY', '更新器正在处理其他操作')
+            status = self.status()
+            if not status['enabled']:
+                raise module.ApiError('UPDATE_MANAGED_BY_ANDROID', '宿主未注入预构建前端下载地址')
+            if status['busy']:
+                raise module.ApiError('UPDATE_BUSY', '增量更新正在进行中')
+            if not status['available']:
+                raise module.ApiError('UPDATE_UNAVAILABLE', '已是最新版本')
+            with self.lock:
+                state = self._read_state()
+                if state.get('phase') not in (None, 'done'):
+                    raise module.ApiError('UPDATE_BUSY', '增量更新正在进行中')
+                target = status.get('upstreamHead')
+                self._write_state({'phase': 'git', 'target': target, 'error': '', 'updatedAt': self._now()})
+                try:
+                    thread = threading.Thread(target=self._run, args=(target,), daemon=True)
+                    thread.start()
+                except RuntimeError as error:
+                    self._write_state({'phase': 'done', 'error': '无法启动更新任务', 'updatedAt': self._now()})
+                    raise module.ApiError('UPDATE_FAILED', '无法启动更新任务，请重试') from error
+            return {'accepted': True, 'target': target}
 
         def upstream_head(self, force=False):
             cached = self._ls_remote_cache
@@ -264,6 +383,35 @@ def patch_service(module):
             upstream = state.get('target') if busy else self.upstream_head()
             full = bool(upstream and state.get('target') == upstream and state.get('requiresRuntimeUpdate'))
             error = state.get('error', '') or ('' if busy else self._ls_remote_error)
+            if not busy:
+                client = self.mirror_chyan()
+                if client is not None:
+                    try:
+                        verdict = client.get_status()
+                    except Exception:
+                        module.logger.exception('[Android-热更] Mirror 酱版本查询失败，回退到 Git 通道')
+                        verdict = 'failed'
+                    finally:
+                        client.close()
+                    if verdict in ('uptodate', 'behind'):
+                        # Mirror 酱只给 version_name、不给 commit：可用性以版本结论为准，
+                        # upstreamHead 仅用于展示与 Git 回退，可能是 None。
+                        # Only version_name is available, so the verdict drives availability.
+                        return {
+                            'enabled': True,
+                            'localHead': local,
+                            'upstreamHead': local if verdict == 'uptodate' else (upstream or None),
+                            'available': verdict == 'behind',
+                            'distReady': True,
+                            'localBuild': True,
+                            'busy': False,
+                            'phase': state.get('phase'),
+                            'target': state.get('target'),
+                            'error': '',
+                            'updatedAt': state.get('updatedAt'),
+                            'requiresRuntimeUpdate': False,
+                            'mirrorChyan': True,
+                        }
             return {
                 'enabled': True,
                 'localHead': local,
@@ -317,15 +465,23 @@ def patch_service(module):
                 stage.mkdir()
                 candidate = stage / 'source'
                 git(stage, 'clone', '--local', '--no-hardlinks', '--no-checkout', str(self.root), str(candidate))
-                repositories, _ = self.sources()
-                for index, repository in enumerate(repositories):
-                    git(candidate, 'remote', 'set-url', 'origin', repository)
-                    try:
-                        git(candidate, 'fetch', '--depth', '1', 'origin', target)
-                        break
-                    except (OSError, subprocess.SubprocessError):
-                        if index == len(repositories) - 1:
-                            raise
+                # 增量更新优先用 Mirror 酱 Git Pack，失败再走 Git 远端通道。
+                # Try the MirrorChyan pack first and fall back to git remotes.
+                mirrored = self._mirror_fetch(candidate, target)
+                if mirrored:
+                    target = mirrored
+                else:
+                    if not target:
+                        raise RuntimeError('无法获取更新目标，请检查 Mirror 酱 CDK 或网络')
+                    repositories, _ = self.sources()
+                    for index, repository in enumerate(repositories):
+                        git(candidate, 'remote', 'set-url', 'origin', repository)
+                        try:
+                            git(candidate, 'fetch', '--depth', '1', 'origin', target)
+                            break
+                        except (OSError, subprocess.SubprocessError):
+                            if index == len(repositories) - 1:
+                                raise
                 git(candidate, 'reset', '--hard', target)
                 if (candidate / 'uv.lock').read_bytes() != (self.root / 'uv.lock').read_bytes():
                     full = True

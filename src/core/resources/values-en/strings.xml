@@ -45,6 +45,9 @@
     <string name="adb_pair_searching">Open Pair device with pairing code in wireless debugging.</string>
     <string name="adb_pair_enter_code">Local pairing port found. Enter the system six-digit code in this notification.</string>
     <string name="adb_pair_failed">Pairing or connection failed. Open a new system pairing dialog and try again.</string>
+    <string name="update_notification_channel">App updates</string>
+    <string name="update_notification_title">New version available</string>
+    <string name="update_notification_body">AzurPilot %1$s is available. Tap to install.</string>
     <string name="flutter_ui_error">Interface error</string>
     <string name="flutter_reload_ui">Reload interface</string>
 </resources>

@@ -13,7 +13,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get appName => 'AzurPilot';
 
   @override
-  String get navOverview => 'ホーム';
+  String get navOverview => 'ッーム';
 
   @override
   String get navConfig => '設定';
@@ -65,6 +65,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get copy => 'コピー';
 
   @override
+  String get infoCopied => 'クリップボードにコピーしました';
+
+  @override
   String get clear => '消去';
 
   @override
@@ -99,7 +102,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get oobeWelcomeDesc =>
-      'PC も Root も不要。ローカルの PRoot Ubuntu 実行環境と仮想ディスプレイ内でアズールレーンを自動化します。';
+      'PC も Root も不要。ローカルの PRoot Debian 実行環境と仮想ディスプレイ内でアズールレーンを自動化します。';
 
   @override
   String get oobeLangTitle => '言語を選択';
@@ -281,10 +284,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get oobeFirstLaunch =>
-      '初回起動時に Ubuntu 環境を展開します。30〜60秒かかるため、アプリを前景に保ってください。';
+      '初回起動時に Debian 環境を展開します。30〜60秒かかるため、アプリを前景に保ってください。';
 
   @override
-  String get overviewTitle => 'ホーム概要';
+  String get overviewTitle => 'ッーム概要';
 
   @override
   String get overviewConnected => '接続済み';
@@ -365,6 +368,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get runtimeReinstall => '再インストール';
 
   @override
+  String get runtimeReinstallLatest => '最新版をダウンロードして再インストール';
+
+  @override
+  String get runtimeReinstalling => '再インストール中…';
+
+  @override
   String get startRuntime => 'Runtime 起動';
 
   @override
@@ -386,13 +395,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get liveLogs => 'リアルタイムログ';
 
   @override
-  String get hotUpdate => 'ホットアップデート';
+  String get hotUpdate => '差分アップデート';
 
   @override
-  String get hotUpdateCheck => 'ホットアップデートを確認';
+  String get hotUpdateCheck => '差分アップデートを確認';
 
   @override
-  String get hotUpdateApply => 'ホットアップデートを適用';
+  String get hotUpdateApply => '差分アップデートを適用';
+
+  @override
+  String get hotUpdatePrompt => '新しい差分アップデートがあります。今すぐ適用しますか？';
 
   @override
   String get hotUpdateAuto => 'アイドル時に自動適用';
@@ -407,13 +419,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get hotUpdateFullRequired => '依存関係が変更されました。Runtime を完全更新してください';
 
   @override
-  String get hotUpdateAvailable => 'ホットアップデートがあります';
+  String get hotUpdateAvailable => '差分アップデートがあります';
 
   @override
-  String get hotUpdateAvailableLocal => 'ホットアップデートがあります。Web リソースは端末内でビルドされます';
+  String get hotUpdateAvailableLocal => '差分アップデートがあります。Web リソースは端末内でビルドされます';
 
   @override
-  String get hotUpdateUnsupported => 'この Runtime はホットアップデートに対応していません';
+  String get hotUpdateUnsupported => 'この Runtime は差分アップデートに対応していません';
 
   @override
   String get hotUpdateLatest => 'ソースは最新です';
@@ -423,7 +435,7 @@ class AppLocalizationsJa extends AppLocalizations {
       'この Runtime は端末内ビルドに対応していません。Runtime を完全更新してください';
 
   @override
-  String get hotUpdateWorking => 'ホットアップデートを処理中';
+  String get hotUpdateWorking => '差分アップデートを処理中';
 
   @override
   String get hotUpdateFetching => 'ソースを取得中';
@@ -568,6 +580,52 @@ class AppLocalizationsJa extends AppLocalizations {
   String get testSampleOcr => 'サンプル画像でテスト (sample.png)';
 
   @override
+  String get ocrHardwareAcceleration => 'ハードウェア加速度を試す';
+
+  @override
+  String get ocrHardwareAccelerationDesc => '設定値です。実際のバックエンドは検証結果を優先します';
+
+  @override
+  String get ocrActiveBackend => '現在のバックエンド';
+
+  @override
+  String get ocrBackendCpu => 'MNN CPU';
+
+  @override
+  String get ocrBackendFallback => '利用不可のため MNN CPU を使用';
+
+  @override
+  String get ocrDiagnostics => 'OCR 検証診断';
+
+  @override
+  String get ocrDiagnosticsRunning => '検証中…';
+
+  @override
+  String get ocrDiagnosticsPassed => '検証成功';
+
+  @override
+  String get ocrDiagnosticsFailed => '検証失敗';
+
+  @override
+  String get ocrDiagnosticsSkipped => 'ハードウェア経路をスキップ';
+
+  @override
+  String get ocrRetryDiagnostics => '再検証';
+
+  @override
+  String get ocrHtpUnsupported => 'このビルドは Qualcomm HTP に非対応のためスキップしました';
+
+  @override
+  String ocrDiagnosticsSummary(Object active, Object requested) {
+    return '要求：$requested · 実際：$active';
+  }
+
+  @override
+  String ocrDiagnosticsDetail(Object model, Object ms) {
+    return '$ms ms · モデル $model';
+  }
+
+  @override
   String get exportApLogs => 'AzurPilot 7日間のログを書き出し';
 
   @override
@@ -676,10 +734,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get statusStarting => '起動中';
 
   @override
+  String get statusInstalling => 'インストール中';
+
+  @override
   String get statusReady => '準備完了';
 
   @override
   String get statusNotRunning => '停止中';
+
+  @override
+  String get statusUpdating => '更新中';
 
   @override
   String get statusLabel => '状態';
@@ -924,7 +988,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get remoteDevice => 'リモート端末';
 
   @override
-  String get remotePreviewOnlyHint => 'リモート接続はプレビューのみ対応。タッチ操作はホスト端末で行ってください。';
+  String get remotePreviewOnlyHint => 'リモート接続はプレビューのみ対応。タッチ操作はッスト端末で行ってください。';
 
   @override
   String get remotePreviewTitle => 'リモート画面プレビュー';
@@ -952,6 +1016,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get notConnectedShort => '未接続';
 
   @override
+  String get connectionFailed => '接続失敗';
+
+  @override
+  String get connectionAuthRequired => '認証が必要';
+
+  @override
   String get previewing => 'プレビュー中';
 
   @override
@@ -973,10 +1043,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get remoteNotConnected => 'リモート端末未接続。接続状態を確認してください。';
 
   @override
-  String get selectInstanceFirst => '先にホームまたは設定でインスタンスを選択してください';
+  String get selectInstanceFirst => '先にッームまたは設定でインスタンスを選択してください';
 
   @override
-  String get noPreviewYet => 'プレビューはまだありません。ホストがタスクを開始すると表示されます。';
+  String get noPreviewYet => 'プレビューはまだありません。ッストがタスクを開始すると表示されます。';
 
   @override
   String get launchGame => 'ゲームを起動';
@@ -1037,7 +1107,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get keepAliveSection => 'バックグラウンドと常駐';
 
   @override
-  String get updatesMirrorsSection => '更新とミラー';
+  String get updatesMirrorsSection => 'ソフトウェア更新';
 
   @override
   String get ocrEngine => 'OCR エンジン';
@@ -1142,7 +1212,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get pinQuickRequested => '2x1 クイックスイッチウィジェットのピン留めをシステムに要求しました';
 
   @override
-  String get pinUnsupported => 'ランチャーが自動ピン留めに対応していません。ホーム画面に手動で追加してください';
+  String get pinUnsupported => 'ランチャーが自動ピン留めに対応していません。ッーム画面に手動で追加してください';
 
   @override
   String get keepAlive => 'バックグラウンド維持';
@@ -1178,20 +1248,50 @@ class AppLocalizationsJa extends AppLocalizations {
   String get upToDate => '最新です';
 
   @override
+  String get updateAvailable => '更新あり';
+
+  @override
   String get notChecked => '未確認';
 
   @override
   String get checkUpdates => '更新を確認';
 
   @override
-  String updateRuntime(String version) {
-    return 'Runtime を更新 ($version)';
-  }
+  String get checkingUpdates => '確認中…';
+
+  @override
+  String get updateRuntime => 'Runtime を更新';
+
+  @override
+  String get runtimeUpdatePrompt => '新しい Runtime があります。今すぐ更新しますか？';
 
   @override
   String installAppUpdate(String version) {
     return 'アプリ更新をインストール ($version)';
   }
+
+  @override
+  String get updateDialogTitle => '新しいバージョンがあります';
+
+  @override
+  String updateDialogBody(String version) {
+    return 'AzurPilot $version が公開されました。今すぐ更新しますか？';
+  }
+
+  @override
+  String get updateLater => '後で通知';
+
+  @override
+  String get updateIgnoreVersion => 'このバージョンをスキップ';
+
+  @override
+  String get updateNow => '今すぐ更新';
+
+  @override
+  String get updateNotify => '新バージョンの通知';
+
+  @override
+  String get updateNotifyDesc => 'バックグラウンドで新バージョンを見つけたら通知します';
 
   @override
   String get grantInstallPermission => 'インストール権限を許可';
@@ -1203,10 +1303,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get autoCheck => '自動確認';
 
   @override
-  String get dailyCheckUpdates => '毎日定時に更新を確認';
-
-  @override
-  String get checkTime => '確認時刻';
+  String get dailyCheckUpdates => '自動で更新を確認';
 
   @override
   String get cdkInputNew => '新しい CDK で上書き。空欄でクリア';
@@ -1258,7 +1355,7 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get storageRuntimeRootfs => 'Ubuntu 実行環境';
+  String get storageRuntimeRootfs => 'Debian 実行環境';
 
   @override
   String get storagePythonDeps => 'Python 依存環境';
@@ -1312,7 +1409,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get storageCacheDesc => '実行時に生成される一時キャッシュ。削除しても影響ありません';
 
   @override
-  String get storageApkDesc => 'ホストアプリのリソース';
+  String get storageApkDesc => 'ッストアプリのリソース';
 
   @override
   String get storageLogsDesc => '実行ログとクラッシュ診断';
@@ -1338,7 +1435,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get aboutDesc =>
-      'PRoot Ubuntu 24.04・MNN OCR・Cloudflare Quick Tunnel ベースのスタンドアロン Android クライアント。';
+      'PRoot Debian 24.04・MNN OCR・Cloudflare Quick Tunnel ベースのスタンドアロン Android クライアント。';
 
   @override
   String get versionLabel => 'バージョン';

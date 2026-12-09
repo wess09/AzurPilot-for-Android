@@ -36,7 +36,9 @@ class _ConnectionsState extends State<Connections> {
       icon: Icons.hub_outlined,
       title: l10n.connectionsTitle,
       trailing: StatusBadge(
-        label: '${widget.host.state['connection'] ?? 'disconnected'}',
+        label: widget.host.connected
+            ? l10n.overviewConnected
+            : l10n.notConnectedShort,
         active: widget.host.connected,
         dot: true,
       ),
@@ -57,7 +59,9 @@ class _ConnectionsState extends State<Connections> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${widget.host.state['name'] ?? l10n.localDevice}',
+                      widget.host.local
+                          ? l10n.localDevice
+                          : '${widget.host.state['name'] ?? l10n.localDevice}',
                       style: p.AppTextStyle.headline.of(
                         context,
                         emphasized: true,

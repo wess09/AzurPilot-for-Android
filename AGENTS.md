@@ -2,7 +2,7 @@
 
 ## What this repo is
 
-An Android host app (Kotlin / Jetpack Compose) that bundles a PRoot-based Ubuntu
+An Android host app (Kotlin / Jetpack Compose) that bundles a PRoot-based Debian
 24.04 runtime to run [AzurPilot](https://github.com/wess09/AzurPilot) — a game
 automation tool — entirely on-device, without a PC or root access.
 License: AGPL-3.0. Package: `com.azurpilot.ghio`.
@@ -18,7 +18,7 @@ License: AGPL-3.0. Package: `com.azurpilot.ghio`.
 | `src/hidden-api/` | Kotlin compile-only stubs for hidden Android framework APIs |
 | `src/coredevice/native/` | C++17 NDK bridge library (capture, input injection, frame buffer) |
 | `src/core/runtime/proot-libs/` | PRoot nine-library set shipped as `jniLibs` (arm64 committed; x86_64 fetched by CI script) |
-| `rootfs/` | CI build scripts (`build/`), Python overlay shims (`overlays/`), seed configs (`seeds/`), and tests for the Ubuntu rootfs |
+| `rootfs/` | CI build scripts (`build/`), Python overlay shims (`overlays/`), seed configs (`seeds/`), and tests for the Debian rootfs |
 | `doc/` | Bilingual (zh-CN + en) Google-style technical documentation |
 | `docs/` | Screenshots used in READMEs |
 | `tools/` | Developer utilities (e.g. `watch-android-logs.ps1`) |
@@ -60,7 +60,7 @@ The app has two layers connected over `127.0.0.1:25548`:
 1. **App shell** (Kotlin/Compose process) — UI, settings, privileged services
    (Shizuku or root via `app_process`), virtual display management, and the
    native bridge for screen capture and input injection.
-2. **PRoot runtime** (Ubuntu 24.04, Python 3.14) — upstream AzurPilot with
+2. **PRoot runtime** (Debian 13, Python 3.14) — upstream AzurPilot with
    WebUI, WebSocket gateway (`/api/v1/ws`), and a thin Android API
    (`/android/*`).
 
@@ -106,7 +106,7 @@ Key subsystems:
 
 ## CI
 
-- **`rootfs.yml`** — builds the Ubuntu rootfs per ABI (arm64-v8a, x86_64), assembles APK, and publishes the same verified signed artifacts to GitHub and CNB Releases. Runs on push to `main` and manual dispatch.
+- **`rootfs.yml`** — builds the Debian rootfs per ABI (arm64-v8a, x86_64), assembles APK, and publishes the same verified signed artifacts to GitHub and CNB Releases. Runs on push to `main` and manual dispatch.
 - **`check-upstream.yml`** — polls upstream AzurPilot for changes.
 - **`publish-cnb.yml`** — manually mirrors an existing signed GitHub release to CNB without rebuilding. CNB native build and schedule entries are disabled. Setup: `doc/cnb-ci.md`.
 - x86_64 PRoot libs are fetched by `tools/android/fetch-proot-libs.sh` (pinned Termux packages), not committed.

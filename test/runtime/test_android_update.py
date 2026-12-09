@@ -64,7 +64,7 @@ class LocalUpdateTest(unittest.TestCase):
         self.origin = self.base / 'origin'
         self.root = self.base / 'azurpilot'
         self.origin.mkdir()
-        adapter.git(self.origin, 'init', '-b', 'dev')
+        adapter.git(self.origin, 'init', '-b', adapter.MIRROR_CHYAN_BRANCH)
         adapter.git(self.origin, 'config', 'user.name', 'Update test')
         adapter.git(self.origin, 'config', 'user.email', 'update@example.test')
         frontend = self.origin / 'frontend'
@@ -92,7 +92,7 @@ class LocalUpdateTest(unittest.TestCase):
         self.manifest = {
             'azurpilot_commit': self.old,
             'azurpilot_repo': str(self.origin),
-            'azurpilot_branch': 'dev',
+            'azurpilot_branch': adapter.MIRROR_CHYAN_BRANCH,
             'hot_update_mode': 'local',
             'rootfs_version': 'factory-image-1234567890',
         }
@@ -179,6 +179,125 @@ class LocalUpdateTest(unittest.TestCase):
         status = self.service.status()
         self.assertTrue(status['legacy'])
         self.assertFalse(status['localBuild'])
+
+
+class RepositoryResolutionTest(unittest.TestCase):
+    def test_sentinels_map_to_real_mirrors(self):
+        """上游国内源哨兵必须解析成真实地址，不能让 git 直接去连。"""
+        self.assertEqual(adapter.resolve_repository('git://git.pull/AzurPilot'), adapter.CNB_REPOSITORY)
+        self.assertEqual(adapter.resolve_repository('cn'), adapter.CNB_REPOSITORY)
+        self.assertEqual(adapter.resolve_repository('cnb'), adapter.CNB_REPOSITORY)
+        self.assertEqual(adapter.resolve_repository('mirrorchyan'), adapter.CNB_REPOSITORY)
+        self.assertEqual(adapter.resolve_repository('gitcode'), adapter.GITCODE_REPOSITORY)
+        self.assertEqual(adapter.resolve_repository('global'), adapter.GITHUB_REPOSITORY)
+        self.assertEqual(adapter.resolve_repository('https://example.test/repo.git'), 'https://example.test/repo.git')
+        self.assertEqual(adapter.resolve_repository(None), '')
+
+
+def mirror_chyan_module(verdict, calls=None):
+    """构造假的 deploy.mirrorchyan.client 模块，供状态查询测试注入。"""
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.folder = kwargs.get('folder')
+            self.cdk = kwargs.get('cdk')
+            self.branch = kwargs.get('branch')
+
+        def get_status(self):
+            if calls is not None:
+                calls.append(('status', self.branch))
+            return verdict
+
+        def fetch(self):
+            if calls is not None:
+                calls.append(('fetch', self.folder))
+            return True
+
+        def close(self):
+            pass
+
+    client = ModuleType('deploy.mirrorchyan.client')
+    client.MirrorChyanClient = Client
+    package = ModuleType('deploy.mirrorchyan')
+    package.client = client
+    root = ModuleType('deploy')
+    root.mirrorchyan = package
+    return {'deploy': root, 'deploy.mirrorchyan': package, 'deploy.mirrorchyan.client': client}
+
+
+class MirrorChyanTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        (self.root / 'BUILD_MANIFEST').write_text(
+            json.dumps({'hot_update_mode': 'local', 'azurpilot_commit': 'a' * 40}), encoding='utf-8'
+        )
+        service_module = SimpleNamespace(
+            AndroidUpdateService=ServiceContract,
+            frontend_deploy=SimpleNamespace(android_manifest=lambda root: {'azurpilot_commit': 'a' * 40}),
+            logger=SimpleNamespace(exception=lambda *args: None, warning=lambda *args: None),
+            atomic_write=lambda name, body: None,
+        )
+        adapter.patch_service(service_module)
+        self.service_module = service_module
+
+    def service(self, **updater):
+        options = SimpleNamespace(
+            Repository=adapter.GITHUB_REPOSITORY, Branch=adapter.MIRROR_CHYAN_BRANCH,
+            UseMirrorChyan=True, MirrorChyanCdk='cdk',
+        )
+        for key, value in updater.items():
+            setattr(options, key, value)
+        return self.service_module.AndroidUpdateService(self.root, options)
+
+    def test_behind_marks_available(self):
+        calls = []
+        with patch.dict(sys.modules, mirror_chyan_module('behind', calls)), \
+                patch.object(self.service_module.AndroidUpdateService, 'upstream_head', lambda self, force=False: ''):
+            status = self.service().status()
+        self.assertTrue(status['available'])
+        self.assertTrue(status['mirrorChyan'])
+        self.assertTrue(status['distReady'])
+        self.assertEqual(calls[0][0], 'status')
+        self.assertEqual(calls[0][1], adapter.MIRROR_CHYAN_BRANCH)
+
+    def test_uptodate_hides_the_update(self):
+        with patch.dict(sys.modules, mirror_chyan_module('uptodate')), \
+                patch.object(self.service_module.AndroidUpdateService, 'upstream_head', lambda self, force=False: ''):
+            status = self.service().status()
+        self.assertFalse(status['available'])
+        self.assertEqual(status['upstreamHead'], status['localHead'])
+
+    def test_disabled_or_missing_cdk_skips_mirror(self):
+        calls = []
+        with patch.dict(sys.modules, mirror_chyan_module('behind', calls)):
+            self.assertIsNone(self.service(UseMirrorChyan=False).mirror_chyan())
+            self.assertIsNone(self.service(MirrorChyanCdk='  ').mirror_chyan())
+        self.assertEqual(calls, [])
+
+    def test_non_master_branch_skips_mirror(self):
+        """镜像检出不是 master 时不能套用 master 的 Git Pack，否则会整树回退。"""
+        calls = []
+        with patch.dict(sys.modules, mirror_chyan_module('behind', calls)):
+            self.assertIsNone(self.service(Branch='dev').mirror_chyan())
+        self.assertEqual(calls, [])
+
+    def test_deploy_branch_overrides_manifest_branch(self):
+        """宿主同步的 deploy.yaml Branch 优先，缺失时才退回镜像构建分支。"""
+        _, branch = self.service(Branch=adapter.MIRROR_CHYAN_BRANCH).sources()
+        self.assertEqual(branch, adapter.MIRROR_CHYAN_BRANCH)
+        # 老镜像的构建分支是 dev：部署配置为空时仍要沿用它。
+        manifest = {'azurpilot_commit': 'a' * 40, 'azurpilot_branch': 'dev'}
+        with patch.object(self.service_module.frontend_deploy, 'android_manifest', lambda root: manifest):
+            _, branch = self.service(Branch='').sources()
+        self.assertEqual(branch, 'dev')
+
+    def test_sentinel_repository_resolves_to_cnb(self):
+        service = self.service(Repository='git://git.pull/AzurPilot', UseMirrorChyan=False, Branch='dev')
+        repositories, branch = service.sources()
+        self.assertEqual(branch, 'dev')
+        self.assertEqual(repositories[0], adapter.CNB_REPOSITORY)
+        self.assertNotIn('git://', ''.join(repositories))
 
 
 class ImportAdapterTest(unittest.TestCase):

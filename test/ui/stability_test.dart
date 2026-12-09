@@ -169,7 +169,294 @@ void main() {
     host.dispose();
   });
 
-  testWidgets('updates page checks and applies source hot updates', (tester) async {
+  testWidgets('runtime page keeps an indeterminate bar while total is unknown', (
+    tester,
+  ) async {
+    final host = TestHost();
+    double? progress() => tester
+        .widget<p.LinearProgressIndicator>(
+          find.byType(p.LinearProgressIndicator),
+        )
+        .value;
+    // 总字节数未知时进度为 null；旧代码据此构造 end 为 null 的 Tween，
+    // release 包会在该帧抛 "Null check operator used on a null value"。
+    // An unknown total leaves the progress null; the old code built a tween with
+    // a null end and release builds threw a null-check error on that frame.
+    host.update({
+      ...baseState(),
+      'updates': {'phase': 'downloading', 'downloadedBytes': 120},
+    });
+    await tester.pumpWidget(
+      p.PrismApp(
+        theme: lightTheme,
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => p.ViewScope(
+          size: MediaQuery.sizeOf(context),
+          isMobile: true,
+          child: child!,
+        ),
+        home: RuntimeInstallPage(host: host),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    expect(progress(), isNull);
+
+    // 总量到达后应切回可确定进度的进度条。
+    // Once the total arrives the bar becomes determinate again.
+    host.update({
+      ...baseState(),
+      'updates': {
+        'phase': 'downloading',
+        'downloadedBytes': 500,
+        'totalBytes': 1000,
+      },
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    expect(progress(), 0.5);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    host.dispose();
+  });
+
+  testWidgets('runtime page keeps the start failure reason visible', (
+    tester,
+  ) async {
+    final host = TestHost();
+    // 启动失败（如架构不匹配）只发一次性通知时，界面会退回「未运行」而看不到原因。
+    // A start failure shown only as a one-shot notice leaves the page on "not
+    // running" with no reason, so the card must keep the message.
+    host.update({
+      ...baseState(),
+      'installed': true,
+      'runtime': 'stopped',
+      'runtimeError': '当前为 x86_64 设备，但安装的是 ARM 版应用；请安装 x86_64 安装包',
+    });
+    await tester.pumpWidget(
+      p.PrismApp(
+        theme: lightTheme,
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => p.ViewScope(
+          size: MediaQuery.sizeOf(context),
+          isMobile: true,
+          child: child!,
+        ),
+        home: RuntimeInstallPage(host: host),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('请安装 x86_64 安装包'), findsOneWidget);
+
+    // 启动成功后不应再显示旧原因。
+    // A successful start drops the stale reason.
+    host.update({...baseState(), 'installed': true, 'runtime': 'running'});
+    await tester.pump();
+    expect(find.textContaining('请安装 x86_64 安装包'), findsNothing);
+
+    // 页面装好后会延时 900ms 自动返回，先走完这段时间避免遗留定时器。
+    // The page pops itself after 900ms once installed; drain that timer first.
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pumpWidget(const SizedBox.shrink());
+    host.dispose();
+  });
+
+  testWidgets('settings row mirrors the live runtime state', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(900, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final host = TestHost();
+    // 装好但没起来时必须说未运行：只看 installed 会把停止状态写成已就绪。
+    // Installed but not running must read as not running; keying off `installed`
+    // alone reported a stopped runtime as ready.
+    host.update({...baseState(), 'installed': true, 'runtime': 'stopped'});
+    await tester.pumpWidget(
+      p.PrismApp(
+        theme: lightTheme,
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => p.ViewScope(
+          size: MediaQuery.sizeOf(context),
+          isMobile: true,
+          child: child!,
+        ),
+        home: Management(host: host),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('未运行'), findsOneWidget);
+
+    host.update({...baseState(), 'installed': true, 'runtime': 'running'});
+    await tester.pump();
+    expect(find.text('运行中'), findsOneWidget);
+
+    // 下载/解包阶段只显示「更新中」，不下沉具体原因。
+    // Download and unpack phases read as updating; reasons never leak into the row.
+    host.update({
+      ...baseState(),
+      'installed': true,
+      'runtime': 'stopped',
+      'updates': {'phase': 'downloading', 'downloadedBytes': 10},
+    });
+    await tester.pump();
+    expect(find.text('更新中'), findsOneWidget);
+
+    // 失败原因写在页面里，设置项不展示长文案。
+    // Failure reasons belong to the page, not to the settings row.
+    host.update({
+      ...baseState(),
+      'installed': true,
+      'runtime': 'stopped',
+      'runtimeError': '当前为 x86_64 设备，但安装的是 ARM 版应用；请安装 x86_64 安装包',
+    });
+    await tester.pump();
+    expect(find.text('未运行'), findsOneWidget);
+    expect(find.textContaining('请安装 x86_64 安装包'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    host.dispose();
+  });
+
+  testWidgets('mirror source hides the CDK row outside MirrorChyan', (
+    tester,
+  ) async {
+    final host = TestHost();
+    // 下载渠道选 GitHub / CNB 时，Mirror酱 CDK 与本行无关，不该出现。
+    // The CDK row belongs to MirrorChyan only; GitHub/CNB must not list it.
+    host.update({
+      ...baseState(),
+      'mirrorId': 'direct',
+      'mirrorChyanEnabled': false,
+      'hasMirrorChyanCdk': true,
+    });
+    await tester.pumpWidget(
+      p.PrismApp(
+        theme: lightTheme,
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => p.ViewScope(
+          size: MediaQuery.sizeOf(context),
+          isMobile: true,
+          child: child!,
+        ),
+        home: MirrorSourceSection(host: host),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('下载渠道'), findsOneWidget);
+    expect(find.textContaining('Mirror酱 CDK'), findsNothing);
+
+    host.update({
+      ...baseState(),
+      'mirrorId': 'direct',
+      'mirrorChyanEnabled': true,
+      'hasMirrorChyanCdk': true,
+    });
+    await tester.pump();
+    expect(find.textContaining('Mirror酱 CDK'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    host.dispose();
+  });
+
+  testWidgets('runtime page states up to date instead of a hash', (tester) async {
+    final host = TestHost();
+    // 版本号是 commit hash，截断后毫无信息量；这里只应出现结论文案。
+    // The runtime version is a commit hash whose truncation means nothing, so the
+    // page must show the conclusion instead.
+    host.update({
+      ...baseState(),
+      'installed': true,
+      'runtime': 'running',
+      'checked': true,
+      'updates': {
+        'checked': true,
+        'installedRuntime': '48070e0ad7d5-84d3a3b523-2b398e5a974be696',
+      },
+    });
+    await tester.pumpWidget(
+      p.PrismApp(
+        theme: lightTheme,
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => p.ViewScope(
+          size: MediaQuery.sizeOf(context),
+          isMobile: true,
+          child: child!,
+        ),
+        home: RuntimeInstallPage(host: host),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('已是最新'), findsWidgets);
+    expect(find.textContaining('48070e0a'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pumpWidget(const SizedBox.shrink());
+    host.dispose();
+  });
+
+  testWidgets('runtime check asks before updating', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(900, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final host = TestHost();
+    final commands = <String>[];
+    Map<String, dynamic> state([Map<String, dynamic> updates = const {}]) => {
+      ...baseState(),
+      'installed': true,
+      'runtime': 'running',
+      'hotUpdate': const <String, dynamic>{},
+      'updates': updates,
+    };
+    host.update(state({'checked': true}));
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      commands.add(call.method);
+      if (call.method == 'checkUpdates') {
+        // 检查完成后才出现新版本，模拟真实先后顺序。
+        // The new version only shows up after the check, as in the real flow.
+        host.update(
+          state({'checked': true, 'runtime': 'next', 'latestRuntime': 'abc'}),
+        );
+      }
+      return 'null';
+    });
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('管理').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('运行环境').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('检查更新'));
+    await tester.pumpAndSettle();
+    expect(commands, contains('checkUpdates'));
+    expect(find.text('发现新的运行环境，是否立即更新？'), findsOneWidget);
+
+    // 取消不应触发更新。
+    // Cancelling must not start the update.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(p.AlertDialog),
+        matching: find.text('取消'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(commands, isNot(contains('updateRuntime')));
+
+    // 已有可用更新时，行内按钮直接更新。
+    // Once an update is known, the row itself applies it.
+    await tester.tap(find.text('更新 Runtime'));
+    await tester.pumpAndSettle();
+    expect(commands, contains('updateRuntime'));
+  });
+
+  testWidgets('runtime page checks and applies source hot updates', (tester) async {
     await tester.binding.setSurfaceSize(const Size(900, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final host = TestHost();
@@ -184,6 +471,7 @@ void main() {
     };
     Map<String, dynamic> state([Map<String, dynamic> hotUpdate = const {}]) => {
       ...baseState(),
+      'installed': true,
       'runtime': 'running',
       'hotUpdate': hotUpdate,
     };
@@ -196,35 +484,134 @@ void main() {
       }
       return 'null';
     });
-    await tester.pumpWidget(AzurPilot(host: host));
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
     await tester.pumpAndSettle();
     await tester.tap(find.text('管理').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('更新与镜像'));
+    await tester.tap(find.text('运行环境').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('检查热更新'));
+    await tester.tap(find.text('检查增量更新'));
     await tester.pumpAndSettle();
     expect(commands, contains('hotUpdateStatus'));
-    expect(find.text('有可用的热更新，网页将在本机编译'), findsOneWidget);
-    await tester.tap(find.text('应用热更新'));
-    await tester.pumpAndSettle();
+    // 检查发现新版本会直接弹窗询问，确认后才应用。
+    // A check that finds an update asks first; applying only happens on confirm.
+    expect(find.text('发现新的增量更新，是否立即应用？'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(p.AlertDialog),
+        matching: find.text('应用增量更新'),
+      ),
+    );
+    // 忙碌时操作行有常驻转圈动画，pumpAndSettle 永远不会收敛。
+    // Busy spinners never settle, so pump a fixed duration instead.
+    await tester.pump(const Duration(milliseconds: 300));
     expect(commands, contains('hotUpdateApply'));
-    expect(find.text('正在拉取源码'), findsOneWidget);
+    // 摘要行已删除，忙碌状态只体现在操作行。
+    // The summary row is gone; the action row alone carries the busy state.
     host.update(state({...available, 'busy': true, 'phase': 'dist'}));
-    await tester.pumpAndSettle();
-    expect(find.text('正在本机编译网页'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('正在处理增量更新'), findsOneWidget);
     host.update(state({...available, 'localBuild': false, 'distReady': false}));
     await tester.pumpAndSettle();
-    expect(
-      find.text('当前运行环境无法本地编译网页，请更新完整运行环境'),
-      findsOneWidget,
-    );
+    expect(find.text('应用增量更新'), findsNothing);
+    expect(find.text('检查增量更新'), findsOneWidget);
     host.update(state({...available, 'requiresRuntimeUpdate': true}));
     await tester.pumpAndSettle();
-    expect(find.text('依赖有变更，请更新完整运行环境'), findsOneWidget);
-    await tester.tap(find.text('应用热更新'));
+    expect(find.text('检查增量更新'), findsOneWidget);
+    // 依赖有变更时按钮回到「检查增量更新」且不可用，重复点击不应再次应用。
+    await tester.tap(find.text('检查增量更新'));
     await tester.pumpAndSettle();
     expect(commands.where((command) => command == 'hotUpdateApply'), hasLength(1));
+  });
+
+  testWidgets('runtime check waits for the asynchronously pushed verdict', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(900, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final host = TestHost();
+    const available = {
+      'enabled': true,
+      'available': true,
+      'distReady': true,
+      'localBuild': true,
+      'localHead': 'old',
+      'upstreamHead': 'new',
+    };
+    Map<String, dynamic> state([Map<String, dynamic> hotUpdate = const {}]) => {
+      ...baseState(),
+      'installed': true,
+      'runtime': 'running',
+      'hotUpdate': hotUpdate,
+    };
+    host.update(state());
+    // 真实链路里检查命令先返回，宿主随后才异步回推状态；弹窗必须等到那一步。
+    // In the real flow the command returns first and the state is pushed later,
+    // so the prompt has to wait for that push.
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      if (call.method == 'hotUpdateStatus') {
+        Future<void>.delayed(
+          const Duration(milliseconds: 200),
+          () => host.update(state(available)),
+        );
+      }
+      return 'null';
+    });
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('管理').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('运行环境').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('检查增量更新'));
+    await tester.pump();
+    expect(find.text('发现新的增量更新，是否立即应用？'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text('发现新的增量更新，是否立即应用？'), findsOneWidget);
+  });
+
+  testWidgets('runtime page one-tap reinstalls the latest runtime', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(900, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final host = TestHost();
+    final commands = <String>[];
+    host.update({
+      ...baseState(),
+      'installed': true,
+      // 卡在启动中时也应能一键重装。
+      'runtime': 'starting',
+      'hotUpdate': const <String, dynamic>{},
+    });
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      commands.add(call.method);
+      return 'null';
+    });
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('管理').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('运行环境').last);
+    // 启动中状态带常驻转圈，pumpAndSettle 无法收敛；逐帧推进入场动画。
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.ensureVisible(find.text('下载最新版重装'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.text('下载最新版重装'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      commands,
+      containsAllInOrder([
+        'stopRuntime',
+        'checkUpdates',
+        'installRuntime',
+        'startRuntime',
+      ]),
+    );
   });
 
   testWidgets('a pressed button can go busy without corrupting the widget tree', (
@@ -538,7 +925,7 @@ void main() {
         Host.channel,
         (call) async => call.method == 'device.preview.attach' ? 12 : 'null',
       );
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       for (final page in ['设备', '管理', '概览']) {
@@ -564,7 +951,7 @@ void main() {
       if (method != 'statistics.resources') return {};
       return params['resource'] == 'Oil' ? first.future : second.future;
     };
-    await tester.pumpWidget(AzurPilot(host: host));
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
     await tester.pumpAndSettle();
     await tester.tap(find.text('统计').last);
     await tester.pump();
@@ -645,7 +1032,7 @@ void main() {
         },
         _ => <String, dynamic>{},
       };
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       await tester.tap(find.text('统计').last);
       await tester.pumpAndSettle();
@@ -680,7 +1067,7 @@ void main() {
       },
       _ => <String, dynamic>{},
     };
-    await tester.pumpWidget(AzurPilot(host: host));
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
     await tester.pumpAndSettle();
     await tester.tap(find.text('配置').last);
     await tester.pumpAndSettle();
@@ -725,7 +1112,7 @@ void main() {
           sent = jsonDecode(call.arguments as String) as Map;
         return 'null';
       });
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       await tester.tap(find.text('配置').last);
       await tester.pumpAndSettle();
@@ -755,7 +1142,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final host = TestHost();
     host.state['instance'] = null;
-    await tester.pumpWidget(AzurPilot(host: host));
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
     await tester.pumpAndSettle();
     await tester.tap(find.text('配置').last);
     await tester.pumpAndSettle();
@@ -789,7 +1176,7 @@ void main() {
         },
       );
       final host = TestHost();
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       final context = tester.element(find.byType(Workspace));
       final l10n = AppLocalizations.of(context);

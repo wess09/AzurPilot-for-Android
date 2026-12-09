@@ -434,7 +434,7 @@ class _OpsiSimulatorSectionState extends State<OpsiSimulatorSection> {
   void initState() {
     super.initState();
     unawaited(_poll());
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (mounted && !busy) unawaited(_poll());
     });
   }
@@ -454,7 +454,10 @@ class _OpsiSimulatorSectionState extends State<OpsiSimulatorSection> {
         'after': 0,
       });
       if (mounted && res is Map) {
-        setState(() => data = Map<String, dynamic>.from(res));
+        final next = Map<String, dynamic>.from(res);
+        if (jsonEncode(next) != jsonEncode(data)) {
+          setState(() => data = next);
+        }
       }
     } catch (e) {
       if (mounted && data == null) setState(() => error = '$e');

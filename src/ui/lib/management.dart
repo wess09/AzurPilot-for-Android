@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -13,6 +14,7 @@ import 'fl_ui/fl_ui.dart' as fl;
 import 'host.dart';
 import 'l10n.dart';
 import 'press_buttons.dart';
+import 'runtime_install.dart';
 import 'widgets.dart';
 
 /// 管理页：按 FlClash 工具页分组导航到连接、日志、存储、主题、显示、保活、更新与 OCR 子页面。
@@ -29,6 +31,33 @@ const _mirrors = [
   ('cnb', 'Cloud Native Build'),
 ];
 
+/// 连接状态显示名；后端原始枚举不直接暴露给用户。
+/// Localizes the raw backend connection state instead of showing its enum name.
+String _connectionLabel(AppLocalizations l10n, String value) => switch (value) {
+  'connected' => l10n.overviewConnected,
+  'connecting' => l10n.connectingShort,
+  'failed' => l10n.connectionFailed,
+  'authenticationRequired' => l10n.connectionAuthRequired,
+  _ => l10n.notConnectedShort,
+};
+
+/// 运行环境副标题只给三个最简状态：未运行 / 更新中 / 运行中，具体原因留到页面里。
+/// The runtime row keeps three plain states only: not running, updating, running.
+/// Reasons stay on the runtime page instead of overflowing the row.
+String _runtimeSubtitle(AppLocalizations l10n, Host host) {
+  if (host.state['installed'] != true) return l10n.installRuntime;
+  final updates = dataMap(host.state['updates']);
+  final phase = '${updates['phase'] ?? ''}'.trim();
+  final updating = phase == 'downloading' ||
+      phase == 'unpacking' ||
+      '${host.state['installation'] ?? ''}' == 'Extracting' ||
+      updates['busy'] == true;
+  if (updating) return l10n.statusUpdating;
+  return '${host.state['runtime'] ?? ''}' == 'running'
+      ? l10n.statusRunning
+      : l10n.statusNotRunning;
+}
+
 /// 镜像显示名;Mirror酱 的品牌译名由调用方按语言传入。
 String _mirrorDisplayLabel(String id, {bool mirrorChyan = false, String? chyanLabel}) {
   if (mirrorChyan) return chyanLabel ?? 'Mirror酱';
@@ -40,9 +69,25 @@ String _mirrorDisplayLabel(String id, {bool mirrorChyan = false, String? chyanLa
 
 class _ManagementState extends State<Management> {
   Host get host => widget.host;
+  String? _lastSignature;
+
+  /// 管理页根节点只依赖这些字段；子页面各自监听宿主状态。
+  /// Only these fields affect the root; child pages listen on their own.
+  String _signature() => jsonEncode({
+    for (final key in const <String>[
+      'connection', 'connectionError', 'installed', 'installation', 'updates',
+      'runtime', 'busy', 'mirrorId', 'mirrorChyanEnabled', 'localeTag',
+      'name', 'target', 'keepalive', 'ocrConfig', 'topics',
+    ])
+      key: host.state[key],
+  });
 
   void _onHostChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final signature = _signature();
+    if (signature == _lastSignature) return;
+    _lastSignature = signature;
+    setState(() {});
   }
 
   @override
@@ -80,10 +125,12 @@ class _ManagementState extends State<Management> {
     final mirrorId = '${host.state['mirrorId'] ?? 'direct'}';
     final mirrorChyan = host.state['mirrorChyanEnabled'] == true;
     final localeTag = '${host.state['localeTag'] ?? 'system'}';
-    final connName = '${host.state['name'] ?? AppLocalizations.of(context).localDevice}';
+    final connName = host.local
+        ? l10n.localDevice
+        : '${host.state['name'] ?? l10n.localDevice}';
     final connLabel = host.connected
-        ? '$connName · ${AppLocalizations.of(context).overviewConnected}'
-        : '$connName · ${host.state['connection'] ?? AppLocalizations.of(context).notConnectedShort}';
+        ? '$connName · ${l10n.overviewConnected}'
+        : '$connName · ${_connectionLabel(l10n, '${host.state['connection'] ?? 'disconnected'}')}';
 
     return fl.Scaffold(
       title: l10n.manageTitle,
@@ -114,6 +161,23 @@ class _ManagementState extends State<Management> {
           p.generateSection(
             title: AppLocalizations.of(context).settingsLabel,
             items: [
+              if (host.local)
+                fl.ListItem.open(
+                  leading: const Icon(Icons.download_for_offline_outlined, size: 20),
+                  title: Text(AppLocalizations.of(context).runtimeLabel),
+                  subtitle: Text(
+                    _runtimeSubtitle(AppLocalizations.of(context), host),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  builder: (_) => RuntimeInstallPage(
+                    host: host,
+                    autoStart:
+                        host.state['installed'] != true &&
+                        host.state['installation'] != 'Extracting' &&
+                        dataMap(host.state['updates'])['busy'] != true,
+                  ),
+                ),
               fl.ListItem<String>.options(
                 leading: const Icon(Icons.translate_rounded, size: 20),
                 title: Text(AppLocalizations.of(context).language),
@@ -188,6 +252,24 @@ class _ConnectionsSubPage extends StatelessWidget {
   const _ConnectionsSubPage({required this.host});
   final Host host;
 
+  Future<void> _copyInfo(BuildContext context, String value) async {
+    if (value.trim().isEmpty) return;
+    final l10n = AppLocalizations.of(context);
+    var message = l10n.infoCopied;
+    var ok = true;
+    try {
+      await copyTextToClipboard(value);
+    } catch (_) {
+      ok = false;
+      message = l10n.clipboardUnavailable;
+    }
+    if (!context.mounted) return;
+    p.BannerHost.maybeOf(context)?.show(
+      message,
+      level: ok ? p.BannerLevel.info : p.BannerLevel.error,
+    );
+  }
+
   Future<void> _scan(BuildContext context) async {
     final granted = await Host.channel.invokeMethod<bool>('camera.permission');
     if (!context.mounted || granted != true) return;
@@ -224,12 +306,39 @@ class _ConnectionsSubPage extends StatelessWidget {
                       size: 20,
                       color: host.connected ? cs.primary : cs.outline,
                     ),
-                    title: Text('${host.state['name'] ?? AppLocalizations.of(context).localDevice}'),
-                    subtitle: Text('${host.state['connection'] ?? 'disconnected'}'),
-                    trailing: DashChip(
-                      label: host.connected ? AppLocalizations.of(context).overviewConnected : AppLocalizations.of(context).notConnectedShort,
-                      tone: host.connected ? DashChipTone.ok : DashChipTone.idle,
-                      dot: true,
+                    title: Text(
+                      host.local
+                          ? AppLocalizations.of(context).localDevice
+                          : '${host.state['name'] ?? AppLocalizations.of(context).localDevice}',
+                    ),
+                    subtitle: Text(
+                      _connectionLabel(
+                        AppLocalizations.of(context),
+                        '${host.state['connection'] ?? 'disconnected'}',
+                      ),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: DashChip(
+                            label: host.connected ? AppLocalizations.of(context).overviewConnected : AppLocalizations.of(context).notConnectedShort,
+                            tone: host.connected ? DashChipTone.ok : DashChipTone.idle,
+                            dot: true,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        AppIconButton(
+                          icon: const Icon(Icons.copy_rounded, size: 18),
+                          tooltip: AppLocalizations.of(context).copy,
+                          onPressed: () => unawaited(
+                            _copyInfo(
+                              context,
+                              '${host.state['target'] ?? ''}',
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   fl.ListItem(
@@ -272,15 +381,30 @@ class _ConnectionsSubPage extends StatelessWidget {
                         subtitle: Text(
                           target['active'] == true ? AppLocalizations.of(context).connectedNow : AppLocalizations.of(context).tapToConnect,
                         ),
-                        trailing: AppTextButton(
-                          onPressed: host.state['busy'] == true
-                              ? null
-                              : () => unawaited(
-                                  host.command('forgetTarget', {
-                                    'id': target['id'],
-                                  }),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AppIconButton(
+                              icon: const Icon(Icons.copy_rounded, size: 18),
+                              tooltip: AppLocalizations.of(context).copy,
+                              onPressed: () => unawaited(
+                                _copyInfo(
+                                  context,
+                                  '${target['entry'] ?? ''}',
                                 ),
-                          child: Text(AppLocalizations.of(context).remove),
+                              ),
+                            ),
+                            AppTextButton(
+                              onPressed: host.state['busy'] == true
+                                  ? null
+                                  : () => unawaited(
+                                      host.command('forgetTarget', {
+                                        'id': target['id'],
+                                      }),
+                                    ),
+                              child: Text(AppLocalizations.of(context).remove),
+                            ),
+                          ],
                         ),
                         onTap: host.state['busy'] == true
                             ? null
@@ -1186,51 +1310,6 @@ class _UpdatesSubPage extends StatelessWidget {
       listenable: host,
       builder: (context, _) {
         final updates = dataMap(host.state['updates']);
-        final hotUpdate = dataMap(host.state['hotUpdate']);
-        final l10n = AppLocalizations.of(context);
-        final hotUpdateRunning = hotUpdate['busy'] == true;
-        final hotUpdateBusy = hotUpdateRunning || hotUpdate['hostBusy'] == true;
-        final canCheckHotUpdate = host.state['runtime'] == 'running' &&
-            hotUpdate['hostBusy'] != true &&
-            updates['busy'] != true &&
-            host.state['busy'] != true;
-        final hotUpdateFullRequired = hotUpdate['requiresRuntimeUpdate'] == true;
-        final hotUpdateLocalBuild = hotUpdate['localBuild'] == true;
-        final hotUpdateAvailable = hotUpdate['available'] == true &&
-            hotUpdate['enabled'] == true &&
-            hotUpdate['distReady'] == true &&
-            !hotUpdateRunning &&
-            !hotUpdateFullRequired;
-        final hotUpdateSummary = switch (hotUpdate) {
-          _ when hotUpdateRunning => switch (hotUpdate['phase']) {
-            'git' => l10n.hotUpdateFetching,
-            'dist' => hotUpdateLocalBuild
-                ? l10n.hotUpdateCompilingLocally
-                : l10n.hotUpdateBuilding,
-            'manifest' || 'reload' => l10n.hotUpdateRestarting,
-            _ => l10n.hotUpdateWorking,
-          },
-          _ when hotUpdateBusy => l10n.hotUpdateWorking,
-          _ when host.state['runtime'] != 'running' =>
-            l10n.hotUpdateRuntimeRequired,
-          _ when hotUpdateFullRequired => l10n.hotUpdateFullRequired,
-          _ when hotUpdateAvailable => hotUpdateLocalBuild
-              ? l10n.hotUpdateAvailableLocal
-              : l10n.hotUpdateAvailable,
-          {'enabled': false} => l10n.hotUpdateUnsupported,
-          {'upstreamHead': final String head, 'localHead': final String local}
-              when head == local => l10n.hotUpdateLatest,
-          {'upstreamHead': String(), 'distReady': false} =>
-            l10n.hotUpdateLocalBuildUnavailable,
-          _ => l10n.hotUpdateSummary,
-        };
-        final hotUpdateError = (hotUpdate['error'] as String?)?.trim();
-        final mirrorId = '${host.state['mirrorId'] ?? 'direct'}';
-        final mirrorChyan = host.state['mirrorChyanEnabled'] == true;
-        final autoHour = dataNumber(
-          host.state['autoUpdateHour'],
-          4,
-        ).toInt().clamp(0, 23);
         final cs = p.Theme.of(context).colorScheme;
         return fl.Scaffold(
           title: AppLocalizations.of(context).updatesMirrorsSection,
@@ -1249,27 +1328,12 @@ class _UpdatesSubPage extends StatelessWidget {
                     ),
                   ),
                   fl.ListItem(
-                    title: const Text('Runtime'),
-                    trailing: Text(
-                      '${updates['latestRuntime'] ?? (updates['checked'] == true ? AppLocalizations.of(context).upToDate : AppLocalizations.of(context).notChecked)}',
-                      style: TextStyle(color: cs.onSurfaceVariant),
-                    ),
-                  ),
-                  fl.ListItem(
                     leading: const Icon(Icons.system_update_alt_rounded, size: 20),
                     title: Text(AppLocalizations.of(context).checkUpdates),
                     onTap: host.state['busy'] == true
                         ? null
                         : () => unawaited(host.command('checkUpdates')),
                   ),
-                  if (updates['runtime'] != null && host.local)
-                    fl.ListItem(
-                      leading: const Icon(Icons.download_rounded, size: 20),
-                      title: Text(AppLocalizations.of(context).updateRuntime('${updates['runtime']}')),
-                      onTap: hotUpdateBusy
-                          ? null
-                          : () => unawaited(host.command('updateRuntime')),
-                    ),
                   if (updates['app'] != null)
                     fl.ListItem(
                       leading: const Icon(Icons.install_mobile_rounded, size: 20),
@@ -1284,86 +1348,10 @@ class _UpdatesSubPage extends StatelessWidget {
                     ),
                 ],
               ),
-              if (host.local) ...[
-                const SizedBox(height: 14),
-                p.generateSection(
-                  title: l10n.hotUpdate,
-                  footer: hotUpdateError?.isNotEmpty == true
-                      ? hotUpdateError
-                      : null,
-                  items: [
-                    fl.ListItem(
-                      title: Text(hotUpdateSummary),
-                      subtitle: hotUpdateAvailable
-                          ? Text(
-                              '${hotUpdate['localHead'] ?? '—'} → '
-                              '${hotUpdate['upstreamHead'] ?? '—'}',
-                            )
-                          : null,
-                    ),
-                    fl.ListItem(
-                      title: Text(l10n.hotUpdateCheck),
-                      onTap: canCheckHotUpdate
-                          ? () => unawaited(host.command('hotUpdateStatus'))
-                          : null,
-                    ),
-                    fl.ListItem(
-                      title: Text(l10n.hotUpdateApply),
-                      onTap: canCheckHotUpdate && hotUpdateAvailable
-                          ? () => unawaited(host.command('hotUpdateApply'))
-                          : null,
-                    ),
-                    fl.ListItem.toggle(
-                      title: Text(l10n.hotUpdateAuto),
-                      value: host.state['autoHotUpdateEnabled'] == true,
-                      onChanged: (value) => unawaited(
-                        host.command('setReleaseSource', {
-                          'autoHotUpdateEnabled': value,
-                        }),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
               const SizedBox(height: 14),
-              p.generateSection(
-                title: AppLocalizations.of(context).downloadChannel,
-                items: [
-                  fl.ListItem.open(
-                    leading: const Icon(Icons.public_rounded, size: 20),
-                    title: Text(AppLocalizations.of(context).oobeMirrorSource),
-                    subtitle: Text(
-                      _mirrorDisplayLabel(mirrorId, mirrorChyan: mirrorChyan, chyanLabel: AppLocalizations.of(context).oobeMirrorChyan),
-                    ),
-                    builder: (_) => _MirrorPickerSubPage(host: host),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              p.generateSection(
-                title: AppLocalizations.of(context).autoCheck,
-                items: [
-                  fl.ListItem.toggle(
-                    leading: const Icon(Icons.schedule_rounded, size: 20),
-                    title: Text(AppLocalizations.of(context).dailyCheckUpdates),
-                    value: host.state['autoUpdateEnabled'] == true,
-                    onChanged: (v) => unawaited(
-                      host.command('setReleaseSource', {
-                        'autoUpdateEnabled': v,
-                      }),
-                    ),
-                  ),
-                  fl.ListItem<int>.options(
-                    title: Text(AppLocalizations.of(context).checkTime),
-                    options: List<int>.generate(24, (i) => i),
-                    value: autoHour,
-                    textBuilder: (h) => '$h:00',
-                    onChanged: (h) => unawaited(
-                      host.command('setReleaseSource', {'autoUpdateHour': h}),
-                    ),
-                  ),
-                ],
-              ),
+              // 自动检查属于运行环境的更新节拍，已随「版本与检查」一起移到运行环境页。
+              // Auto checking is part of the runtime update cadence and moved there.
+              MirrorSourceSection(host: host),
             ],
           ),
         );
@@ -1372,31 +1360,50 @@ class _UpdatesSubPage extends StatelessWidget {
   }
 }
 
-class _MirrorPickerSubPage extends StatelessWidget {
-  const _MirrorPickerSubPage({required this.host});
+/// Mirror酱 CDK 的购买入口。
+const _mirrorChyanSite =
+    'https://mirrorchyan.com/zh/get-start?source=azurpilot_for_android';
+
+/// 弹出 Mirror酱 CDK 输入框，供镜像下拉选择与管理入口复用。
+/// Opens the MirrorChyan CDK dialog, shared by the mirror picker and CDK row.
+Future<void> openMirrorCdkDialog(BuildContext context, Host host) async {
+  final l10n = AppLocalizations.of(context);
+  final value = await p.showFloatingDialog<String>(
+    context: Navigator.of(context, rootNavigator: true).context,
+    child: CdkDialog(
+      title: l10n.oobeMirrorCdk,
+      hintText: host.state['hasMirrorChyanCdk'] == true
+          ? l10n.cdkInputNew
+          : l10n.cdkInputPlaceholder,
+      tip: l10n.oobeMirrorCdkTip,
+      getLabel: l10n.oobeMirrorCdkGet,
+      onGet: () => unawaited(host.openUrl(_mirrorChyanSite)),
+    ),
+  );
+  if (value == null) return;
+  await host.command('setReleaseSource', {
+    'mirrorChyanEnabled': true,
+    'mirrorChyanCdk': value.trim(),
+  });
+}
+
+/// 下载镜像源下拉列表 + Mirror酱 CDK 管理，更新页与运行环境页共用。
+/// Download mirror dropdown plus MirrorChyan CDK management, shared by pages.
+class MirrorSourceSection extends StatelessWidget {
+  const MirrorSourceSection({super.key, required this.host});
   final Host host;
 
-  /// Mirror酱 CDK 的购买入口。
-  static const _mirrorChyanSite =
-      'https://mirrorchyan.com/zh/get-start?source=azurpilot_for_android';
-
-  Future<void> _openCdkDialog(BuildContext context) async {
-    final value = await p.showFloatingDialog<String>(
-      context: Navigator.of(context, rootNavigator: true).context,
-      child: CdkDialog(
-        title: AppLocalizations.of(context).oobeMirrorCdk,
-        hintText: host.state['hasMirrorChyanCdk'] == true
-            ? AppLocalizations.of(context).cdkInputNew
-            : AppLocalizations.of(context).cdkInputPlaceholder,
-        tip: AppLocalizations.of(context).oobeMirrorCdkTip,
-        getLabel: AppLocalizations.of(context).oobeMirrorCdkGet,
-        onGet: () => unawaited(host.openUrl(_mirrorChyanSite)),
-      ),
-    );
-    if (!context.mounted || value == null) return;
+  Future<void> _select(BuildContext context, String id) async {
+    if (id == 'mirrorchyan') {
+      await host.command('setReleaseSource', {'mirrorChyanEnabled': true});
+      if (host.state['hasMirrorChyanCdk'] != true && context.mounted) {
+        await openMirrorCdkDialog(context, host);
+      }
+      return;
+    }
     await host.command('setReleaseSource', {
-      'mirrorChyanEnabled': true,
-      'mirrorChyanCdk': value.trim(),
+      'mirrorId': id,
+      'mirrorChyanEnabled': false,
     });
   }
 
@@ -1405,119 +1412,183 @@ class _MirrorPickerSubPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: host,
       builder: (context, _) {
+        final l10n = AppLocalizations.of(context);
         final mirrorId = '${host.state['mirrorId'] ?? 'direct'}';
         final mirrorChyan = host.state['mirrorChyanEnabled'] == true;
         final hasCdk = host.state['hasMirrorChyanCdk'] == true;
-        final cs = p.Theme.of(context).colorScheme;
-        return fl.Scaffold(
-          title: AppLocalizations.of(context).oobeMirrorSource,
-          body: ListView(
-            padding: fl.pageListPadding(context),
-            children: [
-              p.generateSection(
-                items: [
-                  for (final mirror in _mirrors)
-                    fl.ListItem(
-                      leading: !mirrorChyan && mirrorId == mirror.$1
-                          ? Icon(Icons.check_rounded, size: 18, color: cs.primary)
-                          : const SizedBox(width: 18),
-                      title: Text(mirror.$2),
-                      onTap: host.state['busy'] == true
-                          ? null
-                          : () => unawaited(
-                              host.command('setReleaseSource', {
-                                'mirrorId': mirror.$1,
-                                'mirrorChyanEnabled': false,
-                              }),
-                            ),
-                    ),
-                  fl.ListItem(
-                    leading: mirrorChyan
-                        ? Icon(Icons.check_rounded, size: 18, color: cs.primary)
-                        : const SizedBox(width: 18),
-                    title: Text(AppLocalizations.of(context).oobeMirrorChyan),
-                    subtitle: Text(hasCdk ? AppLocalizations.of(context).cdkSetShort : AppLocalizations.of(context).oobeMirrorCdkUnset),
-                    onTap: host.state['busy'] == true
-                        ? null
-                        : () {
-                            unawaited(
-                              host.command('setReleaseSource', {
-                                'mirrorChyanEnabled': true,
-                              }),
-                            );
-                            if (!hasCdk) {
-                              unawaited(_openCdkDialog(context));
-                            }
-                          },
-                  ),
-                ],
+        return p.generateSection(
+          title: l10n.downloadChannel,
+          items: [
+            fl.ListItem<String>.options(
+              leading: const Icon(Icons.public_rounded, size: 20),
+              title: Text(l10n.oobeMirrorSource),
+              options: const ['direct', 'cnb', 'mirrorchyan'],
+              value: mirrorChyan ? 'mirrorchyan' : mirrorId,
+              textBuilder: (id) => switch (id) {
+                'cnb' => 'Cloud Native Build',
+                'mirrorchyan' => l10n.oobeMirrorChyan,
+                _ => 'GitHub',
+              },
+              onChanged: (id) => unawaited(_select(context, id)),
+            ),
+            // CDK 只属于 Mirror酱；选 GitHub / CNB 时不要多出一行无关入口。
+            // The CDK row only applies to MirrorChyan; GitHub/CNB must not show it.
+            if (mirrorChyan)
+              fl.ListItem(
+                leading: const Icon(Icons.key_rounded, size: 20),
+                title: Text(hasCdk ? l10n.cdkUpdateClear : l10n.cdkSet),
+                onTap: () => unawaited(openMirrorCdkDialog(context, host)),
               ),
-              if (mirrorChyan || hasCdk) ...[
-                const SizedBox(height: 14),
-                p.generateSection(
-                  items: [
-                    fl.ListItem(
-                      leading: const Icon(Icons.key_rounded, size: 20),
-                      title: Text(hasCdk ? AppLocalizations.of(context).cdkUpdateClear : AppLocalizations.of(context).cdkSet),
-                      onTap: () => unawaited(_openCdkDialog(context)),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
+          ],
         );
       },
     );
   }
 }
 
-class _OcrSubPage extends StatelessWidget {
+class _OcrSubPage extends StatefulWidget {
   const _OcrSubPage({required this.host});
   final Host host;
 
   @override
+  State<_OcrSubPage> createState() => _OcrSubPageState();
+}
+
+class _OcrSubPageState extends State<_OcrSubPage> {
+  Map<String, dynamic>? diagnostics;
+  bool busy = false;
+  int generation = 0;
+
+  Future<void> _runDiagnostics({bool retry = false}) async {
+    final current = ++generation;
+    if (!mounted) return;
+    setState(() {
+      busy = true;
+      diagnostics = null;
+    });
+    try {
+      final result = requireDataMap(
+        await widget.host.call('ocrDiagnose', {'retry': retry}),
+      );
+      if (!mounted || current != generation) return;
+      setState(() => diagnostics = result);
+    } catch (error) {
+      if (!mounted || current != generation) return;
+      p.BannerHost.maybeOf(context)?.show(
+        '$error',
+        level: p.BannerLevel.error,
+      );
+    } finally {
+      if (mounted && current == generation) setState(() => busy = false);
+    }
+  }
+
+  String _statusLabel(AppLocalizations l10n) {
+    final status = diagnostics?['status'];
+    final reason = diagnostics?['reason'];
+    return switch (status) {
+      'passed' => l10n.ocrDiagnosticsPassed,
+      'fallback' => l10n.ocrBackendFallback,
+      'skipped' when reason == 'htp_unsupported_in_build' => l10n.ocrHtpUnsupported,
+      'skipped' => l10n.ocrDiagnosticsSkipped,
+      'failed' => l10n.ocrDiagnosticsFailed,
+      _ => l10n.testSampleOcr,
+    };
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: host,
+      listenable: widget.host,
       builder: (context, _) {
-        final ocrConfig = dataMap(host.state['ocrConfig']);
+        final l10n = AppLocalizations.of(context);
+        final ocrConfig = dataMap(widget.host.state['ocrConfig']);
         final threads = dataNumber(ocrConfig['threads']).toInt();
         final threadVal = const {0, 2, 4, 6}.contains(threads) ? threads : 0;
         final precision = '${ocrConfig['precision'] ?? 'normal'}';
         final precVal = const {'normal', 'low', 'high'}.contains(precision)
             ? precision
             : 'normal';
+        final requested = ocrConfig['hardwareAccelerationRequested'] == true;
+        final active = diagnostics?['activeBackend'] ?? l10n.ocrBackendCpu;
+        final model = '${diagnostics?['model'] ?? ''}';
+        final shortModel = model.length > 8 ? model.substring(0, 8) : model;
 
         return fl.Scaffold(
-          title: AppLocalizations.of(context).ocrEngine,
+          title: l10n.ocrEngine,
           body: ListView(
             padding: fl.pageListPadding(context),
             children: [
               p.generateSection(
-                title: AppLocalizations.of(context).mnnStrategy,
+                title: l10n.mnnStrategy,
                 items: [
                   fl.ListItem<int>.options(
-                    title: Text(AppLocalizations.of(context).inferenceThreads),
+                    title: Text(l10n.inferenceThreads),
                     options: const [0, 2, 4, 6],
                     value: threadVal,
-                    textBuilder: (t) => t == 0 ? AppLocalizations.of(context).autoThreads : AppLocalizations.of(context).nThreads(t),
+                    textBuilder: (t) => t == 0 ? l10n.autoThreads : l10n.nThreads(t),
                     onChanged: (t) => unawaited(
-                      host.command('setOcrConfig', {'threads': t}),
+                      widget.host.command('setOcrConfig', {'threads': t}),
                     ),
                   ),
                   fl.ListItem<String>.options(
-                    title: Text(AppLocalizations.of(context).inferencePrecision),
+                    title: Text(l10n.inferencePrecision),
                     options: const ['normal', 'low', 'high'],
                     value: precVal,
                     textBuilder: (p) => switch (p) {
-                      'low' => AppLocalizations.of(context).fp16Label,
-                      'high' => AppLocalizations.of(context).highPrecision,
-                      _ => AppLocalizations.of(context).stdPrecision,
+                      'low' => l10n.fp16Label,
+                      'high' => l10n.highPrecision,
+                      _ => l10n.stdPrecision,
                     },
                     onChanged: (p) => unawaited(
-                      host.command('setOcrConfig', {'precision': p}),
+                      widget.host.command('setOcrConfig', {'precision': p}),
                     ),
+                  ),
+                  fl.ListItem.toggle(
+                    title: Text(l10n.ocrHardwareAcceleration),
+                    subtitle: Text(l10n.ocrHardwareAccelerationDesc),
+                    value: requested,
+                    onChanged: (v) => unawaited(
+                      widget.host.command('setOcrConfig', {
+                        'hardwareAcceleration': v,
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              p.generateSection(
+                title: l10n.ocrDiagnostics,
+                footer: l10n.ocrBackendFallback,
+                items: [
+                  fl.ListItem(
+                    title: Text(l10n.ocrActiveBackend),
+                    trailing: Text('$active'),
+                  ),
+                  fl.ListItem(
+                    title: Text(_statusLabel(l10n)),
+                    subtitle: diagnostics == null
+                        ? null
+                        : Text(
+                            '${l10n.ocrDiagnosticsSummary(
+                              '$active',
+                              requested ? l10n.ocrHardwareAcceleration : l10n.ocrBackendCpu,
+                            )}\n${l10n.ocrDiagnosticsDetail(
+                              shortModel,
+                              dataNumber(diagnostics?['elapsedMs']).toStringAsFixed(1),
+                            )}',
+                          ),
+                    trailing: busy
+                        ? Text(l10n.ocrDiagnosticsRunning)
+                        : AppIconButton(
+                            tooltip: diagnostics == null
+                                ? l10n.testSampleOcr
+                                : l10n.ocrRetryDiagnostics,
+                            icon: const Icon(Icons.refresh_rounded, size: 20),
+                            onPressed: () => unawaited(
+                              _runDiagnostics(retry: diagnostics != null),
+                            ),
+                          ),
                   ),
                 ],
               ),

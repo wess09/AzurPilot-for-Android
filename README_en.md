@@ -24,7 +24,7 @@ This repository is forked from [ALAS-AOS](https://github.com/Shinarin/ALAS-AOS),
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=flat-square" alt="License: AGPL-3.0"></a>
   <a href="https://developer.android.com/about/versions/pie"><img src="https://img.shields.io/badge/Platform-Android%209.0%2B%20(API%2028%2B)-3DDC84.svg?style=flat-square&logo=android&logoColor=white" alt="Platform: Android 9.0+"></a>
   <a href="https://en.wikipedia.org/wiki/AArch64"><img src="https://img.shields.io/badge/Architecture-ARM64--v8a%20%2F%20x86__64-E10098.svg?style=flat-square&logo=arm&logoColor=white" alt="Arch: ARM64"></a>
-  <a href="https://ubuntu.com/"><img src="https://img.shields.io/badge/Runtime-Ubuntu%2024.04%20LTS-E95420.svg?style=flat-square&logo=ubuntu&logoColor=white" alt="Runtime: Ubuntu 24.04"></a>
+  <a href="https://www.debian.org/"><img src="https://img.shields.io/badge/Runtime-Debian%2013-A81D33.svg?style=flat-square&logo=debian&logoColor=white" alt="Runtime: Debian 13"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.14-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python 3.14"></a>
   <a href="https://github.com/astral-sh/uv"><img src="https://img.shields.io/badge/Packaging-uv-DE5FE9.svg?style=flat-square" alt="Packaging: uv"></a>
 </p>
@@ -165,7 +165,7 @@ This repository is forked from [ALAS-AOS](https://github.com/Shinarin/ALAS-AOS),
 
 **AzurPilot for Android** is dedicated to bringing the mature, desktop-grade *Azur Lane* automation assistant directly to native Android devices.
 
-By embedding a full Linux runtime container (Ubuntu 24.04, shipped per device architecture as arm64-v8a and x86_64 Runtime variants) inside the APK package, coupled with lightweight PRoot container isolation, it achieves **completely Root-free** and reliable execution of CPython, hardware-accelerated OCR models, and local WebUI services. Leveraging background virtual displays, anonymous SharedMemory frame channels, and auxiliary interaction services, users can chat, play games, or work on their device's main screen without interruption while automated sortie tasks run seamlessly in the background.
+By embedding a full Linux runtime container (Debian 13, shipped per device architecture as arm64-v8a and x86_64 Runtime variants) inside the APK package, coupled with lightweight PRoot container isolation, it achieves **completely Root-free** and reliable execution of CPython, hardware-accelerated OCR models, and local WebUI services. Leveraging background virtual displays, anonymous SharedMemory frame channels, and auxiliary interaction services, users can chat, play games, or work on their device's main screen without interruption while automated sortie tasks run seamlessly in the background.
 
 ---
 
@@ -235,9 +235,9 @@ This project works closely with its related core projects; key dependencies and 
     <td width="50%" valign="top">
       <img src="https://img.shields.io/badge/Module-Deployment-0052cc?style=flat-square" alt="Tag"><br>
       <h3>Zero-Config One-Click Deployment</h3>
-      <p>The entire runtime environment (Ubuntu Base, Python 3.14, scientific computing and computer vision dependencies, pre-bundled OCR model weights, and WebUI assets) is packaged inside the APK. It unpacks automatically into the private sandbox upon initial launch—no cross-compilation setup or huge online downloads required.</p>
+      <p>The entire runtime environment (Debian Base, Python 3.14, scientific computing and computer vision dependencies, pre-bundled OCR model weights, and WebUI assets) is packaged inside the APK. It unpacks automatically into the private sandbox upon initial launch—no cross-compilation setup or huge online downloads required.</p>
       <div>
-        <img src="https://img.shields.io/badge/Builtin%20Container-Ubuntu%2024.04-orange?style=flat-square" alt="Ubuntu">
+        <img src="https://img.shields.io/badge/Builtin%20Container-Debian%2013-orange?style=flat-square" alt="Debian">
         <img src="https://img.shields.io/badge/Package%20Manager-uv%20Preconfigured-blueviolet?style=flat-square" alt="uv">
         <img src="https://img.shields.io/badge/Experience-Out%20of%20the%20Box-brightgreen?style=flat-square" alt="Ready">
       </div>
@@ -359,7 +359,7 @@ graph TD
         OCRWorker["Dedicated OCR Worker Process (:ocr)\n(LiteRT NPU / MNN HiAI / CPU Inference)"]
     end
 
-    subgraph Container ["PRoot Sandbox Layer (Ubuntu 24.04 · arm64 / x86_64)"]
+    subgraph Container ["PRoot Sandbox Layer (Debian 13 · arm64 / x86_64)"]
         PROOT["PRoot Virtualization Engine (Syscall Mapping)"]
         ENV["CPython 3.14 Runtime\n(OpenCV / RapidOCR / NumPy / uv)"]
         CORE["AzurPilot Automation Scheduling Engine"]
@@ -605,7 +605,7 @@ To maximize stability and update flexibility, the host application, Linux contai
     </td>
     <td width="33.3%" valign="top">
       <div align="center">
-        <img src="https://img.shields.io/badge/Track-Container%20Runtime%20Update-E95420?style=flat-square&logo=ubuntu&logoColor=white" alt="Runtime Track"><br>
+        <img src="https://img.shields.io/badge/Track-Container%20Runtime%20Update-A81D33?style=flat-square&logo=debian&logoColor=white" alt="Runtime Track"><br>
         <h4>Decoupled Image Hot Replacement</h4>
       </div>
       <ul>
@@ -715,7 +715,7 @@ Adaptive dark/light mode Star History chart reflecting project growth:
 ```
 
 - **Build Tooling Standards**: Android Gradle Plugin 9.x, Kotlin 2.x, Jetpack Compose Material 3.
-- **Automated Pipeline**: a matrix of native GitHub Actions runners (arm64 / x86_64) executes Ubuntu 24.04 slimming, uv dependency pre-installation, WebUI packaging, and high-ratio xz compression, publishing one artifact per architecture.
+- **Automated Pipeline**: a matrix of native GitHub Actions runners (arm64 / x86_64) executes Debian 13 slimming, uv dependency pre-installation, WebUI packaging, and high-ratio xz compression, publishing one artifact per architecture.
 - **Release Security**: Production signing keys are secured via GitHub Actions Secrets to prevent tampering.
 
 ---
@@ -726,7 +726,7 @@ Adaptive dark/light mode Star History chart reflecting project growth:
 
 | Component | License Badge | Role |
 | :--- | :--- | :--- |
-| **Ubuntu Base 24.04** | <img src="https://img.shields.io/badge/License-Canonical-lightgrey?style=flat-square" alt="Canonical"> | Per-architecture Linux container base (arm64 / amd64) |
+| **Debian 13 Base** | <img src="https://img.shields.io/badge/License-DFSG-lightgrey?style=flat-square" alt="Debian"> | Per-architecture Linux container base (arm64 / amd64) |
 | **PRoot** | <img src="https://img.shields.io/badge/License-GPL--2.0-blue?style=flat-square" alt="GPL-2.0"> | Rootless userspace syscall emulation engine |
 | **uv** | <img src="https://img.shields.io/badge/License-Apache--2.0%20%7C%20MIT-brightgreen?style=flat-square" alt="uv License"> | High-performance modern Python package manager |
 | **CPython 3.14** | <img src="https://img.shields.io/badge/License-PSF--2.0-blue?style=flat-square" alt="PSF-2.0"> | Core Python execution runtime |

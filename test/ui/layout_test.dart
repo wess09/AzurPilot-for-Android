@@ -42,7 +42,7 @@ void main() {
       tester.view.physicalSize = Size(width, 820);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(const AzurPilot());
+      await tester.pumpWidget(const AzurPilot(showStartupNotice: false));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       for (final page in ['配置', '统计', '设备', '管理', '概览']) {
@@ -66,7 +66,7 @@ void main() {
           if (call.method == 'connectSaved') sent = call;
           return 'null';
         });
-    await tester.pumpWidget(const AzurPilot());
+    await tester.pumpWidget(const AzurPilot(showStartupNotice: false));
     await tester.pumpAndSettle();
     await tester.tap(find.text('管理').last);
     await tester.pumpAndSettle();

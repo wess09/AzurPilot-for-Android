@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:prism_ui/prism_ui.dart' as p;
 import 'package:prism_ui/shapes/shapes.dart' show MaterialShapes;
 
+import 'connections.dart';
 import 'dashboard_kit.dart';
 import 'data.dart';
 import 'host.dart';
@@ -30,11 +32,16 @@ class Overview extends StatefulWidget {
   State<Overview> createState() => _OverviewState();
 }
 
+/// 跨页面切换缓存上游翻译，避免概览页重建时先回退再闪烁。
+/// Caches upstream translations across page switches to prevent fallback flashing.
+final _schemaTranslationCache = <String, Map<String, dynamic>>{};
+
 class _OverviewState extends State<Overview> {
   Map<String, dynamic>? announcement;
   Map<String, dynamic>? translations;
   bool loadingAnnouncement = false;
   String? lastTargetIdentity;
+  String? _lastOverviewSignature;
   final Set<String> _hiddenResources = <String>{};
   bool _syncedHiddenResources = false;
   int generation = 0;
@@ -47,13 +54,15 @@ class _OverviewState extends State<Overview> {
     'Gem': 'assets/resources/diamond.webp',
     'Cube': 'assets/resources/cube.webp',
     'Pt': 'assets/resources/pt.webp',
-    'ActionPoint': 'assets/resources/action_asset.webp',
+    // 对齐 WebUI：行动力用橙锚，行动力资产才用绿锚。
+    'ActionPoint': 'assets/resources/guild_coin.webp',
     'YellowCoin': 'assets/resources/supply_token.webp',
     'PurpleCoin': 'assets/resources/special_token.webp',
     'Core': 'assets/resources/core_data.webp',
     'Medal': 'assets/resources/honor_medal.webp',
     'Merit': 'assets/resources/merit.webp',
-    'GuildCoin': 'assets/resources/guild_coin.webp',
+    // 对齐 WebUI：舰团币用银锚，橙锚归行动力。
+    'GuildCoin': 'assets/resources/stamina.webp',
     'CognitiveChips': 'assets/resources/cognitive_chips.webp',
     'Stamina': 'assets/resources/stamina.webp',
   };
@@ -71,6 +80,24 @@ class _OverviewState extends State<Overview> {
     super.dispose();
   }
 
+  /// 仅把影响概览渲染的字段纳入签名，避免每次宿主事件都重建整页。
+  /// Hashes only overview inputs so unrelated host events do not rebuild the page.
+  String _overviewSignature() => jsonEncode({
+    'overview': host.overview,
+    'state': {
+      for (final key in const <String>[
+        'target', 'connected', 'connection', 'runtime', 'installation',
+        'installed', 'busy', 'updates', 'runtimeError', 'instance',
+        'instances', 'name', 'localeTag', 'oobeCompleted', 'appLockEnabled',
+        'appLockSupported', 'appLockUnlocked', 'device', 'topics',
+        'hiddenResources',
+      ])
+        key: host.state[key],
+    },
+    'announcement': announcement,
+    'translations': translations,
+  });
+
   void _onHostChanged() {
     if (!mounted) return;
     if (!_syncedHiddenResources && host.state['hiddenResources'] is List) {
@@ -79,9 +106,11 @@ class _OverviewState extends State<Overview> {
         ..clear()
         ..addAll((host.state['hiddenResources'] as List).map((e) => '$e'));
     }
-    final id =
-        '${host.state['target']}/${host.connected}/${host.state['localeTag']}';
+    final id = _translationCacheKey();
     if (id == lastTargetIdentity) {
+      final signature = _overviewSignature();
+      if (signature == _lastOverviewSignature) return;
+      _lastOverviewSignature = signature;
       setState(() {});
       return;
     }
@@ -89,14 +118,20 @@ class _OverviewState extends State<Overview> {
     generation++;
     setState(() {
       announcement = null;
-      translations = null;
+      // 有缓存时直接回填，异步刷新只会静默更新；无缓存才允许短暂回退。
+      // Prime from cache when present; only show fallback while the first fetch is in flight.
+      translations = _schemaTranslationCache[id];
       loadingAnnouncement = false;
     });
+    _lastOverviewSignature = _overviewSignature();
     if (host.connected) {
       unawaited(_loadAnnouncement());
       unawaited(_loadTranslations());
     }
   }
+
+  String _translationCacheKey() =>
+      '${host.state['target'] ?? 'local'}@${host.state['localeTag'] ?? ''}';
 
   Future<void> _loadTranslations() async {
     if (!host.connected) return;
@@ -110,11 +145,9 @@ class _OverviewState extends State<Overview> {
           request == generation &&
           res is Map &&
           res['translations'] is Map) {
-        setState(
-          () => translations = Map<String, dynamic>.from(
-            res['translations'] as Map,
-          ),
-        );
+        final value = Map<String, dynamic>.from(res['translations'] as Map);
+        _schemaTranslationCache[_translationCacheKey()] = value;
+        setState(() => translations = value);
       }
     } catch (_) {
       /* schema translations remain optional fallback */
@@ -150,6 +183,14 @@ class _OverviewState extends State<Overview> {
     final rawLabel = '${resource['label'] ?? ''}'.trim();
     if (rawLabel.isNotEmpty && rawLabel != 'name') return rawLabel;
     return rawName.isNotEmpty && rawName != 'name' ? rawName : '—';
+  }
+
+  Future<void> _scanPairQr() async {
+    final granted = await Host.channel.invokeMethod<bool>('camera.permission');
+    if (!mounted || granted != true) return;
+    await Navigator.of(context).push(
+      p.CardPageRoute<void>(builder: (_) => PairingScanner(host: host)),
+    );
   }
 
   /// 打开运行环境下载页，安装过程与进度都在那里展示。
@@ -290,22 +331,28 @@ class _OverviewState extends State<Overview> {
     final overviewStatus = '${host.overview['status'] ?? ''}';
     final running = overviewStatus == 'running';
     final runtimeState = '${host.state['runtime'] ?? ''}';
-    final runtimeStarting =
-        runtimeState == 'starting' ||
-        overviewStatus == 'starting' ||
-        host.state['connection'] == 'connecting';
+    final installation = '${host.state['installation'] ?? ''}';
+    final updatePhase = '${dataMap(host.state['updates'])['phase'] ?? ''}';
     final installed = host.state['installed'] == true;
     final busy = host.state['busy'] == true;
+    // APK 更新也复用 updates.phase；只有尚未安装时才算运行环境安装。
+    // APK updates share updates.phase; only count it as runtime install before first install.
+    final runtimeInstalling = installation == 'Extracting' ||
+        (!installed &&
+            const {'preparing', 'downloading', 'unpacking', 'installing'}
+                .contains(updatePhase));
+    final connecting = host.state['connection'] == 'connecting';
+    final runtimeStarting =
+        runtimeState == 'starting' || overviewStatus == 'starting';
     final resources = dataList(host.overview['resources']);
     final tasks = dataList(host.overview['tasks']);
     final remoteInstances = dataList(host.state['instances']);
 
     final active = running;
-    // 安装入口不该被全局 pending（例如正在等授权/连服务）挡住，否则没装好就永远点不进去。
-    // The install entry must not be blocked by unrelated pending work, or it becomes unreachable.
-    final updatesBusy = dataMap(host.state['updates'])['busy'] == true;
     VoidCallback? heroAction;
-    if (host.local && !installed) {
+    if (host.local && runtimeInstalling) {
+      heroAction = () => _openRuntimeInstall(autoStart: false);
+    } else if (host.local && !installed) {
       heroAction = _openRuntimeInstall;
     } else if (!busy && !runtimeStarting && host.connected && host.state['instance'] != null) {
       heroAction = () => host.command(running ? 'stopRunner' : 'startRunner');
@@ -313,7 +360,9 @@ class _OverviewState extends State<Overview> {
 
     final (chipLabel, chipTone) = running
         ? (l10n.statusRunning, DashChipTone.ok)
-        : (runtimeStarting || busy)
+        : runtimeInstalling
+        ? (l10n.statusInstalling, DashChipTone.warn)
+        : (runtimeStarting || busy || connecting)
         ? (l10n.statusStarting, DashChipTone.warn)
         : host.connected
         ? (l10n.statusReady, DashChipTone.ok)
@@ -324,6 +373,13 @@ class _OverviewState extends State<Overview> {
       subtitle: host.local
           ? ''
           : '${l10n.remotePrefix} · ${host.state['name']}',
+      // 扫码入口放页面顶栏右上角，避免在窄屏状态卡内挤占标题/状态。
+      // Keep the QR shortcut in the page toolbar so narrow status cards stay uncluttered.
+      trailing: CircleAction(
+        icon: Icons.qr_code_scanner_rounded,
+        onPressed: host.state['busy'] == true ? null : _scanPairQr,
+        size: 30,
+      ),
       children: [
         // 1. 状态 Hero 卡
         DashCard(
@@ -421,10 +477,16 @@ class _OverviewState extends State<Overview> {
                                     Text(
                                       running
                                           ? l10n.tapToPause
+                                          : runtimeInstalling
+                                          ? l10n.statusInstalling
                                           : host.connected
                                           ? (tasks.isEmpty
                                                 ? l10n.tapToStart
                                                 : l10n.readyWithTasks(tasks.length))
+                                          : connecting
+                                          ? (host.local
+                                              ? l10n.connectingLocalService
+                                              : l10n.connectingShort)
                                           : runtimeStarting
                                           ? l10n.connectingLocalService
                                           : l10n.waitingService,
@@ -470,32 +532,7 @@ class _OverviewState extends State<Overview> {
           ),
         ),
 
-        // 2. 本机常驻运行环境卡：未安装时进入即安装，已安装时可重新进入查看或重装。
-        // Always present on local devices: install first time, inspect or reinstall later.
-        if (host.local)
-          DashCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DashHeader(
-                  icon: Icons.download_for_offline_outlined,
-                  title: l10n.runtimeLabel,
-                ),
-                const SizedBox(height: 12),
-                AppFilledButton(
-                  // 安装进行中也可以进去看进度，脚本不该把入口锁死。
-                  // Entry stays tappable while installing so progress remains reachable.
-                  onPressed: () =>
-                      _openRuntimeInstall(autoStart: !installed && !updatesBusy),
-                  child: Text(
-                    installed ? l10n.runtimeReinstall : l10n.installRuntime,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-        // 3. 仅远程且存在多实例时显示实例切换（本机严格单实例）
+        // 2. 仅远程且存在多实例时显示实例切换（本机严格单实例）
         if (!host.local && remoteInstances.length > 1)
           DashCard(
             child: Column(

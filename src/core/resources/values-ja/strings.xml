@@ -45,6 +45,9 @@
     <string name="adb_pair_searching">ワイヤレスデバッグでペア設定コードによる設定を開いてください。</string>
     <string name="adb_pair_enter_code">この端末のポートを検出しました。システムに表示された6桁のコードをこの通知に入力してください。</string>
     <string name="adb_pair_failed">ペア設定または接続に失敗しました。システムのコード画面を開き直して再試行してください。</string>
+    <string name="update_notification_channel">バージョン更新</string>
+    <string name="update_notification_title">新しいバージョンがあります</string>
+    <string name="update_notification_body">AzurPilot %1$s が公開されました。タップしてインストールしてください。</string>
     <string name="flutter_ui_error">画面エラー</string>
     <string name="flutter_reload_ui">画面を再読み込み</string>
 </resources>

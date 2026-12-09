@@ -54,6 +54,7 @@ class UpdateManager(
     private val context: Context, private val runtime: RuntimeManager,
     private val downloader: ArtifactDownloader,
     private val preferences: HostPreferences,
+    private val notifier: UpdateNotifier = UpdateNotifier(context),
     private val releases: ReleaseClient = ReleaseClient(),
     private val mirrorChyan: MirrorChyanClient = MirrorChyanClient(),
     private val indexClient: OkHttpClient = OkHttpClient.Builder()
@@ -111,7 +112,7 @@ class UpdateManager(
                 else resource.matchesVersion(signed.version, artifact.version, artifact.sha256))
             if (matches) {
                 try {
-                    val file = downloader.download(signed.url, signed.sha256, signed.size)
+                    val file = downloader.download(signed.url, signed.sha256, signed.size, parallel = true)
                     _state.value = _state.value.copy(mirrorNotice = MirrorChyanNotice.USED)
                     return Downloaded(signed.copy(url = ""), file)
                 } catch (cancelled: CancellationException) {
@@ -157,7 +158,29 @@ class UpdateManager(
             runtimeCheck = checkSnapshot,
             needsInstallPermission = !canInstallPackages(),
         )
+        // 没有新版本时撤掉旧提醒，避免用户点进来却装不到更新。
+        // Withdraw a stale reminder when nothing newer is left to install.
+        if (availableApp != null) announce(availableApp.version) else notifier.cancel()
     } }
+
+    /**
+     * 同一版本只提醒一次，被忽略的版本不再打扰，直到出现更新的版本。
+     * A release is announced once; a skipped version stays silent until a newer one appears.
+     */
+    private suspend fun announce(version: String) {
+        val config = preferences.state.value
+        if (!config.updateNotifyEnabled) return
+        if (version == config.dismissedUpdateVersion || version == config.notifiedUpdateVersion) return
+        if (notifier.announce(version)) preferences.save(config.copy(notifiedUpdateVersion = version))
+    }
+
+    /** 用户选择「忽略此版本」后，弹窗与通知都要对该版本闭嘴。 / Skipping a version silences both the dialog and the notification. */
+    suspend fun dismiss(version: String) {
+        if (version.isBlank()) return
+        notifier.cancel()
+        val config = preferences.state.value
+        preferences.save(config.copy(dismissedUpdateVersion = version, notifiedUpdateVersion = version))
+    }
 
     /** 轻量 APK 没有内置镜像或架构不匹配时，下载本架构正式 Runtime 后安装。 */
     suspend fun installRuntime() = mutex.withLock { transaction {
@@ -204,6 +227,9 @@ class UpdateManager(
             error("请先授予「安装未知应用」权限后重试")
         }
         val artifact = requireNotNull(state.value.app) { "没有可用的应用更新" }
+        // 用户已经走进安装流程，通知栏的提醒不再有信息量。
+        // The user is already installing, so the reminder banner adds nothing.
+        notifier.cancel()
         val config = preferences.state.value
         val abi = Build.SUPPORTED_ABIS.firstOrNull()
         val archive = downloadWithAcceleration(artifact, MirrorChyanResource.updateApk(abi), config).file

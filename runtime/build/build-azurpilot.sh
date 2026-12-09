@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 构建 AzurPilot for Android rootfs（CI 由 rootfs.yml 调用，也可本地执行）。
-# Builds the AzurPilot for Android Ubuntu 24.04 PRoot rootfs with MNN KServe OCR wiring
-# and Android overlay compatibility layers.
+# Builds the AzurPilot for Android Debian 13 (trixie) PRoot rootfs with MNN KServe OCR
+# wiring and Android overlay compatibility layers.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -9,9 +9,13 @@ WORK_DIR="${WORK_DIR:-$REPO_ROOT/.tmp/azurpilot-build}"
 ROOTFS_DIR="$WORK_DIR/rootfs"
 DIST_DIR="${DIST_DIR:-$REPO_ROOT/dist}"
 SOURCE_REPO="${AZURPILOT_REPO:-https://github.com/wess09/AzurPilot.git}"
-SOURCE_BRANCH="${AZURPILOT_BRANCH:-dev}"
+# 镜像跟随上游 master 稳定分支：Mirror 酱只发布 master 的 Git Pack，
+# 本体热更与镜像同一条线才不会被换回更旧的快照。
+# Images follow upstream's master line: MirrorChyan only ships master Git packs, so
+# the hot-updated runtime stays on the same line as the image.
+SOURCE_BRANCH="${AZURPILOT_BRANCH:-master}"
 NODE_VERSION=24.21.0
-SOURCE_REF="${AZURPILOT_REF:-c49b38a1b65cc00beba1a63dc9337b1e88a694b2}"
+SOURCE_REF="${AZURPILOT_REF:-e2cf61152e2bf50919e7e370eb79fbcc60c20766}"
 TARGET_ABI="${AZURPILOT_ABI:-arm64-v8a}"
 ROOTFS_EXECUTOR="${ROOTFS_EXECUTOR:-chroot}"
 case "$ROOTFS_EXECUTOR" in
@@ -20,13 +24,20 @@ case "$ROOTFS_EXECUTOR" in
 esac
 
 case "$TARGET_ABI" in
-    arm64-v8a) UBUNTU_ARCH=arm64; HOST_ARCH=aarch64; NODE_ARCH=arm64
-        NODE_SHA256=6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2 ;;
-    x86_64) UBUNTU_ARCH=amd64; HOST_ARCH=x86_64; NODE_ARCH=x64
-        NODE_SHA256=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 ;;
+    arm64-v8a) HOST_ARCH=aarch64; NODE_ARCH=arm64
+        NODE_SHA256=6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        BASE_LAYER=sha256:48fb00926fe468d83ca04ee6775f36350d17e0f328dfcb03aadb5de0c52ae3f6 ;;
+    x86_64) HOST_ARCH=x86_64; NODE_ARCH=x64
+        NODE_SHA256=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        BASE_LAYER=sha256:40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861 ;;
     *) echo "AZURPILOT_ABI 仅支持 arm64-v8a / x86_64，收到：$TARGET_ABI" >&2; exit 1 ;;
 esac
-BASE_URL="${UBUNTU_BASE:-https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-$UBUNTU_ARCH.tar.gz}"
+# 基座使用 Debian 13 (trixie) slim：官方镜像就是单层 tar+gzip 的 rootfs，按内容摘要取用
+# 而不是按会滚动的 tag，才能保证基座内容逐字节稳定；需要临时换源时用 AZURPILOT_BASE_URL。
+# The base is Debian 13 (trixie) slim: the official image is a single tar+gzip rootfs layer,
+# fetched by content digest rather than a moving tag so the base stays byte-identical.
+# AZURPILOT_BASE_URL overrides the download location for emergencies.
+BASE_LAYER="${AZURPILOT_BASE_LAYER:-$BASE_LAYER}"
 
 if [[ $ROOTFS_EXECUTOR == chroot && $(id -u) -ne 0 ]]; then
     exec sudo -E env "PATH=$PATH" "AZURPILOT_ABI=$TARGET_ABI" bash "$0" "$@"
@@ -39,9 +50,40 @@ if [[ $ROOTFS_EXECUTOR == proot ]] && ! command -v proot >/dev/null; then
 fi
 
 mkdir -p "$WORK_DIR" "$DIST_DIR"
-BASE_ARCHIVE="$WORK_DIR/ubuntu-base.tar.gz"
-if [[ ! -s $BASE_ARCHIVE ]]; then
-    curl -fL --retry 3 "$BASE_URL" -o "$BASE_ARCHIVE"
+BASE_ARCHIVE="$WORK_DIR/debian-rootfs.tar.gz"
+if [[ ! -s $BASE_ARCHIVE ]] || ! echo "${BASE_LAYER#sha256:}  $BASE_ARCHIVE" | sha256sum -c --status; then
+    rm -f "$BASE_ARCHIVE.part"
+    if [[ -n ${AZURPILOT_BASE_URL:-} ]]; then
+        curl -fL --retry 3 "$AZURPILOT_BASE_URL" -o "$BASE_ARCHIVE.part"
+    else
+        # Docker Hub 只做匿名 token 换取与按摘要取 blob，不解析 tag，因此与 registry 排序无关。
+        # Docker Hub is only used for an anonymous token and a digest-addressed blob read,
+        # so no tag resolution is involved.
+        python3 - "$BASE_LAYER" "$BASE_ARCHIVE.part" <<'PY'
+import json
+import sys
+import urllib.request
+
+layer, target = sys.argv[1], sys.argv[2]
+token_url = ('https://auth.docker.io/token?service=registry.docker.io'
+             '&scope=repository:library/debian:pull')
+with urllib.request.urlopen(token_url, timeout=60) as response:
+    token = json.load(response)['token']
+request = urllib.request.Request(f'https://registry-1.docker.io/v2/library/debian/blobs/{layer}')
+request.add_header('Authorization', f'Bearer {token}')
+written = 0
+with urllib.request.urlopen(request, timeout=300) as response, open(target, 'wb') as stream:
+    while True:
+        chunk = response.read(256 * 1024)
+        if not chunk:
+            break
+        stream.write(chunk)
+        written += len(chunk)
+print(f'deb 基座层下载完成：{written} 字节')
+PY
+    fi
+    echo "${BASE_LAYER#sha256:}  $BASE_ARCHIVE.part" | sha256sum -c -
+    mv "$BASE_ARCHIVE.part" "$BASE_ARCHIVE"
 fi
 rm -rf -- "${ROOTFS_DIR:?}/"
 mkdir -p "$ROOTFS_DIR"
@@ -194,6 +236,12 @@ PY
 cp "$ROOTFS_DIR/opt/azurpilot/BUILD_MANIFEST" "$DIST_DIR/BUILD_MANIFEST"
 guest /bin/sh -c 'cd /opt/azurpilot && AZURPILOT_ANDROID=1 .venv/bin/python -c "import android_update; import module.api.android_update as updates; from deploy.frontend import ensure_frontend; assert android_update.tools_ready(\".\"); assert updates.AndroidUpdateService.__module__ == \"android_update\"; ensure_frontend(); print(\"LOCAL_UPDATE_OK\")"'
 
+# 上游「更新方式」契约：Mirror 酱 Git Pack 客户端、国内源哨兵与本站 overlay 的装配点
+# 一旦被上游改名，热更只会静默降级成 Git 通道，所以构建期直接失败。
+# Upstream update-method contract: fail the build when the MirrorChyan client, the
+# domestic-source sentinel, or the hot-update seams our overlay patches get renamed.
+guest /bin/sh -c 'cd /opt/azurpilot && AZURPILOT_ANDROID=1 .venv/bin/python -c "from deploy.config import GIT_OVER_CDN_REPOSITORY as sentinel, GIT_OVER_CDN_FALLBACK_REPOSITORIES as mirrors; from deploy.mirrorchyan.client import MirrorChyanClient; import android_update; import module.api.android_update as updates; assert android_update.resolve_repository(sentinel) == android_update.CNB_REPOSITORY; assert set(mirrors) == {android_update.CNB_REPOSITORY.removesuffix(\".git\"), android_update.GITCODE_REPOSITORY.removesuffix(\".git\")}; assert all(hasattr(MirrorChyanClient, name) for name in (\"fetch\", \"update\", \"get_status\", \"close\")); base = updates.AndroidUpdateService.__mro__[1]; assert all(hasattr(base, name) for name in (\"status\", \"apply\", \"_run\", \"upstream_head\", \"dist_ready\")); assert hasattr(updates.android_update_service, \"mirror_chyan\"); print(\"MIRRORCHYAN_OK\")"'
+
 tar -cJf "$DIST_DIR/frontend-${SOURCE_COMMIT}.tar.xz" -C "$ROOTFS_DIR/opt/azurpilot/frontend" dist
 ( cd "$DIST_DIR" && sha256sum "frontend-${SOURCE_COMMIT}.tar.xz" > "frontend-${SOURCE_COMMIT}.tar.xz.sha256" )
 
@@ -206,7 +254,7 @@ for d in dev dev/pts proc sys etc/resolv.conf opt/uv-cache opt/npm-cache; do
 done
 if [[ -n ${SUDO_UID:-} ]]; then
     chown -R "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" \
-        "$WORK_DIR/uv-cache" "$WORK_DIR/npm-cache" "$WORK_DIR/ubuntu-base.tar.gz" || true
+        "$WORK_DIR/uv-cache" "$WORK_DIR/npm-cache" "$WORK_DIR/debian-rootfs.tar.gz" || true
 fi
 rm -rf "$ROOTFS_DIR/opt/uv-cache" "$ROOTFS_DIR/opt/npm-cache" "$ROOTFS_DIR/root/.cache" "$ROOTFS_DIR/var/lib/apt/lists"/*
 find "$ROOTFS_DIR" -type d -name __pycache__ -prune -exec rm -rf {} +

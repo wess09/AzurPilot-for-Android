@@ -2,11 +2,18 @@
 # Factory seed of upstream deploy config installed to /opt/azurpilot/config/deploy.yaml.
 Deploy:
   Git:
+    # 宿主「下载渠道」会覆盖 Repository 与 Branch：国内源用哨兵 git://git.pull/AzurPilot，
+    # Mirror 酱则把分支对齐到 master（它只发布 master 的 Git Pack）。
+    # The host download channel overrides Repository and Branch: the sentinel
+    # git://git.pull/AzurPilot means domestic mirrors, MirrorChyan aligns to master.
     Repository: https://github.com/wess09/AzurPilot.git
-    Branch: dev
+    Branch: master
     GitExecutable: /usr/bin/git
     GitProxy: null
     SSLVerify: true
+    # 由宿主随 CDK 一起同步；未启用时保持 false。 / Synced by the host together with the CDK.
+    UseMirrorChyan: false
+    MirrorChyanCdk: null
   Python:
     PythonExecutable: ./.venv/bin/python
     PypiMirror: https://pypi.org/simple

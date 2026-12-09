@@ -124,7 +124,7 @@ void main() {
         tester.view.devicePixelRatio = 1;
 
         final host = _DeviceTestHost(_deviceState(local: true));
-        await tester.pumpWidget(AzurPilot(host: host));
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('设备').last);
@@ -202,7 +202,7 @@ void main() {
           'overview': {'status': 'running'},
         },
       });
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       expect(orientations, [
         ['DeviceOrientation.portraitUp'],
@@ -295,7 +295,7 @@ void main() {
           },
         ),
       );
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       await tester.tap(find.text('设备').last);
       await tester.pumpAndSettle();
@@ -330,7 +330,7 @@ void main() {
           throw PlatformException(code: 'pending', message: '请在游戏中确认退出');
         return null;
       };
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       await tester.tap(find.text('设备').last);
       await tester.pumpAndSettle();
@@ -372,7 +372,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final host = _DeviceTestHost(_deviceState(local: true));
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       await tester.tap(find.text('设备').last);
       await tester.pumpAndSettle();
@@ -409,7 +409,7 @@ void main() {
       final disconnectedHost = _DeviceTestHost(
         _deviceState(local: false, connected: false, instance: null),
       );
-      await tester.pumpWidget(AzurPilot(host: disconnectedHost));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: disconnectedHost));
       await tester.pumpAndSettle();
       await tester.tap(find.text('设备').last);
       await tester.pumpAndSettle();
@@ -439,7 +439,11 @@ void main() {
       };
 
       await tester.pumpWidget(
-        AzurPilot(key: const ValueKey('remote_connected'), host: connectedHost),
+        AzurPilot(
+        showStartupNotice: false,
+        key: const ValueKey('remote_connected'),
+        host: connectedHost,
+      ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('设备').last);

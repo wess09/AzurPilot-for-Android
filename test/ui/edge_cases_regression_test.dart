@@ -579,7 +579,7 @@ void main() {
           return <String, dynamic>{};
         };
 
-        await tester.pumpWidget(AzurPilot(host: host));
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
         await tester.pumpAndSettle();
         await tester.tap(find.text('统计').last);
         await tester.pumpAndSettle();
@@ -676,7 +676,7 @@ void main() {
           return <String, dynamic>{};
         };
 
-        await tester.pumpWidget(AzurPilot(host: host));
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
         await tester.pumpAndSettle();
         await tester.tap(find.text('统计').last);
         await tester.pumpAndSettle();
@@ -729,7 +729,7 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
 
         final host = _RegressionHost(_baseState(local: true));
-        await tester.pumpWidget(AzurPilot(host: host));
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
         await tester.pumpAndSettle();
         await tester.tap(find.text('设备').last);
         await tester.pumpAndSettle();
@@ -787,7 +787,7 @@ void main() {
         );
 
         final host = _RegressionHost(_baseState(local: true));
-        await tester.pumpWidget(AzurPilot(host: host));
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('设备').last);
@@ -853,7 +853,7 @@ void main() {
           _ => <String, dynamic>{},
         };
 
-        await tester.pumpWidget(AzurPilot(host: host));
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
         await tester.pumpAndSettle();
         await tester.tap(find.text('配置').last);
         await tester.pumpAndSettle();

@@ -45,6 +45,9 @@
     <string name="adb_pair_searching">請在無線偵錯中開啟「使用配對碼配對裝置」。</string>
     <string name="adb_pair_enter_code">已找到本機配對連接埠，請在此通知中輸入系統顯示的六位配對碼。</string>
     <string name="adb_pair_failed">配對或連線失敗，請重新開啟系統配對碼頁面並再試一次。</string>
+    <string name="update_notification_channel">版本更新</string>
+    <string name="update_notification_title">發現新版本</string>
+    <string name="update_notification_body">AzurPilot %1$s 已發布，點按查看並安裝</string>
     <string name="flutter_ui_error">介面發生錯誤</string>
     <string name="flutter_reload_ui">重新載入介面</string>
 </resources>

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -329,6 +329,12 @@ class _DevicePageState extends State<DevicePage> {
           capturedAt = rawTime;
         }
       }
+      final unchanged =
+          decoded != null &&
+          decoded.isNotEmpty &&
+          capturedAt == _remoteCapturedAt &&
+          listEquals(decoded, _remoteImage);
+      if (unchanged && failure == null && !_remoteLoading) return;
       setState(() {
         if (decoded != null && decoded.isNotEmpty) {
           _remoteImage = decoded;

@@ -28,9 +28,13 @@ data class HostConfiguration(
     val customMirror: String = "",
     val mirrorChyanEnabled: Boolean = false,
     internal val mirrorChyanCdk: String = "",
-    val autoUpdateEnabled: Boolean = false,
+    val autoUpdateEnabled: Boolean = true,
     val autoHotUpdateEnabled: Boolean = false,
-    val autoUpdateHour: Int = 4,
+    val updateNotifyEnabled: Boolean = true,
+    /** 用户主动忽略的版本，命中的版本不再弹窗或发通知。 / Version the user skipped; it is no longer announced. */
+    val dismissedUpdateVersion: String = "",
+    /** 已通过通知栏提醒过的版本，避免同一版本反复打扰。 / Version already announced, so a release is notified once. */
+    val notifiedUpdateVersion: String = "",
     val deviceMode: String = "VIRTUAL_DISPLAY",
     val vdWidth: Int = 1280,
     val vdHeight: Int = 720,
@@ -42,6 +46,7 @@ data class HostConfiguration(
     val ocrThreads: Int = 0,
     val ocrPrecision: String = "normal",
     val ocrPower: String = "normal",
+    val ocrHardwareAccelerationRequested: Boolean = false,
     val localeTag: String = "system",
     val oobeCompleted: Boolean = false,
     val communityNoticeAccepted: Boolean = false,
@@ -96,9 +101,11 @@ class HostPreferences(context: Context) {
             customMirror = json["customMirror"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             mirrorChyanEnabled = json["mirrorChyanEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
             mirrorChyanCdk = json["mirrorChyanCdk"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            autoUpdateEnabled = json["autoUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
+            autoUpdateEnabled = json["autoUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: true,
             autoHotUpdateEnabled = json["autoHotUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
-            autoUpdateHour = (json["autoUpdateHour"]?.jsonPrimitive?.intOrNull ?: 4).coerceIn(0, 23),
+            updateNotifyEnabled = json["updateNotifyEnabled"]?.jsonPrimitive?.booleanOrNull ?: true,
+            dismissedUpdateVersion = json["dismissedUpdateVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            notifiedUpdateVersion = json["notifiedUpdateVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             deviceMode = json["deviceMode"]?.jsonPrimitive?.contentOrNull ?: "VIRTUAL_DISPLAY",
             vdWidth = (json["vdWidth"]?.jsonPrimitive?.intOrNull ?: 1280).coerceAtLeast(320),
             vdHeight = (json["vdHeight"]?.jsonPrimitive?.intOrNull ?: 720).coerceAtLeast(320),
@@ -110,6 +117,7 @@ class HostPreferences(context: Context) {
             ocrThreads = (json["ocrThreads"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(0, 16),
             ocrPrecision = json["ocrPrecision"]?.jsonPrimitive?.contentOrNull?.takeIf { it in setOf("normal", "high", "low") } ?: "normal",
             ocrPower = json["ocrPower"]?.jsonPrimitive?.contentOrNull?.takeIf { it in setOf("normal", "high", "low") } ?: "normal",
+            ocrHardwareAccelerationRequested = json["ocrHardwareAccelerationRequested"]?.jsonPrimitive?.booleanOrNull ?: false,
             localeTag = json["localeTag"]?.jsonPrimitive?.contentOrNull ?: "system",
             oobeCompleted = json["oobeCompleted"]?.jsonPrimitive?.booleanOrNull ?: false,
             communityNoticeAccepted = json["communityNoticeAccepted"]?.jsonPrimitive?.booleanOrNull ?: false,
@@ -137,7 +145,9 @@ class HostPreferences(context: Context) {
             if (configuration.mirrorChyanCdk.isNotEmpty()) put("mirrorChyanCdk", configuration.mirrorChyanCdk)
             put("autoUpdateEnabled", configuration.autoUpdateEnabled)
             put("autoHotUpdateEnabled", configuration.autoHotUpdateEnabled)
-            put("autoUpdateHour", configuration.autoUpdateHour.coerceIn(0, 23))
+            put("updateNotifyEnabled", configuration.updateNotifyEnabled)
+            put("dismissedUpdateVersion", configuration.dismissedUpdateVersion)
+            put("notifiedUpdateVersion", configuration.notifiedUpdateVersion)
             put("deviceMode", configuration.deviceMode)
             put("vdWidth", configuration.vdWidth); put("vdHeight", configuration.vdHeight)
             put("vdDpi", configuration.vdDpi); put("vdFps", configuration.vdFps)
@@ -147,6 +157,7 @@ class HostPreferences(context: Context) {
             put("ocrThreads", configuration.ocrThreads.coerceIn(0, 16))
             put("ocrPrecision", configuration.ocrPrecision)
             put("ocrPower", configuration.ocrPower)
+            put("ocrHardwareAccelerationRequested", configuration.ocrHardwareAccelerationRequested)
             put("localeTag", configuration.localeTag)
             put("oobeCompleted", configuration.oobeCompleted)
             put("communityNoticeAccepted", configuration.communityNoticeAccepted)

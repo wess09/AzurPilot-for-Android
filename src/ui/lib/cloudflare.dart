@@ -237,17 +237,6 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
               ),
               onTap: busy ? null : () => configure(remote['enabled'] != true),
             ),
-            if (message.isNotEmpty && widget.host.local)
-              fl.ListItem(
-                title: Text(l10n.restartLocalRuntime),
-                trailing: const GlyphIcon(Glyphs.chevronForward),
-                onTap: busy
-                    ? null
-                    : () => run(() async {
-                        await widget.host.call('stopRuntime');
-                        await widget.host.call('startRuntime');
-                      }),
-              ),
             fl.ListItem(
               title: Text(l10n.saveApPassword),
               subtitle: Text(l10n.apPasswordHint),

@@ -28,18 +28,10 @@ class L10n {
   };
 
   /// 上游 AzurPilot API 的 Accept-Language 标签。
-  static String upstreamApiLanguage(String? tag) =>
-      switch (_normalizeTag(tag ?? 'zh-CN')) {
-        'en' => 'en-US',
-        'ja' => 'ja-JP',
-        'zh-TW' => 'zh-TW',
-        _ => 'zh-CN',
-      };
-
-  static String _normalizeTag(String raw) {
-    if (raw.startsWith('en')) return 'en';
-    if (raw.startsWith('ja')) return 'ja';
-    if (raw == 'zh-TW' || raw.contains('Hant')) return 'zh-TW';
-    return 'zh-CN';
-  }
+  ///
+  /// 固定返回 zh-CN：上游运行时的非中文资源注册表不完整（例如英文下
+  /// 资源流水只返回 4/21 项），切换数据语言会导致列表/报表缺项。
+  /// 界面文案的本地化由客户端负责（ARB 词条 + 后端 glossary），
+  /// 不应通过切换运行时数据语言来实现。
+  static String upstreamApiLanguage(String? tag) => 'zh-CN';
 }

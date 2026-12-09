@@ -21,10 +21,19 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
+import timber.log.Timber
+
+/**
+ * 全应用统一的更新检查间隔：宿主版本、运行环境与增量更新都按 10 分钟节拍检查。
+ * Shared update-check cadence for host releases, the runtime, and incremental updates.
+ */
+private const val UPDATE_CHECK_INTERVAL_MS = 10 * 60_000L
 
 /**
  * 唯一应用协调入口。GUI、设备与 ML 不能自行启动 Runtime 或修改 AP 配置。
@@ -52,6 +61,10 @@ class Core(
     private val deviceAutoMutex = Mutex()
     private val _view = MutableStateFlow<JsonObject>(buildJsonObject { put("loaded", false) })
     val view = _view.asStateFlow()
+    private val publishRequests = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
     private var target = ""
     private var instance: String? = null
     private var instances = JsonArray(emptyList())
@@ -62,8 +75,13 @@ class Core(
     private var hotUpdateStatus: JsonObject? = null
     private var hotUpdateError: String? = null
     private var hotUpdateBusy = false
+    // 启动失败要留在状态里，只发通知的话界面会退回「未运行」而看不到原因。
+    // A startup failure must stay in the published state; a notice alone would leave
+    // the UI on "not running" with no visible reason.
+    private var runtimeFailure: String? = null
 
     /** 首启只加载宿主配置和连接目标，远程目标不会启动本机 Runtime、ML 或设备。 / Startup loads host settings and connects targets; remote targets never start local services. */
+    @OptIn(FlowPreview::class)
     suspend fun start() {
         try {
             preferences.load()
@@ -151,19 +169,22 @@ class Core(
         ).forEach { source ->
             scope.launch { source.collect { publish() } }
         }
+        // 轮询粒度 30 秒，命中 10 分钟节拍才真正联网，避免每次唤醒都打一次接口。
+        // 首轮不等待：用户打开应用就要能看到新版本弹窗，而不是半分钟后才出现。
+        // Poll every 30 seconds and only hit the network when the cadence is due.
+        // The first pass runs early so the update dialog is ready as soon as the app opens.
         scope.launch {
-            var lastCheckedDay: Int? = null
+            var lastCheck = 0L
+            var firstPass = true
             while (currentCoroutineContext().isActive) {
-                delay(60_000L)
+                delay(if (firstPass) 5_000L else 30_000L)
+                firstPass = false
                 val config = preferences.state.value
                 if (!loaded || !config.local || !config.autoUpdateEnabled) continue
-                val now = java.util.Calendar.getInstance()
-                val day = now.get(java.util.Calendar.DAY_OF_YEAR)
-                val hour = now.get(java.util.Calendar.HOUR_OF_DAY)
-                if (hour >= config.autoUpdateHour && lastCheckedDay != day) {
-                    lastCheckedDay = day
-                    runCatching { updates.check() }
-                }
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (lastCheck != 0L && now - lastCheck < UPDATE_CHECK_INTERVAL_MS) continue
+                lastCheck = now
+                runCatching { updates.check() }
             }
         }
         scope.launch {
@@ -172,7 +193,7 @@ class Core(
                 delay(60_000L)
                 if (!preferences.state.value.autoHotUpdateEnabled || !canHotUpdate() || pending != 0) continue
                 val now = android.os.SystemClock.elapsedRealtime()
-                if ((lastCheck != 0L && now - lastCheck < 30 * 60_000L) || !operationMutex.tryLock()) continue
+                if ((lastCheck != 0L && now - lastCheck < UPDATE_CHECK_INTERVAL_MS) || !operationMutex.tryLock()) continue
                 try {
                     if (!manager.tasksIdle() || pending != 0) continue
                     lastCheck = now
@@ -186,6 +207,12 @@ class Core(
                 }
             }
         }
+        scope.launch {
+            // 突发状态只在采样点发布一次，避免下载/日志刷屏时重复构建整份 JSON。
+            // Bursts collapse to one sampled snapshot instead of rebuilding the full JSON each time.
+            publishRequests.sample(250).collect { publishNow() }
+        }
+        publishNow()
     }
 
     /** 命令属于应用协程，不会随着某个 Activity 的销毁中断安装或保存。 / Commands live in application scope, surviving Activity teardown during installation or saves. */
@@ -254,6 +281,9 @@ class Core(
             "stopRuntime" -> operationMutex.withLock {
                 if (preferences.state.value.local) communication.disconnect()
                 manager.stop(); withContext(Dispatchers.IO) { models.stop() }
+                // 主动停止后不再保留上一次的启动失败原因。
+                // A deliberate stop clears the previous start failure.
+                runtimeFailure = null
             }
             "startRunner", "stopRunner" -> {
                 if (method == "startRunner" && preferences.state.value.local && runtime.state.value != RuntimeState.Ready && manager.installer.installed) {
@@ -401,15 +431,50 @@ class Core(
                     models.testSample(args["hash"]?.jsonPrimitive?.contentOrNull)
                 }
             }
+            "ocrDiagnose" -> {
+                requireLocal()
+                val cfg = preferences.state.value
+                val requested = args["requestedBackend"]?.jsonPrimitive?.contentOrNull
+                    ?: if (cfg.ocrHardwareAccelerationRequested) "hardware" else "auto"
+                return withContext(Dispatchers.IO) {
+                    // 当前构建只有 MNN CPU；诊断必须如实报告回退，不能把偏好写成已生效。
+                    // This build ships MNN CPU only; report fallback truthfully instead of pretending the preference took effect.
+                    val sample = models.testSample(args["hash"]?.jsonPrimitive?.contentOrNull)
+                    val active = sample["backend"]?.jsonPrimitive?.contentOrNull ?: "mnn_cpu"
+                    val (status, reason) = when (requested) {
+                        "htp" -> "skipped" to "htp_unsupported_in_build"
+                        "hardware" -> "fallback" to "build_has_no_hardware_backend"
+                        else -> "passed" to ""
+                    }
+                    buildJsonObject {
+                        put("status", status)
+                        if (reason.isNotEmpty()) put("reason", reason)
+                        put("requestedBackend", requested)
+                        put("activeBackend", active)
+                        put("hardwareAvailable", false)
+                        put("model", sample["model"]?.jsonPrimitive?.contentOrNull.orEmpty())
+                        put("finite", sample["finite"]?.jsonPrimitive?.booleanOrNull ?: false)
+                        put("nonZero", sample["non_zero"]?.jsonPrimitive?.booleanOrNull ?: false)
+                        put("elapsedMs", sample["elapsed_ms"]?.jsonPrimitive?.doubleOrNull ?: 0.0)
+                    }
+                }
+            }
             "setOcrConfig" -> {
                 requireLocal()
                 val old = preferences.state.value
                 val threads = (args["threads"]?.jsonPrimitive?.intOrNull ?: old.ocrThreads).coerceIn(0, 16)
                 val precision = args["precision"]?.jsonPrimitive?.contentOrNull ?: old.ocrPrecision
                 val power = args["power"]?.jsonPrimitive?.contentOrNull ?: old.ocrPower
+                val hardware = args["hardwareAcceleration"]?.jsonPrimitive?.booleanOrNull
+                    ?: old.ocrHardwareAccelerationRequested
                 require(precision in setOf("normal", "high", "low")) { "无效的推理精度：$precision" }
                 require(power in setOf("normal", "high", "low")) { "无效的功耗模式：$power" }
-                preferences.save(old.copy(ocrThreads = threads, ocrPrecision = precision, ocrPower = power))
+                preferences.save(old.copy(
+                    ocrThreads = threads,
+                    ocrPrecision = precision,
+                    ocrPower = power,
+                    ocrHardwareAccelerationRequested = hardware,
+                ))
                 return withContext(Dispatchers.IO) { models.configure(threads, precision, power) }
             }
             "setKeepAlive" -> {
@@ -513,6 +578,9 @@ class Core(
             "updateRuntime" -> operationMutex.withLock { requireLocal(); updates.updateRuntime(serviceEnvironment()) }
             "updateApp" -> updates.updateApp()
             "installPermission" -> updates.openInstallPermissionSettings()
+            // 「忽略此版本」只作用于一个版本号，出现更新的版本后提醒自动恢复。
+            // Skipping applies to one version only; a newer release re-enables reminders.
+            "dismissUpdate" -> updates.dismiss(args["version"]?.jsonPrimitive?.contentOrNull.orEmpty())
             "hotUpdateStatus", "hotUpdateApply" -> return operationMutex.withLock {
                 requireLocal()
                 runHotUpdate(apply = method == "hotUpdateApply")
@@ -566,9 +634,18 @@ class Core(
                         mirrorChyanCdk = args["mirrorChyanCdk"]?.jsonPrimitive?.contentOrNull ?: old.mirrorChyanCdk,
                         autoUpdateEnabled = args["autoUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.autoUpdateEnabled,
                         autoHotUpdateEnabled = args["autoHotUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.autoHotUpdateEnabled,
-                        autoUpdateHour = args["autoUpdateHour"]?.jsonPrimitive?.intOrNull?.coerceIn(0, 23) ?: old.autoUpdateHour,
+                        updateNotifyEnabled = args["updateNotifyEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.updateNotifyEnabled,
                     ),
                 )
+                // 刚打开自动检查时立刻联网一次，否则用户要等到下一个 10 分钟节拍。
+                // Turning the switch on triggers one check instead of waiting for the cadence.
+                if (!old.autoUpdateEnabled && preferences.state.value.autoUpdateEnabled) {
+                    scope.launch { runCatching { updates.check() } }
+                }
+                // 渠道 / CDK 改动要立刻写进运行时的上游部署配置。
+                // Channel and CDK changes must reach the runtime deploy config immediately.
+                runCatching { manager.syncUpdateChannel() }
+                    .onFailure { Timber.w(it, "sync deploy channel failed") }
             }
             "dismissNotice" -> notice = null
             else -> throw ApiException("UNKNOWN_COMMAND", "Unknown host command: $method")
@@ -637,7 +714,13 @@ class Core(
         if (runtime.state.value == RuntimeState.Ready) return@withLock
         withContext(Dispatchers.IO) { models.start() }
         try { manager.start(serviceEnvironment()) }
-        catch (failure: Exception) { withContext(Dispatchers.IO) { models.stop() }; throw failure }
+        catch (failure: Exception) {
+            runtimeFailure = failure.message ?: "运行环境启动失败"
+            withContext(Dispatchers.IO) { models.stop() }
+            publish()
+            throw failure
+        }
+        runtimeFailure = null
         communication.connect(Endpoint(target, manager.localEndpoint, local = true))
     }
 
@@ -753,8 +836,12 @@ class Core(
         if (instance == null) setOf("instances") else setOf("instances", "overview", "logs")))
 
     private fun publish() {
+        publishRequests.tryEmit(Unit)
+    }
+
+    private fun publishNow() {
         val config = preferences.state.value
-        _view.value = buildJsonObject {
+        val next = buildJsonObject {
             put("loaded", loaded); put("target", target); put("name", config.targetName); put("local", config.local)
             put("theme", config.theme); put("busy", pending > 0); put("installed", manager.installer.installed)
             put("releaseSource", config.releaseSource.name)
@@ -764,7 +851,8 @@ class Core(
             put("hasMirrorChyanCdk", config.mirrorChyanCdk.isNotBlank())
             put("autoUpdateEnabled", config.autoUpdateEnabled)
             put("autoHotUpdateEnabled", config.autoHotUpdateEnabled)
-            put("autoUpdateHour", config.autoUpdateHour)
+            put("updateNotifyEnabled", config.updateNotifyEnabled)
+            put("dismissedUpdateVersion", config.dismissedUpdateVersion)
             put("bundledAvailable", manager.bundledAvailable)
             put("bundledMatchesAbi", manager.bundledMatchesDeviceAbi)
             manager.installer.installedVersion()?.let { put("runtimeVersion", it) }
@@ -786,7 +874,10 @@ class Core(
                 put("extractionBytes", it.read)
                 put("extractionTotal", it.total)
             }
-            (runtime.state.value as? RuntimeState.Failed)?.let { put("runtimeError", it.reason) }
+            // 运行态自身的失败优先；还没进入运行态就失败时用启动失败原因兜底。
+            // Prefer the runtime's own failure reason; fall back to a start-time failure.
+            ((runtime.state.value as? RuntimeState.Failed)?.reason ?: runtimeFailure)
+                ?.let { put("runtimeError", it) }
             instance?.let { put("instance", it) }; put("instances", instances); put("topics", topics)
             notice?.let { put("notice", it) }
             put("keepalive", keepAlive.statusJson())
@@ -797,6 +888,7 @@ class Core(
                 put("threads", config.ocrThreads)
                 put("precision", config.ocrPrecision)
                 put("power", config.ocrPower)
+                put("hardwareAccelerationRequested", config.ocrHardwareAccelerationRequested)
             })
             put("localeTag", config.localeTag)
             put("oobeCompleted", config.oobeCompleted)
@@ -855,6 +947,8 @@ class Core(
                 hotUpdateError?.let { put("error", it) }
             })
         }
+        if (next == _view.value) return
+        _view.value = next
         com.azurpilot.ghio.core.widget.AzurPilotWidgetUpdater.updateAll(context)
     }
 }

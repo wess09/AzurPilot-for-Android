@@ -185,7 +185,7 @@ void main() {
     tester,
   ) async {
     final host = _StatsTestHost();
-    await tester.pumpWidget(AzurPilot(host: host));
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
     await tester.pumpAndSettle();
     await openStatsTab(tester);
     await tester.tap(find.text('流水').last);
@@ -282,7 +282,7 @@ void main() {
         return <String, dynamic>{};
       };
 
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       await openStatsTab(tester);
 
@@ -401,7 +401,7 @@ void main() {
         return <String, dynamic>{};
       };
 
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       await openStatsTab(tester);
       await tester.tap(find.text('报表').last);
@@ -525,7 +525,7 @@ void main() {
         return <String, dynamic>{};
       };
 
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       await openStatsTab(tester);
       await tester.tap(find.text('流水').last);
@@ -661,7 +661,7 @@ void main() {
         return <String, dynamic>{};
       };
 
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       await openStatsTab(tester);
       await tester.tap(find.text('报表').last);
@@ -776,7 +776,7 @@ void main() {
         return <String, dynamic>{};
       };
 
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
       await openStatsTab(tester);
       await tester.tap(find.text('指挥喵').last);

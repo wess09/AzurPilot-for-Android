@@ -79,7 +79,7 @@ void main() {
     });
 
     final semantics = tester.ensureSemantics();
-    await tester.pumpWidget(const AzurPilot());
+    await tester.pumpWidget(const AzurPilot(showStartupNotice: false));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1900));
 
@@ -194,7 +194,7 @@ void main() {
       return 'null';
     });
 
-    await tester.pumpWidget(const AzurPilot());
+    await tester.pumpWidget(const AzurPilot(showStartupNotice: false));
     await tester.pumpAndSettle();
     await tester.tap(find.text('统计').last);
     await tester.pumpAndSettle();
@@ -242,7 +242,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const AzurPilot());
+    await tester.pumpWidget(const AzurPilot(showStartupNotice: false));
     await tester.pumpAndSettle();
     await tester.tap(find.text('设备').last);
     await tester.pumpAndSettle();
@@ -329,7 +329,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const AzurPilot());
+    await tester.pumpWidget(const AzurPilot(showStartupNotice: false));
     await tester.pumpAndSettle();
     await tester.tap(find.text('管理').last);
     await tester.pumpAndSettle();
@@ -429,6 +429,16 @@ void main() {
       if (call.method == 'shortcut.pending') return 'open_screen';
       if (call.method == 'appLock.authenticate') {
         authed = true;
+        // 解锁成功后宿主会下发新状态，快捷方式才允许继续。
+        // A successful unlock pushes fresh state before shortcuts may proceed.
+        ServicesBinding.instance.channelBuffers.push(
+          'azurpilot/state',
+          const StandardMethodCodec().encodeSuccessEnvelope({
+            ...state,
+            'appLockUnlocked': true,
+          }),
+          (_) {},
+        );
         return true;
       }
       if (call.method == 'listLogs') {
@@ -442,7 +452,7 @@ void main() {
       return 'null';
     });
 
-    await tester.pumpWidget(const AzurPilot());
+    await tester.pumpWidget(const AzurPilot(showStartupNotice: false));
     await tester.pumpAndSettle();
     expect(find.text('AzurPilot 已锁定'), findsOneWidget);
     await tester.tap(find.text('立即解锁'));

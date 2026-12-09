@@ -50,6 +50,9 @@ class NtpAndOverlayWiringTest(unittest.TestCase):
         self.assertIn('android_ntp.py', build_sh)
         self.assertNotIn('android_ocr.py', build_sh)
         self.assertIn('NTP_ADAPTER_OK', build_sh)
+        # 上游更新方式一旦改名，构建期必须失败而不是静默退回 Git 通道。
+        # Build must fail when the upstream update method is renamed, not silently fall back.
+        self.assertIn('MIRRORCHYAN_OK', build_sh)
         gradle_text = (ROOT / 'tools/build/android/app/build.gradle.kts').read_text(encoding='utf-8')
         runtime_mgr = (ROOT / 'src/core/manage/RuntimeManager.kt').read_text(encoding='utf-8')
         self.assertTrue('android_host.py' in runtime_mgr or 'syncRuntimeAssets' in gradle_text)

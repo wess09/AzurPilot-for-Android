@@ -9,11 +9,12 @@ import 'data.dart';
 import 'fl_ui/fl_ui.dart' as fl;
 import 'host.dart';
 import 'l10n.dart';
+import 'management.dart' show MirrorSourceSection;
 import 'press_buttons.dart';
 import 'widgets.dart';
 
-/// 运行环境下载页：安装期间展示下载与解压进度，完成后自动回到概览。
-/// Shows download and unpack progress for the runtime, then returns to overview.
+/// 运行环境页：展示安装进度，并集中管理运行时的更新、热更新与下载渠道。
+/// Runtime page: install progress plus all runtime update and source settings.
 class RuntimeInstallPage extends StatefulWidget {
   const RuntimeInstallPage({
     super.key,
@@ -33,6 +34,7 @@ class RuntimeInstallPage extends StatefulWidget {
 
 class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
   var _started = false;
+  var _reinstalling = false;
 
   @override
   void initState() {
@@ -46,7 +48,11 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
 
   bool _installInFlight() {
     final updates = dataMap(widget.host.state['updates']);
-    return updates['busy'] == true || '${updates['phase'] ?? ''}'.trim().isNotEmpty;
+    // 内置包解包只更新顶层 installation，不走 updates.phase。
+    // Bundled unpacking reports top-level installation only, not updates.phase.
+    return '${widget.host.state['installation'] ?? ''}' == 'Extracting' ||
+        updates['busy'] == true ||
+        '${updates['phase'] ?? ''}'.trim().isNotEmpty;
   }
 
   /// 进入页面即开始安装；失败留在本页等待重试。
@@ -61,7 +67,13 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
       if (mounted) setState(() => _started = false);
       return;
     }
-    if (!mounted || widget.host.state['installed'] != true) return;
+    if (!mounted) return;
+    if (widget.host.state['installed'] != true) {
+      // command() 会吞掉异常；没装成就必须释放重试按钮。
+      // command() swallows errors, so reset the retry gate when install did not land.
+      setState(() => _started = false);
+      return;
+    }
     await Future<void>.delayed(const Duration(milliseconds: 900));
     if (mounted) await Navigator.of(context).maybePop();
   }
@@ -69,6 +81,30 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
   void _retry() {
     if (_started) return;
     unawaited(_begin());
+  }
+
+  /// 一键重装：停掉卡住的会话，下载最新运行环境覆盖安装，再重新启动。
+  /// One-tap reinstall: stop the stuck session, download the latest runtime,
+  /// install it over the old one, then start again.
+  Future<void> _reinstallLatest() async {
+    if (_reinstalling) return;
+    setState(() => _reinstalling = true);
+    try {
+      // 先停掉可能卡在启动中的会话，避免新旧进程互相抢占。
+      await widget.host.command('stopRuntime');
+      // 先查发布清单：有更新走 updateRuntime 下载最新版，
+      // 否则用 installRuntime（内置包缺失时它同样会下载最新版）。
+      await widget.host.command('checkUpdates');
+      final updates = dataMap(widget.host.state['updates']);
+      await widget.host.command(
+        updates['runtime'] != null ? 'updateRuntime' : 'installRuntime',
+      );
+      if (widget.host.state['installed'] == true) {
+        await widget.host.call('startRuntime');
+      }
+    } finally {
+      if (mounted) setState(() => _reinstalling = false);
+    }
   }
 
   /// 解压阶段的副标题只保留进度数字，不加任何解释性文案。
@@ -91,7 +127,7 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
     final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     return fl.Scaffold(
-      title: l10n.runtimeInstallPageTitle,
+      title: l10n.runtimeLabel,
       body: ListenableBuilder(
         listenable: host,
         builder: (context, _) {
@@ -100,7 +136,13 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
           final total = dataNumber(updates['totalBytes']).toDouble();
           final installed = host.state['installed'] == true;
           final error = '${updates['error'] ?? ''}'.trim();
-          final failed = error.isNotEmpty;
+          // 已安装时，检查/更新失败不应把状态卡写成「安装失败」。
+          // Once installed, a failed check must not turn the card into an install failure.
+          final failed = error.isNotEmpty && !installed;
+          final runtimeError = '${host.state['runtimeError'] ?? ''}'.trim();
+          final runtimeState = '${host.state['runtime'] ?? ''}';
+          final starting = runtimeState == 'starting';
+          final running = runtimeState == 'running';
           // 阶段只认 Core 下发的 phase，UI 不再用字节数或 busy 推断，避免没下完就报「下载完成」。
           // The stage comes from Core only; the UI never infers it from byte counts.
           final phase = '${updates['phase'] ?? ''}'.trim();
@@ -125,14 +167,30 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
           final done =
               installed && !downloading && !extracting && updates['busy'] != true;
 
+          // 运行状态标签：与概览页同源，避免运行环境页只显示「已就绪」而无法看出服务是否启动。
+          // Mirror the overview status so the page shows whether the service is actually running.
+          final status = switch ('${host.state['runtime'] ?? ''}') {
+            'running' => (label: l10n.statusRunning, tone: DashChipTone.ok),
+            'starting' => (label: l10n.statusStarting, tone: DashChipTone.warn),
+            // 服务启动失败不等于安装失败，避免与「已就绪」文案冲突。
+            'failed' => (label: l10n.statusNotRunning, tone: DashChipTone.warn),
+            _ => (label: l10n.statusNotRunning, tone: DashChipTone.idle),
+          };
+          // 版本号是 commit hash，chip 里只会被截断成一串乱码，这里只给结论。
+          // Runtime versions are commit hashes; truncating one inside the chip
+          // produces noise, so the chip states the conclusion only.
+          final versionText = done
+              ? (updates['runtime'] != null ? l10n.updateAvailable : l10n.upToDate)
+              : '';
+
           final (headline, detail) = switch ((failed, done)) {
             (true, _) => (l10n.runtimeInstallFailed, error),
-            // 完成即自动返回概览，页面上不再堆一句说明。
-            // The page pops right after completion, so no extra line is needed.
-            (_, true) => (
-              _started ? l10n.runtimeInstallDone : l10n.runtimeInstallReady,
-              '',
-            ),
+            // 一行式状态：标题即真实状态，版本放在右侧 chip，不再重复显示。
+            // 启动失败时把原因留在卡片里，否则界面只剩「未运行」，用户无从判断。
+            // Single-line status: headline is the state, version goes in the chip.
+            // A start failure keeps its reason on the card; otherwise the page only
+            // says "not running" and the user cannot tell why.
+            (_, true) => (status.label, runtimeError),
             _ when downloading => (
               l10n.runtimeInstallDownloading,
               totalKnown ? '${formatBytes(downloaded)} / ${formatBytes(total)}' : '',
@@ -161,33 +219,53 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
                   children: [
                     Row(
                       children: [
-                        Icon(
-                          failed
-                              ? Icons.error_outline_rounded
-                              : done
-                              ? Icons.check_circle_rounded
-                              : Icons.download_for_offline_outlined,
-                          size: 22,
-                          color: failed
-                              ? cs.error
-                              : done
-                              ? cs.primary
-                              : cs.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 10),
+                        // 图标必须与状态一致：启动中用转圈，运行中用对勾，
+                        // 失败用警示，安装中显示下载图标。
+                        // The icon must match the state: spinner while starting,
+                        // check when running, warning on failure, download while installing.
+                        if (done && starting)
+                          p.ActivityIndicator(size: 30, color: cs.primary)
+                        else
+                          Icon(
+                            failed
+                                ? Icons.error_outline_rounded
+                                : done && running
+                                ? Icons.check_circle_rounded
+                                : done
+                                ? Icons.pause_circle_outline_rounded
+                                : Icons.download_for_offline_outlined,
+                            size: 30,
+                            color: failed
+                                ? cs.error
+                                : done && running
+                                ? cs.primary
+                                : cs.onSurfaceVariant,
+                          ),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Text(
                             headline,
                             style: p.AppTextStyle.headline.of(context),
                           ),
                         ),
+                        if (done && versionText.isNotEmpty) ...[
+                          const SizedBox(width: 12),
+                          DashChip(label: versionText, tone: status.tone),
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 14),
-                    if (!failed && !done) ...[
-                      if (barProgress == null)
-                        const p.LinearProgressIndicator(minHeight: 6)
-                      else
+                    // 启动中也要有进度反馈；下载/解包按真实进度推进。
+                    // Starting also gets a progress indicator; downloads and
+                    // unpacking advance with real progress.
+                    if (downloading || extracting || (done && starting)) ...[
+                      const SizedBox(height: 12),
+                      // 进度未知（总字节数未就绪）时不能构造 end 为 null 的 Tween：
+                      // release 下 TweenAnimationBuilder 会先把内部 tween 置空再取值，
+                      // 触发 "Null check operator used on a null value" 崩溃。
+                      // An unknown total must not produce a Tween with a null end:
+                      // in release builds TweenAnimationBuilder clears its internal
+                      // tween first and then null-checks it, which crashes the frame.
+                      if ((downloading || extracting) && barProgress != null)
                         TweenAnimationBuilder<double>(
                           // 下载与解包分别计量，切换阶段时从该阶段已知的进度开始。
                           key: ValueKey(downloading),
@@ -198,7 +276,11 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
                                 value: value,
                                 minHeight: 6,
                               ),
-                        ),
+                        )
+                      else
+                        const p.LinearProgressIndicator(minHeight: 6),
+                    ],
+                    if (detail.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       Row(
                         children: [
@@ -220,35 +302,309 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
                             ),
                         ],
                       ),
-                    ] else if (detail.isNotEmpty)
-                      Text(
-                        detail,
-                        style: p.AppTextStyle.footnote.of(
-                          context,
-                        ).copyWith(color: cs.onSurfaceVariant),
-                      ),
+                    ],
                   ],
                 ),
               ),
               const SizedBox(height: 18),
               AppFilledButton(
-                onPressed: failed
+                // 已安装时主按钮即「一键下载最新版重装」：卡在启动也能一键恢复。
+                // Once installed the primary action downloads the latest runtime
+                // and reinstalls, which also recovers a session stuck on startup.
+                onPressed: _reinstalling || updates['busy'] == true
+                    ? null
+                    : failed
                     ? _retry
                     : _started
                     ? () => Navigator.of(context).maybePop()
+                    : done
+                    ? () => unawaited(_reinstallLatest())
                     : () => unawaited(_begin()),
                 child: Text(
-                  failed
+                  _reinstalling
+                      ? l10n.runtimeReinstalling
+                      : failed
                       ? l10n.runtimeInstallRetry
                       : _started
                       ? l10n.runtimeInstallBackground
+                      : done
+                      ? l10n.runtimeReinstallLatest
                       : l10n.runtimeInstallStart,
                 ),
               ),
+              const SizedBox(height: 18),
+              RuntimeUpdatePanel(host: host),
             ],
           );
         },
       ),
+    );
+  }
+}
+
+/// 运行环境相关配置：版本检查、完整更新、热更新、下载渠道与重启。
+/// Runtime-specific settings grouped on the runtime page.
+class RuntimeUpdatePanel extends StatelessWidget {
+  const RuntimeUpdatePanel({super.key, required this.host});
+  final Host host;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: host,
+      builder: (context, _) {
+        final l10n = AppLocalizations.of(context);
+        final cs = p.Theme.of(context).colorScheme;
+        final updates = dataMap(host.state['updates']);
+        final hotUpdate = dataMap(host.state['hotUpdate']);
+        final installed = host.state['installed'] == true;
+        final hotUpdateRunning = hotUpdate['busy'] == true;
+        final hotUpdateFullRequired = hotUpdate['requiresRuntimeUpdate'] == true;
+        final hotUpdateAvailable = hotUpdate['available'] == true &&
+            hotUpdate['enabled'] == true &&
+            hotUpdate['distReady'] == true &&
+            !hotUpdateRunning &&
+            !hotUpdateFullRequired;
+        // 摘要行已删除：状态由操作行本身表达，不再多占一行。
+        // The summary row is gone; the action row alone carries the state.
+        final hotUpdateError = (hotUpdate['error'] as String?)?.trim();
+        // 完整更新与热更新各自合并为一个智能按钮：有更新就更新，否则检查。
+        // One smart action per update type: update when available, check otherwise.
+        final runtimeUpdateAvailable = updates['runtime'] != null;
+        // 只看更新自身的忙碌态，运行环境启动不应禁用检查更新。
+        // Only the updater's own busy flag gates the action; runtime start must not.
+        final updateBusy = updates['busy'] == true;
+        final runtimeState = '${host.state['runtime'] ?? ''}';
+        final hotUpdateBusyNow = hotUpdateRunning || hotUpdate['hostBusy'] == true;
+        final hotUpdateActionReady =
+            runtimeState == 'running' && !updateBusy && !hotUpdateBusyNow;
+
+        // 检查出结果后直接问一句要不要更新，省掉「发现行文案变了再点一次」。
+        // Ask right after a check finds something, instead of expecting the user
+        // to notice the row changed and tap it again.
+        Future<void> checkThenPrompt({
+          required String checkCommand,
+          required String applyCommand,
+          required bool Function() found,
+          required String prompt,
+          required String confirmLabel,
+        }) async {
+          // 先把导航器取出来：检查是异步的，回来时再用 build 的 context 会过期。
+          // Resolve the navigator up front; the builder's context may be stale by
+          // the time the check returns.
+          final navigator = Navigator.of(context, rootNavigator: true);
+          await host.command(checkCommand);
+          // 检查结果由宿主异步回推，命令返回时状态还没到，短暂轮询等一下。
+          // The verdict arrives through an asynchronous state push, so poll briefly.
+          var available = found();
+          for (var i = 0; i < 30 && !available; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+            if (!navigator.mounted) return;
+            available = found();
+          }
+          if (!available || !navigator.mounted) return;
+          final confirmed = await p.showFloatingDialog<bool>(
+            context: navigator.context,
+            child: p.AlertDialog(
+              title: prompt,
+              actions: [
+                AppTextButton(
+                  onPressed: () => navigator.pop(false),
+                  child: Text(l10n.cancel),
+                ),
+                AppTextButton(
+                  onPressed: () => navigator.pop(true),
+                  child: Text(confirmLabel),
+                ),
+              ],
+            ),
+          );
+          if (confirmed == true) await host.command(applyCommand);
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            p.generateSection(
+              title: l10n.versionCheck,
+              footer: updates['error'] != null ? '${updates['error']}' : null,
+              items: [
+                fl.ListItem(
+                  title: Text(l10n.runtimeLabel),
+                  // 这里也只放结论：没有更新就说已是最新，不再显示截断的 hash。
+                  // Conclusion only: no update means up to date, no truncated hash.
+                  trailing: Text(
+                    runtimeUpdateAvailable
+                        ? l10n.updateAvailable
+                        : updates['checked'] == true
+                        ? l10n.upToDate
+                        : l10n.notChecked,
+                    style: TextStyle(color: cs.onSurfaceVariant),
+                  ),
+                ),
+                fl.ListItem(
+                  // 合并「检查更新 / 更新 Runtime」，点击后立即显示检查中与转圈，
+                  // 不依赖运行环境状态，避免以前点了毫无反馈。
+                  // Merge check/update into one smart action with instant busy feedback.
+                  leading: updateBusy
+                      ? p.ActivityIndicator(size: 20)
+                      : Icon(
+                          runtimeUpdateAvailable
+                              ? Icons.download_rounded
+                              : Icons.system_update_alt_rounded,
+                          size: 20,
+                        ),
+                  title: Text(
+                    updateBusy
+                        ? l10n.checkingUpdates
+                        : runtimeUpdateAvailable
+                        ? l10n.updateRuntime
+                        : l10n.checkUpdates,
+                  ),
+                  onTap: updateBusy
+                      ? null
+                      : () => unawaited(
+                            runtimeUpdateAvailable
+                                ? host.command('updateRuntime')
+                                : checkThenPrompt(
+                                    checkCommand: 'checkUpdates',
+                                    applyCommand: 'updateRuntime',
+                                    found: () =>
+                                        dataMap(host.state['updates'])['runtime'] !=
+                                        null,
+                                    prompt: l10n.runtimeUpdatePrompt,
+                                    confirmLabel: l10n.updateRuntime,
+                                  ),
+                          ),
+                ),
+              ],
+            ),
+            if (installed) ...[
+              const SizedBox(height: 14),
+              p.generateSection(
+                title: l10n.hotUpdate,
+                footer: hotUpdateError?.isNotEmpty == true
+                    ? hotUpdateError
+                    : null,
+                items: [
+                  fl.ListItem(
+                    // 只保留一个操作行：可用就应用，否则检查；忙碌时显示转圈，
+                    // 不可用时置灰，避免看起来像「点了没反应」。
+                    // One action row only: apply when available, check otherwise.
+                    // Busy shows a spinner; disabled rows dim so taps are not dead-looking.
+                    // 与「版本与检查」里的检查更新行同款图标，两个区块视觉一致。
+                    // Same icon set as the check-updates row so both sections match.
+                    leading: hotUpdateBusyNow
+                        ? p.ActivityIndicator(size: 20)
+                        : Icon(
+                            hotUpdateAvailable
+                                ? Icons.download_rounded
+                                : Icons.system_update_alt_rounded,
+                            size: 20,
+                          ),
+                    title: Text(
+                      hotUpdateBusyNow
+                          ? l10n.hotUpdateWorking
+                          : hotUpdateAvailable
+                          ? l10n.hotUpdateApply
+                          : l10n.hotUpdateCheck,
+                      style: hotUpdateActionReady
+                          ? null
+                          : TextStyle(color: cs.onSurfaceVariant),
+                    ),
+                    onTap: hotUpdateActionReady
+                        ? () => unawaited(
+                              hotUpdateAvailable
+                                  ? host.command('hotUpdateApply')
+                                  : checkThenPrompt(
+                                      checkCommand: 'hotUpdateStatus',
+                                      applyCommand: 'hotUpdateApply',
+                                      found: () {
+                                        final latest = dataMap(
+                                          host.state['hotUpdate'],
+                                        );
+                                        return latest['available'] == true &&
+                                            latest['enabled'] == true &&
+                                            latest['distReady'] == true &&
+                                            latest['requiresRuntimeUpdate'] !=
+                                                true;
+                                      },
+                                      prompt: l10n.hotUpdatePrompt,
+                                      confirmLabel: l10n.hotUpdateApply,
+                                    ),
+                            )
+                        : null,
+                  ),
+                  fl.ListItem.toggle(
+                    leading: const Icon(Icons.schedule_rounded, size: 20),
+                    title: Text(l10n.hotUpdateAuto),
+                    value: host.state['autoHotUpdateEnabled'] == true,
+                    onChanged: (value) => unawaited(
+                      host.command('setReleaseSource', {
+                        'autoHotUpdateEnabled': value,
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 14),
+            p.generateSection(
+              // 宿主每 10 分钟检查一次宿主版本与运行环境，开关就在这里。
+              // The host re-checks app and runtime releases every ten minutes.
+              title: l10n.autoCheck,
+              items: [
+                fl.ListItem.toggle(
+                  leading: const Icon(Icons.schedule_rounded, size: 20),
+                  title: Text(l10n.dailyCheckUpdates),
+                  value: host.state['autoUpdateEnabled'] == true,
+                  onChanged: (value) => unawaited(
+                    host.command('setReleaseSource', {
+                      'autoUpdateEnabled': value,
+                    }),
+                  ),
+                ),
+                // 通知只在后台占用通知栏，前台由启动弹窗提示，因此可以独立关闭。
+                // Notifications only cover the background case, so they toggle separately.
+                fl.ListItem.toggle(
+                  leading: const Icon(
+                    Icons.notifications_active_rounded,
+                    size: 20,
+                  ),
+                  title: Text(l10n.updateNotify),
+                  subtitle: Text(l10n.updateNotifyDesc),
+                  value: host.state['updateNotifyEnabled'] == true,
+                  onChanged: (value) => unawaited(
+                    host.command('setReleaseSource', {
+                      'updateNotifyEnabled': value,
+                    }),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            MirrorSourceSection(host: host),
+            if (installed) ...[
+              const SizedBox(height: 14),
+              p.generateSection(
+                title: l10n.runtimeLabel,
+                items: [
+                  fl.ListItem(
+                    leading: const Icon(Icons.refresh_rounded, size: 20),
+                    title: Text(l10n.restartLocalRuntime),
+                    onTap: host.state['busy'] == true
+                        ? null
+                        : () => unawaited(() async {
+                            await host.call('stopRuntime');
+                            await host.call('startRuntime');
+                          }()),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

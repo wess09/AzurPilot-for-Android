@@ -161,7 +161,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final host = _TestHost();
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('配置').last);
@@ -229,7 +229,7 @@ void main() {
         tester.view.devicePixelRatio = 1;
 
         final host = _TestHost();
-        await tester.pumpWidget(AzurPilot(key: ValueKey(size), host: host));
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, key: ValueKey(size), host: host));
         await tester.pumpAndSettle();
 
         await tapTab(tester, '配置');
@@ -282,7 +282,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final host = _TestHost();
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('配置').last);
@@ -335,7 +335,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final host = _TestHost();
-      await tester.pumpWidget(AzurPilot(host: host));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('配置').last);

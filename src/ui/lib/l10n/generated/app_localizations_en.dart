@@ -65,6 +65,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get copy => 'Copy';
 
   @override
+  String get infoCopied => 'Copied to clipboard';
+
+  @override
   String get clear => 'Clear';
 
   @override
@@ -100,7 +103,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get oobeWelcomeDesc =>
-      'Run AzurPilot on-device inside an isolated Ubuntu PRoot runtime and virtual display without a PC or root.';
+      'Run AzurPilot on-device inside an isolated Debian PRoot runtime and virtual display without a PC or root.';
 
   @override
   String get oobeLangTitle => 'Choose Language';
@@ -291,7 +294,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get oobeFirstLaunch =>
-      'The first launch extracts the Ubuntu runtime and takes about 30–60 seconds. Keep the app in the foreground.';
+      'The first launch extracts the Debian runtime and takes about 30–60 seconds. Keep the app in the foreground.';
 
   @override
   String get overviewTitle => 'Overview';
@@ -378,6 +381,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get runtimeReinstall => 'Reinstall';
 
   @override
+  String get runtimeReinstallLatest => 'Download latest & reinstall';
+
+  @override
+  String get runtimeReinstalling => 'Reinstalling…';
+
+  @override
   String get startRuntime => 'Start Runtime';
 
   @override
@@ -399,16 +408,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get liveLogs => 'Live Logs';
 
   @override
-  String get hotUpdate => 'Hot Update';
+  String get hotUpdate => 'Incremental Update';
 
   @override
-  String get hotUpdateCheck => 'Check for hot updates';
+  String get hotUpdateCheck => 'Check for incremental updates';
 
   @override
-  String get hotUpdateApply => 'Apply Hot Update';
+  String get hotUpdateApply => 'Apply Incremental Update';
 
   @override
-  String get hotUpdateAuto => 'Apply hot updates while idle';
+  String get hotUpdatePrompt =>
+      'A new incremental update is available. Apply it now?';
+
+  @override
+  String get hotUpdateAuto => 'Apply incremental updates while idle';
 
   @override
   String get hotUpdateSummary => 'Check for source and web asset updates';
@@ -421,15 +434,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Dependencies changed. Install the full runtime update.';
 
   @override
-  String get hotUpdateAvailable => 'Hot update available';
+  String get hotUpdateAvailable => 'Incremental update available';
 
   @override
   String get hotUpdateAvailableLocal =>
-      'Hot update available. Web assets will build on this device.';
+      'Incremental update available. Web assets will build on this device.';
 
   @override
   String get hotUpdateUnsupported =>
-      'Hot updates are unavailable for this runtime';
+      'Incremental updates are unavailable for this runtime';
 
   @override
   String get hotUpdateLatest => 'Source is up to date';
@@ -439,7 +452,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'This runtime cannot build web assets locally. Install the full runtime update.';
 
   @override
-  String get hotUpdateWorking => 'Processing hot update';
+  String get hotUpdateWorking => 'Processing incremental update';
 
   @override
   String get hotUpdateFetching => 'Fetching source';
@@ -588,6 +601,54 @@ class AppLocalizationsEn extends AppLocalizations {
   String get testSampleOcr => 'Test Real Sample Image';
 
   @override
+  String get ocrHardwareAcceleration => 'Try hardware acceleration';
+
+  @override
+  String get ocrHardwareAccelerationDesc =>
+      'Sets a preference; the verified backend is authoritative';
+
+  @override
+  String get ocrActiveBackend => 'Active backend';
+
+  @override
+  String get ocrBackendCpu => 'MNN CPU';
+
+  @override
+  String get ocrBackendFallback => 'Unavailable; using MNN CPU';
+
+  @override
+  String get ocrDiagnostics => 'OCR verification';
+
+  @override
+  String get ocrDiagnosticsRunning => 'Verifying…';
+
+  @override
+  String get ocrDiagnosticsPassed => 'Verification passed';
+
+  @override
+  String get ocrDiagnosticsFailed => 'Verification failed';
+
+  @override
+  String get ocrDiagnosticsSkipped => 'Hardware path skipped';
+
+  @override
+  String get ocrRetryDiagnostics => 'Retry verification';
+
+  @override
+  String get ocrHtpUnsupported =>
+      'Qualcomm HTP is unavailable in this build; skipped';
+
+  @override
+  String ocrDiagnosticsSummary(Object active, Object requested) {
+    return 'Requested: $requested · Active: $active';
+  }
+
+  @override
+  String ocrDiagnosticsDetail(Object model, Object ms) {
+    return '$ms ms · model $model';
+  }
+
+  @override
   String get exportApLogs => 'Export 7d AzurPilot Logs';
 
   @override
@@ -699,10 +760,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusStarting => 'Starting';
 
   @override
+  String get statusInstalling => 'Installing';
+
+  @override
   String get statusReady => 'Ready';
 
   @override
   String get statusNotRunning => 'Not running';
+
+  @override
+  String get statusUpdating => 'Updating';
 
   @override
   String get statusLabel => 'Status';
@@ -993,6 +1060,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notConnectedShort => 'Disconnected';
 
   @override
+  String get connectionFailed => 'Connection failed';
+
+  @override
+  String get connectionAuthRequired => 'Authentication required';
+
+  @override
   String get previewing => 'Previewing';
 
   @override
@@ -1083,7 +1156,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keepAliveSection => 'Background & keep-alive';
 
   @override
-  String get updatesMirrorsSection => 'Updates & mirrors';
+  String get updatesMirrorsSection => 'Software updates';
 
   @override
   String get ocrEngine => 'OCR engine';
@@ -1228,20 +1301,52 @@ class AppLocalizationsEn extends AppLocalizations {
   String get upToDate => 'Up to date';
 
   @override
+  String get updateAvailable => 'Update available';
+
+  @override
   String get notChecked => 'Not checked';
 
   @override
   String get checkUpdates => 'Check for updates';
 
   @override
-  String updateRuntime(String version) {
-    return 'Update Runtime ($version)';
-  }
+  String get checkingUpdates => 'Checking…';
+
+  @override
+  String get updateRuntime => 'Update Runtime';
+
+  @override
+  String get runtimeUpdatePrompt =>
+      'A new runtime is available. Update it now?';
 
   @override
   String installAppUpdate(String version) {
     return 'Install app update ($version)';
   }
+
+  @override
+  String get updateDialogTitle => 'Update available';
+
+  @override
+  String updateDialogBody(String version) {
+    return 'AzurPilot $version is available. Update now?';
+  }
+
+  @override
+  String get updateLater => 'Remind me later';
+
+  @override
+  String get updateIgnoreVersion => 'Skip this version';
+
+  @override
+  String get updateNow => 'Update now';
+
+  @override
+  String get updateNotify => 'Update notifications';
+
+  @override
+  String get updateNotifyDesc =>
+      'Notify when a new release is found in the background';
 
   @override
   String get grantInstallPermission => 'Grant install permission';
@@ -1253,10 +1358,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get autoCheck => 'Auto check';
 
   @override
-  String get dailyCheckUpdates => 'Check for updates daily';
-
-  @override
-  String get checkTime => 'Check time';
+  String get dailyCheckUpdates => 'Auto check for updates';
 
   @override
   String get cdkInputNew =>
@@ -1309,7 +1411,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get storageRuntimeRootfs => 'Ubuntu runtime';
+  String get storageRuntimeRootfs => 'Debian runtime';
 
   @override
   String get storagePythonDeps => 'Python dependencies';
@@ -1391,7 +1493,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aboutDesc =>
-      'Standalone Android client built on PRoot Ubuntu 24.04, MNN OCR, and Cloudflare Quick Tunnel.';
+      'Standalone Android client built on PRoot Debian 24.04, MNN OCR, and Cloudflare Quick Tunnel.';
 
   @override
   String get versionLabel => 'Version';

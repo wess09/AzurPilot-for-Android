@@ -64,6 +64,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get copy => '复制';
 
   @override
+  String get infoCopied => '已复制到剪贴板';
+
+  @override
   String get clear => '清理';
 
   @override
@@ -97,7 +100,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get oobeWelcomeTitle => '欢迎使用 AzurPilot for Android';
 
   @override
-  String get oobeWelcomeDesc => '无需电脑与 Root，在本地 PRoot Ubuntu 运行环境与虚拟屏中自动化碧蓝航线。';
+  String get oobeWelcomeDesc => '无需电脑与 Root，在本地 PRoot Debian 运行环境与虚拟屏中自动化碧蓝航线。';
 
   @override
   String get oobeLangTitle => '选择语言';
@@ -278,7 +281,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get oobeFirstLaunch =>
-      '首次启动将自动解压 Ubuntu 运行环境，耗时约 30 秒至 1 分钟，请保持应用在前台。';
+      '首次启动将自动解压 Debian 运行环境，耗时约 30 秒至 1 分钟，请保持应用在前台。';
 
   @override
   String get overviewTitle => '运行概览';
@@ -361,6 +364,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get runtimeReinstall => '重新安装';
 
   @override
+  String get runtimeReinstallLatest => '下载最新版重装';
+
+  @override
+  String get runtimeReinstalling => '正在重新安装…';
+
+  @override
   String get startRuntime => '启动 Runtime';
 
   @override
@@ -382,16 +391,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get liveLogs => '实时日志';
 
   @override
-  String get hotUpdate => '热更新';
+  String get hotUpdate => '增量更新';
 
   @override
-  String get hotUpdateCheck => '检查热更新';
+  String get hotUpdateCheck => '检查增量更新';
 
   @override
-  String get hotUpdateApply => '应用热更新';
+  String get hotUpdateApply => '应用增量更新';
 
   @override
-  String get hotUpdateAuto => '空闲时自动热更新';
+  String get hotUpdatePrompt => '发现新的增量更新，是否立即应用？';
+
+  @override
+  String get hotUpdateAuto => '空闲时自动增量更新';
 
   @override
   String get hotUpdateSummary => '检查源码与网页资源更新';
@@ -403,13 +415,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hotUpdateFullRequired => '依赖有变更，请更新完整运行环境';
 
   @override
-  String get hotUpdateAvailable => '有可用的热更新';
+  String get hotUpdateAvailable => '有可用的增量更新';
 
   @override
-  String get hotUpdateAvailableLocal => '有可用的热更新，网页将在本机编译';
+  String get hotUpdateAvailableLocal => '有可用的增量更新，网页将在本机编译';
 
   @override
-  String get hotUpdateUnsupported => '当前运行环境暂不支持热更新';
+  String get hotUpdateUnsupported => '当前运行环境暂不支持增量更新';
 
   @override
   String get hotUpdateLatest => '源码已是最新版本';
@@ -418,7 +430,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hotUpdateLocalBuildUnavailable => '当前运行环境无法本地编译网页，请更新完整运行环境';
 
   @override
-  String get hotUpdateWorking => '正在处理热更新';
+  String get hotUpdateWorking => '正在处理增量更新';
 
   @override
   String get hotUpdateFetching => '正在拉取源码';
@@ -563,6 +575,52 @@ class AppLocalizationsZh extends AppLocalizations {
   String get testSampleOcr => '实测样本截图 (sample.png)';
 
   @override
+  String get ocrHardwareAcceleration => '尝试硬件加速';
+
+  @override
+  String get ocrHardwareAccelerationDesc => '仅设置偏好，实际后端以验证结果为准';
+
+  @override
+  String get ocrActiveBackend => '当前后端';
+
+  @override
+  String get ocrBackendCpu => 'MNN CPU';
+
+  @override
+  String get ocrBackendFallback => '不可用，已使用 MNN CPU';
+
+  @override
+  String get ocrDiagnostics => 'OCR 验证诊断';
+
+  @override
+  String get ocrDiagnosticsRunning => '正在验证…';
+
+  @override
+  String get ocrDiagnosticsPassed => '验证通过';
+
+  @override
+  String get ocrDiagnosticsFailed => '验证失败';
+
+  @override
+  String get ocrDiagnosticsSkipped => '已跳过硬件路径';
+
+  @override
+  String get ocrRetryDiagnostics => '重新验证';
+
+  @override
+  String get ocrHtpUnsupported => '当前构建不支持 Qualcomm HTP，已跳过';
+
+  @override
+  String ocrDiagnosticsSummary(Object active, Object requested) {
+    return '请求：$requested · 实际：$active';
+  }
+
+  @override
+  String ocrDiagnosticsDetail(Object model, Object ms) {
+    return '耗时 $ms ms · 模型 $model';
+  }
+
+  @override
   String get exportApLogs => '导出 AzurPilot 7日日志';
 
   @override
@@ -671,10 +729,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statusStarting => '正在启动';
 
   @override
+  String get statusInstalling => '正在安装';
+
+  @override
   String get statusReady => '已就绪';
 
   @override
   String get statusNotRunning => '未运行';
+
+  @override
+  String get statusUpdating => '更新中';
 
   @override
   String get statusLabel => '状态';
@@ -942,6 +1006,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get notConnectedShort => '未连接';
 
   @override
+  String get connectionFailed => '连接失败';
+
+  @override
+  String get connectionAuthRequired => '需要认证';
+
+  @override
   String get previewing => '预览中';
 
   @override
@@ -1026,7 +1096,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keepAliveSection => '后台与保活';
 
   @override
-  String get updatesMirrorsSection => '更新与镜像';
+  String get updatesMirrorsSection => '软件更新';
 
   @override
   String get ocrEngine => 'OCR 引擎';
@@ -1164,7 +1234,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get currentVersion => '当前';
 
   @override
-  String get upToDate => '已最新';
+  String get upToDate => '已是最新';
+
+  @override
+  String get updateAvailable => '可更新';
 
   @override
   String get notChecked => '未检查';
@@ -1173,14 +1246,41 @@ class AppLocalizationsZh extends AppLocalizations {
   String get checkUpdates => '检查更新';
 
   @override
-  String updateRuntime(String version) {
-    return '更新 Runtime ($version)';
-  }
+  String get checkingUpdates => '检查中…';
+
+  @override
+  String get updateRuntime => '更新 Runtime';
+
+  @override
+  String get runtimeUpdatePrompt => '发现新的运行环境，是否立即更新？';
 
   @override
   String installAppUpdate(String version) {
     return '安装应用更新 ($version)';
   }
+
+  @override
+  String get updateDialogTitle => '发现新版本';
+
+  @override
+  String updateDialogBody(String version) {
+    return 'AzurPilot $version 已发布，是否立即更新？';
+  }
+
+  @override
+  String get updateLater => '稍后提醒';
+
+  @override
+  String get updateIgnoreVersion => '忽略此版本';
+
+  @override
+  String get updateNow => '立即更新';
+
+  @override
+  String get updateNotify => '新版本通知';
+
+  @override
+  String get updateNotifyDesc => '在后台发现新版本时发送通知';
 
   @override
   String get grantInstallPermission => '授予安装权限';
@@ -1192,10 +1292,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get autoCheck => '自动检查';
 
   @override
-  String get dailyCheckUpdates => '每日定时检查更新';
-
-  @override
-  String get checkTime => '检查时间';
+  String get dailyCheckUpdates => '自动检查更新';
 
   @override
   String get cdkInputNew => '输入新 CDK 可覆盖，留空清除';
@@ -1247,7 +1344,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get storageRuntimeRootfs => 'Ubuntu 运行环境';
+  String get storageRuntimeRootfs => 'Debian 运行环境';
 
   @override
   String get storagePythonDeps => 'Python 依赖环境';
@@ -1327,7 +1424,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aboutDesc =>
-      '基于 PRoot Ubuntu 24.04、MNN OCR 与 Cloudflare Quick Tunnel 的独立安卓客户端。';
+      '基于 PRoot Debian 24.04、MNN OCR 与 Cloudflare Quick Tunnel 的独立安卓客户端。';
 
   @override
   String get versionLabel => '版本';
@@ -2592,6 +2689,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get copy => '複製';
 
   @override
+  String get infoCopied => '已複製到剪貼簿';
+
+  @override
   String get clear => '清理';
 
   @override
@@ -2626,7 +2726,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get oobeWelcomeDesc =>
-      '無需電腦與 Root,在本機 PRoot Ubuntu 執行環境與虛擬螢幕中自動化碧藍航線。';
+      '無需電腦與 Root,在本機 PRoot Debian 執行環境與虛擬螢幕中自動化碧藍航線。';
 
   @override
   String get oobeLangTitle => '選擇語言';
@@ -2807,7 +2907,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get oobeFirstLaunch =>
-      '首次啟動會自動解壓 Ubuntu 執行環境，耗時約 30 秒至 1 分鐘，請保持應用程式在前台。';
+      '首次啟動會自動解壓 Debian 執行環境，耗時約 30 秒至 1 分鐘，請保持應用程式在前台。';
 
   @override
   String get overviewTitle => '運行概覽';
@@ -2890,6 +2990,12 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get runtimeReinstall => '重新安裝';
 
   @override
+  String get runtimeReinstallLatest => '下載最新版重裝';
+
+  @override
+  String get runtimeReinstalling => '正在重新安裝…';
+
+  @override
   String get startRuntime => 'Runtime 啟動';
 
   @override
@@ -2911,16 +3017,19 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get liveLogs => '即時日誌';
 
   @override
-  String get hotUpdate => '熱更新';
+  String get hotUpdate => '增量更新';
 
   @override
-  String get hotUpdateCheck => '檢查熱更新';
+  String get hotUpdateCheck => '檢查增量更新';
 
   @override
-  String get hotUpdateApply => '套用熱更新';
+  String get hotUpdateApply => '套用增量更新';
 
   @override
-  String get hotUpdateAuto => '閒置時自動熱更新';
+  String get hotUpdatePrompt => '發現新的增量更新，是否立即套用？';
+
+  @override
+  String get hotUpdateAuto => '閒置時自動增量更新';
 
   @override
   String get hotUpdateSummary => '檢查原始碼與網頁資源更新';
@@ -2932,13 +3041,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get hotUpdateFullRequired => '相依有變更,請更新完整執行環境';
 
   @override
-  String get hotUpdateAvailable => '有可用的熱更新';
+  String get hotUpdateAvailable => '有可用的增量更新';
 
   @override
-  String get hotUpdateAvailableLocal => '有可用的熱更新,網頁將在本機編譯';
+  String get hotUpdateAvailableLocal => '有可用的增量更新,網頁將在本機編譯';
 
   @override
-  String get hotUpdateUnsupported => '目前執行環境暫不支援熱更新';
+  String get hotUpdateUnsupported => '目前執行環境暫不支援增量更新';
 
   @override
   String get hotUpdateLatest => '原始碼已是最新版本';
@@ -2947,7 +3056,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get hotUpdateLocalBuildUnavailable => '目前執行環境無法本機編譯網頁,請更新完整執行環境';
 
   @override
-  String get hotUpdateWorking => '正在處理熱更新';
+  String get hotUpdateWorking => '正在處理增量更新';
 
   @override
   String get hotUpdateFetching => '正在拉取原始碼';
@@ -2980,7 +3089,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get deploySettings => 'AzurPilot 設定';
 
   @override
-  String get newInstance => '新增實例';
+  String get newInstance => '新量實例';
 
   @override
   String get deleteInstance => '刪除實例';
@@ -3092,6 +3201,52 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get testSampleOcr => '實測樣本截圖 (sample.png)';
 
   @override
+  String get ocrHardwareAcceleration => '嘗試硬體加速';
+
+  @override
+  String get ocrHardwareAccelerationDesc => '僅設定偏好，實際後端以驗證結果為準';
+
+  @override
+  String get ocrActiveBackend => '目前後端';
+
+  @override
+  String get ocrBackendCpu => 'MNN CPU';
+
+  @override
+  String get ocrBackendFallback => '不可用，已使用 MNN CPU';
+
+  @override
+  String get ocrDiagnostics => 'OCR 驗證診斷';
+
+  @override
+  String get ocrDiagnosticsRunning => '正在驗證…';
+
+  @override
+  String get ocrDiagnosticsPassed => '驗證通過';
+
+  @override
+  String get ocrDiagnosticsFailed => '驗證失敗';
+
+  @override
+  String get ocrDiagnosticsSkipped => '已略過硬體路徑';
+
+  @override
+  String get ocrRetryDiagnostics => '重新驗證';
+
+  @override
+  String get ocrHtpUnsupported => '目前組建不支援 Qualcomm HTP，已略過';
+
+  @override
+  String ocrDiagnosticsSummary(Object active, Object requested) {
+    return '要求：$requested · 實際：$active';
+  }
+
+  @override
+  String ocrDiagnosticsDetail(Object model, Object ms) {
+    return '耗時 $ms ms · 模型 $model';
+  }
+
+  @override
   String get exportApLogs => '匯出 AzurPilot 7日日誌';
 
   @override
@@ -3107,10 +3262,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get storageMeasure => '統計儲存佔用';
 
   @override
-  String get pinWidgetControl => '新增控制面板小工具 (4x2)';
+  String get pinWidgetControl => '新量控制面板小工具 (4x2)';
 
   @override
-  String get pinWidgetQuick => '新增快捷開關小工具 (2x1)';
+  String get pinWidgetQuick => '新量快捷開關小工具 (2x1)';
 
   @override
   String get screenSaverNow => '立即進入熄屏執行';
@@ -3200,10 +3355,16 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get statusStarting => '正在啟動';
 
   @override
+  String get statusInstalling => '正在安裝';
+
+  @override
   String get statusReady => '已就緒';
 
   @override
   String get statusNotRunning => '未執行';
+
+  @override
+  String get statusUpdating => '更新中';
 
   @override
   String get statusLabel => '狀態';
@@ -3471,6 +3632,12 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get notConnectedShort => '未連線';
 
   @override
+  String get connectionFailed => '連線失敗';
+
+  @override
+  String get connectionAuthRequired => '需要驗證';
+
+  @override
   String get previewing => '預覽中';
 
   @override
@@ -3555,7 +3722,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get keepAliveSection => '背景與保活';
 
   @override
-  String get updatesMirrorsSection => '更新與鏡像';
+  String get updatesMirrorsSection => '軟體更新';
 
   @override
   String get ocrEngine => 'OCR 引擎';
@@ -3660,7 +3827,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get pinQuickRequested => '已請求系統固定 2x1 快捷開關小工具';
 
   @override
-  String get pinUnsupported => '目前桌面啟動器不支援自動固定，請在桌面手動新增';
+  String get pinUnsupported => '目前桌面啟動器不支援自動固定，請在桌面手動新量';
 
   @override
   String get keepAlive => '背景保活';
@@ -3696,20 +3863,50 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get upToDate => '已是最新';
 
   @override
+  String get updateAvailable => '可更新';
+
+  @override
   String get notChecked => '未檢查';
 
   @override
   String get checkUpdates => '檢查更新';
 
   @override
-  String updateRuntime(String version) {
-    return '更新 Runtime ($version)';
-  }
+  String get checkingUpdates => '檢查中…';
+
+  @override
+  String get updateRuntime => '更新 Runtime';
+
+  @override
+  String get runtimeUpdatePrompt => '發現新的執行環境，是否立即更新？';
 
   @override
   String installAppUpdate(String version) {
     return '安裝應用更新 ($version)';
   }
+
+  @override
+  String get updateDialogTitle => '發現新版本';
+
+  @override
+  String updateDialogBody(String version) {
+    return 'AzurPilot $version 已發布，是否立即更新？';
+  }
+
+  @override
+  String get updateLater => '稍後提醒';
+
+  @override
+  String get updateIgnoreVersion => '忽略此版本';
+
+  @override
+  String get updateNow => '立即更新';
+
+  @override
+  String get updateNotify => '新版本通知';
+
+  @override
+  String get updateNotifyDesc => '在背景發現新版本時發送通知';
 
   @override
   String get grantInstallPermission => '授予安裝權限';
@@ -3721,10 +3918,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get autoCheck => '自動檢查';
 
   @override
-  String get dailyCheckUpdates => '每日定時檢查更新';
-
-  @override
-  String get checkTime => '檢查時間';
+  String get dailyCheckUpdates => '自動檢查更新';
 
   @override
   String get cdkInputNew => '輸入新 CDK 可覆蓋，留空清除';
@@ -3776,7 +3970,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get storageRuntimeRootfs => 'Ubuntu 執行環境';
+  String get storageRuntimeRootfs => 'Debian 執行環境';
 
   @override
   String get storagePythonDeps => 'Python 相依環境';
@@ -3856,7 +4050,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get aboutDesc =>
-      '基於 PRoot Ubuntu 24.04、MNN OCR 與 Cloudflare Quick Tunnel 的獨立安卓用戶端。';
+      '基於 PRoot Debian 24.04、MNN OCR 與 Cloudflare Quick Tunnel 的獨立安卓用戶端。';
 
   @override
   String get versionLabel => '版本';
@@ -3999,7 +4193,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get newInstanceDialog => '新增 AzurPilot 實例';
+  String get newInstanceDialog => '新量 AzurPilot 實例';
 
   @override
   String get enterInteger => '請輸入整數';

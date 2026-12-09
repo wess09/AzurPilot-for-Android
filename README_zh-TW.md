@@ -24,7 +24,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=flat-square" alt="License: AGPL-3.0"></a>
   <a href="https://developer.android.com/about/versions/pie"><img src="https://img.shields.io/badge/Platform-Android%209.0%2B%20(API%2028%2B)-3DDC84.svg?style=flat-square&logo=android&logoColor=white" alt="Platform: Android 9.0+"></a>
   <a href="https://en.wikipedia.org/wiki/AArch64"><img src="https://img.shields.io/badge/Architecture-ARM64--v8a%20%2F%20x86__64-E10098.svg?style=flat-square&logo=arm&logoColor=white" alt="Arch: ARM64"></a>
-  <a href="https://ubuntu.com/"><img src="https://img.shields.io/badge/Runtime-Ubuntu%2024.04%20LTS-E95420.svg?style=flat-square&logo=ubuntu&logoColor=white" alt="Runtime: Ubuntu 24.04"></a>
+  <a href="https://www.debian.org/"><img src="https://img.shields.io/badge/Runtime-Debian%2013-A81D33.svg?style=flat-square&logo=debian&logoColor=white" alt="Runtime: Debian 13"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.14-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python 3.14"></a>
   <a href="https://github.com/astral-sh/uv"><img src="https://img.shields.io/badge/Packaging-uv-DE5FE9.svg?style=flat-square" alt="Packaging: uv"></a>
 </p>
@@ -165,7 +165,7 @@
 
 **AzurPilot for Android** 致力於將桌面端功能成熟的《碧藍航線》自動化助手完整移植至 Android 行動端原生執行。
 
-透過在 APK 安裝包內預置完整的 Linux 執行階段容器（Ubuntu 24.04，依裝置架構提供 arm64-v8a 與 x86_64 兩種 Runtime），結合輕量級 PRoot 容器隔離技術，實現了在 **完全免 Root** 條件下穩定執行 CPython、硬體加速 OCR 演算法模型及本地 Web 控制台服務。借助背景虛擬螢幕、匿名共享記憶體訊框通道與輔助互動服務，使用者可以在裝置主螢幕正常聊天、遊戲或辦公的同時，無感完成各項自動化巡航與出擊任務。
+透過在 APK 安裝包內預置完整的 Linux 執行階段容器（Debian 13，依裝置架構提供 arm64-v8a 與 x86_64 兩種 Runtime），結合輕量級 PRoot 容器隔離技術，實現了在 **完全免 Root** 條件下穩定執行 CPython、硬體加速 OCR 演算法模型及本地 Web 控制台服務。借助背景虛擬螢幕、匿名共享記憶體訊框通道與輔助互動服務，使用者可以在裝置主螢幕正常聊天、遊戲或辦公的同時，無感完成各項自動化巡航與出擊任務。
 
 ---
 
@@ -235,9 +235,9 @@
     <td width="50%" valign="top">
       <img src="https://img.shields.io/badge/模組-部署形態-0052cc?style=flat-square" alt="Tag"><br>
       <h3>零配置一鍵部署</h3>
-      <p>完整執行環境（Ubuntu Base、Python 3.14、科學計算與電腦視覺依賴、預置 OCR 模型權重及前端資源）全內建於安裝包中。安裝後自動釋放至私有沙盒，無需配置交叉編譯環境或線上大量下載額外執行包。</p>
+      <p>完整執行環境（Debian Base、Python 3.14、科學計算與電腦視覺依賴、預置 OCR 模型權重及前端資源）全內建於安裝包中。安裝後自動釋放至私有沙盒，無需配置交叉編譯環境或線上大量下載額外執行包。</p>
       <div>
-        <img src="https://img.shields.io/badge/內建容器-Ubuntu%2024.04-orange?style=flat-square" alt="Ubuntu">
+        <img src="https://img.shields.io/badge/內建容器-Debian%2013-orange?style=flat-square" alt="Debian">
         <img src="https://img.shields.io/badge/依賴管理-uv%20預置-blueviolet?style=flat-square" alt="uv">
         <img src="https://img.shields.io/badge/體驗-開箱即用-brightgreen?style=flat-square" alt="Ready">
       </div>
@@ -359,7 +359,7 @@ graph TD
         OCRWorker["獨立 OCR 工作處理程序 (:ocr)\n(LiteRT NPU / MNN HiAI / CPU 推理服務)"]
     end
 
-    subgraph Container ["PRoot 容器隔離層 (Ubuntu 24.04 · arm64 / x86_64)"]
+    subgraph Container ["PRoot 容器隔離層 (Debian 13 · arm64 / x86_64)"]
         PROOT["PRoot 虛擬化引擎 (免 Root 系統呼叫對映)"]
         ENV["CPython 3.14 執行環境\n(OpenCV / RapidOCR / NumPy / uv)"]
         CORE["AzurPilot 自動化調度引擎本體"]
@@ -422,7 +422,7 @@ graph TD
       <td><b>本機儲存空間</b></td>
       <td><img src="https://img.shields.io/badge/可用空間->=%202.5%20GB-yellow?style=flat-square" alt="2.5GB"></td>
       <td><img src="https://img.shields.io/badge/可用空間->=%205.0%20GB-brightgreen?style=flat-square" alt="5.0GB"></td>
-      <td>容納完整 Ubuntu 根檔案系統、依賴套件及診斷快照</td>
+      <td>容納完整 Debian 根檔案系統、依賴套件及診斷快照</td>
     </tr>
     <tr>
       <td><b>系統執行記憶體</b></td>
@@ -605,7 +605,7 @@ GitHub 建置的正式產物會同步到 [國內下載（CNB）](https://cnb.coo
     </td>
     <td width="33.3%" valign="top">
       <div align="center">
-        <img src="https://img.shields.io/badge/通道-容器%20Runtime%20升級-E95420?style=flat-square&logo=ubuntu&logoColor=white" alt="Runtime Track"><br>
+        <img src="https://img.shields.io/badge/通道-容器%20Runtime%20升級-A81D33?style=flat-square&logo=debian&logoColor=white" alt="Runtime Track"><br>
         <h4>解耦式映像檔熱替換</h4>
       </div>
       <ul>
@@ -715,7 +715,7 @@ GitHub 建置的正式產物會同步到 [國內下載（CNB）](https://cnb.coo
 ```
 
 - **編譯環境規範**：Android Gradle Plugin 9.x、Kotlin 2.x、Jetpack Compose Material 3。
-- **自動化建置串流**：基於 GitHub Actions 原生 Runner 矩陣（arm64 / x86_64）執行 Ubuntu 24.04 映像檔裁剪、uv 相依預先安裝、前端打包與 xz 高壓縮封存，並依架構分別出包與發布。
+- **自動化建置串流**：基於 GitHub Actions 原生 Runner 矩陣（arm64 / x86_64）執行 Debian 13 映像檔裁剪、uv 相依預先安裝、前端打包與 xz 高壓縮封存，並依架構分別出包與發布。
 - **發布簽名安全**：正式簽名金鑰妥善保管於 GitHub Actions Secrets 中，杜絕簽名外洩與未經授權之竄改。
 
 ---
@@ -726,7 +726,7 @@ GitHub 建置的正式產物會同步到 [國內下載（CNB）](https://cnb.coo
 
 | 依賴組件 | 授權識別標籤 | 職責定位 |
 | :--- | :--- | :--- |
-| **Ubuntu Base 24.04** | <img src="https://img.shields.io/badge/License-Canonical-lightgrey?style=flat-square" alt="Canonical"> | 依架構建置的 Linux 容器基礎映像檔（arm64 / amd64） |
+| **Debian 13 Base** | <img src="https://img.shields.io/badge/License-DFSG-lightgrey?style=flat-square" alt="Debian"> | 依架構建置的 Linux 容器基礎映像檔（arm64 / amd64） |
 | **PRoot** | <img src="https://img.shields.io/badge/License-GPL--2.0-blue?style=flat-square" alt="GPL-2.0"> | 免 Root 使用者空間系統呼叫仿真引擎 |
 | **uv** | <img src="https://img.shields.io/badge/License-Apache--2.0%20%7C%20MIT-brightgreen?style=flat-square" alt="uv License"> | 現代高效能 Python 套件管理工具 |
 | **CPython 3.14** | <img src="https://img.shields.io/badge/License-PSF--2.0-blue?style=flat-square" alt="PSF-2.0"> | 核心直譯器執行環境 |

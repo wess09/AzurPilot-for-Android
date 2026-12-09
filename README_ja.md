@@ -24,7 +24,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=flat-square" alt="License: AGPL-3.0"></a>
   <a href="https://developer.android.com/about/versions/pie"><img src="https://img.shields.io/badge/Platform-Android%209.0%2B%20(API%2028%2B)-3DDC84.svg?style=flat-square&logo=android&logoColor=white" alt="Platform: Android 9.0+"></a>
   <a href="https://en.wikipedia.org/wiki/AArch64"><img src="https://img.shields.io/badge/Architecture-ARM64--v8a%20%2F%20x86__64-E10098.svg?style=flat-square&logo=arm&logoColor=white" alt="Arch: ARM64"></a>
-  <a href="https://ubuntu.com/"><img src="https://img.shields.io/badge/Runtime-Ubuntu%2024.04%20LTS-E95420.svg?style=flat-square&logo=ubuntu&logoColor=white" alt="Runtime: Ubuntu 24.04"></a>
+  <a href="https://www.debian.org/"><img src="https://img.shields.io/badge/Runtime-Debian%2013-A81D33.svg?style=flat-square&logo=debian&logoColor=white" alt="Runtime: Debian 13"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.14-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python 3.14"></a>
   <a href="https://github.com/astral-sh/uv"><img src="https://img.shields.io/badge/Packaging-uv-DE5FE9.svg?style=flat-square" alt="Packaging: uv"></a>
 </p>
@@ -165,7 +165,7 @@
 
 **AzurPilot for Android** は、デスクトップ環境で成熟した『アズールレーン』自動化アシスタントを、Android モバイル端末上で完全ネイティブ動作させることを目的としたプロジェクトです。
 
-APK パッケージ内に完全な Linux 実行環境（Ubuntu 24.04、arm64-v8a / x86_64 の 2 種類の Runtime をデバイス構成別に提供）を内蔵し、軽量な PRoot コンテナ分離技術と組み合わせることで、**完全 Root 不要**の条件下で CPython、ハードウェアアクセラレーション対応 OCR モデル、およびローカル Web コンソールサービスを安定稼働させます。バックグラウンドの仮想ディスプレイ、匿名共有メモリフレーム転送、および補助対話サービスを活用することで、スマートフォンのメイン画面でチャットやゲーム、日常操作を行いながら、バックグラウンドで何ら干渉されることなく自動出撃・巡航タスクを完了できます。
+APK パッケージ内に完全な Linux 実行環境（Debian 13、arm64-v8a / x86_64 の 2 種類の Runtime をデバイス構成別に提供）を内蔵し、軽量な PRoot コンテナ分離技術と組み合わせることで、**完全 Root 不要**の条件下で CPython、ハードウェアアクセラレーション対応 OCR モデル、およびローカル Web コンソールサービスを安定稼働させます。バックグラウンドの仮想ディスプレイ、匿名共有メモリフレーム転送、および補助対話サービスを活用することで、スマートフォンのメイン画面でチャットやゲーム、日常操作を行いながら、バックグラウンドで何ら干渉されることなく自動出撃・巡航タスクを完了できます。
 
 ---
 
@@ -235,9 +235,9 @@ APK パッケージ内に完全な Linux 実行環境（Ubuntu 24.04、arm64-v8a
     <td width="50%" valign="top">
       <img src="https://img.shields.io/badge/モジュール-デプロイ形態-0052cc?style=flat-square" alt="Tag"><br>
       <h3>設定不要・ワンタップ即時デプロイ</h3>
-      <p>Ubuntu Base、Python 3.14、科学計算および画像認識ライブラリ、プリセット済み OCR モデル、フロントエンド静的ファイルなど、全実行環境を APK 内に完全パッケージング。初回起動時に専用サンドボックスへ自動展開され、クロスコンパイル環境の構築や大容量の追加ダウンロードは一切不要です。</p>
+      <p>Debian Base、Python 3.14、科学計算および画像認識ライブラリ、プリセット済み OCR モデル、フロントエンド静的ファイルなど、全実行環境を APK 内に完全パッケージング。初回起動時に専用サンドボックスへ自動展開され、クロスコンパイル環境の構築や大容量の追加ダウンロードは一切不要です。</p>
       <div>
-        <img src="https://img.shields.io/badge/内蔵コンテナ-Ubuntu%2024.04-orange?style=flat-square" alt="Ubuntu">
+        <img src="https://img.shields.io/badge/内蔵コンテナ-Debian%2013-orange?style=flat-square" alt="Debian">
         <img src="https://img.shields.io/badge/パッケージ管理-uv%20プリセット-blueviolet?style=flat-square" alt="uv">
         <img src="https://img.shields.io/badge/体験-インストール後即起動-brightgreen?style=flat-square" alt="Ready">
       </div>
@@ -359,7 +359,7 @@ graph TD
         OCRWorker["独立 OCR ワーカープロセス (:ocr)\n(LiteRT NPU / MNN HiAI / CPU 推理サービス)"]
     end
 
-    subgraph Container ["PRoot コンテナ分離層 (Ubuntu 24.04 · arm64 / x86_64)"]
+    subgraph Container ["PRoot コンテナ分離層 (Debian 13 · arm64 / x86_64)"]
         PROOT["PRoot 仮想化エンジン (Root不要システムコール変換)"]
         ENV["CPython 3.14 実行環境\n(OpenCV / RapidOCR / NumPy / uv)"]
         CORE["AzurPilot 自動化スケジューリングエンジン本体"]
@@ -422,7 +422,7 @@ graph TD
       <td><b>本体空き容量</b></td>
       <td><img src="https://img.shields.io/badge/空き容量->=%202.5%20GB-yellow?style=flat-square" alt="2.5GB"></td>
       <td><img src="https://img.shields.io/badge/空き容量->=%205.0%20GB-brightgreen?style=flat-square" alt="5.0GB"></td>
-      <td>Ubuntu rootfs、依存ライブラリ、モデル、ログスナップショット用</td>
+      <td>Debian rootfs、依存ライブラリ、モデル、ログスナップショット用</td>
     </tr>
     <tr>
       <td><b>システムメモリ (RAM)</b></td>
@@ -605,7 +605,7 @@ GitHub でビルドした正式な成果物は [CNB ダウンロード](https://
     </td>
     <td width="33.3%" valign="top">
       <div align="center">
-        <img src="https://img.shields.io/badge/トラック-コンテナ%20Runtime%20更新-E95420?style=flat-square&logo=ubuntu&logoColor=white" alt="Runtime Track"><br>
+        <img src="https://img.shields.io/badge/トラック-コンテナ%20Runtime%20更新-A81D33?style=flat-square&logo=debian&logoColor=white" alt="Runtime Track"><br>
         <h4>独立イメージのホットスワップ</h4>
       </div>
       <ul>
@@ -715,7 +715,7 @@ GitHub でビルドした正式な成果物は [CNB ダウンロード](https://
 ```
 
 - **開発ツール標準**：Android Gradle Plugin 9.x、Kotlin 2.x、Jetpack Compose Material 3。
-- **自動ビルドフロー**：GitHub Actions のネイティブ Runner マトリクス（arm64 / x86_64）上で Ubuntu 24.04 イメージの最適化、uv による依存ライブラリ導入、フロントエンドビルド、高圧縮 xz アーカイブ化を実行し、構成ごとに成果物を出力・公開。
+- **自動ビルドフロー**：GitHub Actions のネイティブ Runner マトリクス（arm64 / x86_64）上で Debian 13 イメージの最適化、uv による依存ライブラリ導入、フロントエンドビルド、高圧縮 xz アーカイブ化を実行し、構成ごとに成果物を出力・公開。
 - **署名セキュリティ**：本番 APK 署名は GitHub Actions Secrets で安全に管理され、改ざんを防止。
 
 ---
@@ -726,7 +726,7 @@ GitHub でビルドした正式な成果物は [CNB ダウンロード](https://
 
 | コンポーネント | ライセンス | 役割 |
 | :--- | :--- | :--- |
-| **Ubuntu Base 24.04** | <img src="https://img.shields.io/badge/License-Canonical-lightgrey?style=flat-square" alt="Canonical"> | 構成別にビルドされた Linux コンテナ基本イメージ（arm64 / amd64） |
+| **Debian 13 Base** | <img src="https://img.shields.io/badge/License-DFSG-lightgrey?style=flat-square" alt="Debian"> | 構成別にビルドされた Linux コンテナ基本イメージ（arm64 / amd64） |
 | **PRoot** | <img src="https://img.shields.io/badge/License-GPL--2.0-blue?style=flat-square" alt="GPL-2.0"> | Root不要ユーザ空間システムコールエミュレーション |
 | **uv** | <img src="https://img.shields.io/badge/License-Apache--2.0%20%7C%20MIT-brightgreen?style=flat-square" alt="uv License"> | 高速なモダン Python パッケージマネージャー |
 | **CPython 3.14** | <img src="https://img.shields.io/badge/License-PSF--2.0-blue?style=flat-square" alt="PSF-2.0"> | コアインタープリタ実行環境 |

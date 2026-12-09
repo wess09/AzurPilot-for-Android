@@ -206,6 +206,12 @@ abstract class AppLocalizations {
   /// **'复制'**
   String get copy;
 
+  /// No description provided for @infoCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制到剪贴板'**
+  String get infoCopied;
+
   /// No description provided for @clear.
   ///
   /// In zh, this message translates to:
@@ -275,7 +281,7 @@ abstract class AppLocalizations {
   /// No description provided for @oobeWelcomeDesc.
   ///
   /// In zh, this message translates to:
-  /// **'无需电脑与 Root，在本地 PRoot Ubuntu 运行环境与虚拟屏中自动化碧蓝航线。'**
+  /// **'无需电脑与 Root，在本地 PRoot Debian 运行环境与虚拟屏中自动化碧蓝航线。'**
   String get oobeWelcomeDesc;
 
   /// No description provided for @oobeLangTitle.
@@ -629,7 +635,7 @@ abstract class AppLocalizations {
   /// No description provided for @oobeFirstLaunch.
   ///
   /// In zh, this message translates to:
-  /// **'首次启动将自动解压 Ubuntu 运行环境，耗时约 30 秒至 1 分钟，请保持应用在前台。'**
+  /// **'首次启动将自动解压 Debian 运行环境，耗时约 30 秒至 1 分钟，请保持应用在前台。'**
   String get oobeFirstLaunch;
 
   /// No description provided for @overviewTitle.
@@ -788,6 +794,18 @@ abstract class AppLocalizations {
   /// **'重新安装'**
   String get runtimeReinstall;
 
+  /// No description provided for @runtimeReinstallLatest.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载最新版重装'**
+  String get runtimeReinstallLatest;
+
+  /// No description provided for @runtimeReinstalling.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在重新安装…'**
+  String get runtimeReinstalling;
+
   /// No description provided for @startRuntime.
   ///
   /// In zh, this message translates to:
@@ -833,25 +851,31 @@ abstract class AppLocalizations {
   /// No description provided for @hotUpdate.
   ///
   /// In zh, this message translates to:
-  /// **'热更新'**
+  /// **'增量更新'**
   String get hotUpdate;
 
   /// No description provided for @hotUpdateCheck.
   ///
   /// In zh, this message translates to:
-  /// **'检查热更新'**
+  /// **'检查增量更新'**
   String get hotUpdateCheck;
 
   /// No description provided for @hotUpdateApply.
   ///
   /// In zh, this message translates to:
-  /// **'应用热更新'**
+  /// **'应用增量更新'**
   String get hotUpdateApply;
+
+  /// No description provided for @hotUpdatePrompt.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现新的增量更新，是否立即应用？'**
+  String get hotUpdatePrompt;
 
   /// No description provided for @hotUpdateAuto.
   ///
   /// In zh, this message translates to:
-  /// **'空闲时自动热更新'**
+  /// **'空闲时自动增量更新'**
   String get hotUpdateAuto;
 
   /// No description provided for @hotUpdateSummary.
@@ -875,19 +899,19 @@ abstract class AppLocalizations {
   /// No description provided for @hotUpdateAvailable.
   ///
   /// In zh, this message translates to:
-  /// **'有可用的热更新'**
+  /// **'有可用的增量更新'**
   String get hotUpdateAvailable;
 
   /// No description provided for @hotUpdateAvailableLocal.
   ///
   /// In zh, this message translates to:
-  /// **'有可用的热更新，网页将在本机编译'**
+  /// **'有可用的增量更新，网页将在本机编译'**
   String get hotUpdateAvailableLocal;
 
   /// No description provided for @hotUpdateUnsupported.
   ///
   /// In zh, this message translates to:
-  /// **'当前运行环境暂不支持热更新'**
+  /// **'当前运行环境暂不支持增量更新'**
   String get hotUpdateUnsupported;
 
   /// No description provided for @hotUpdateLatest.
@@ -905,7 +929,7 @@ abstract class AppLocalizations {
   /// No description provided for @hotUpdateWorking.
   ///
   /// In zh, this message translates to:
-  /// **'正在处理热更新'**
+  /// **'正在处理增量更新'**
   String get hotUpdateWorking;
 
   /// No description provided for @hotUpdateFetching.
@@ -1190,6 +1214,90 @@ abstract class AppLocalizations {
   /// **'实测样本截图 (sample.png)'**
   String get testSampleOcr;
 
+  /// No description provided for @ocrHardwareAcceleration.
+  ///
+  /// In zh, this message translates to:
+  /// **'尝试硬件加速'**
+  String get ocrHardwareAcceleration;
+
+  /// No description provided for @ocrHardwareAccelerationDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅设置偏好，实际后端以验证结果为准'**
+  String get ocrHardwareAccelerationDesc;
+
+  /// No description provided for @ocrActiveBackend.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前后端'**
+  String get ocrActiveBackend;
+
+  /// No description provided for @ocrBackendCpu.
+  ///
+  /// In zh, this message translates to:
+  /// **'MNN CPU'**
+  String get ocrBackendCpu;
+
+  /// No description provided for @ocrBackendFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'不可用，已使用 MNN CPU'**
+  String get ocrBackendFallback;
+
+  /// No description provided for @ocrDiagnostics.
+  ///
+  /// In zh, this message translates to:
+  /// **'OCR 验证诊断'**
+  String get ocrDiagnostics;
+
+  /// No description provided for @ocrDiagnosticsRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在验证…'**
+  String get ocrDiagnosticsRunning;
+
+  /// No description provided for @ocrDiagnosticsPassed.
+  ///
+  /// In zh, this message translates to:
+  /// **'验证通过'**
+  String get ocrDiagnosticsPassed;
+
+  /// No description provided for @ocrDiagnosticsFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'验证失败'**
+  String get ocrDiagnosticsFailed;
+
+  /// No description provided for @ocrDiagnosticsSkipped.
+  ///
+  /// In zh, this message translates to:
+  /// **'已跳过硬件路径'**
+  String get ocrDiagnosticsSkipped;
+
+  /// No description provided for @ocrRetryDiagnostics.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新验证'**
+  String get ocrRetryDiagnostics;
+
+  /// No description provided for @ocrHtpUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前构建不支持 Qualcomm HTP，已跳过'**
+  String get ocrHtpUnsupported;
+
+  /// No description provided for @ocrDiagnosticsSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'请求：{requested} · 实际：{active}'**
+  String ocrDiagnosticsSummary(Object active, Object requested);
+
+  /// No description provided for @ocrDiagnosticsDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'耗时 {ms} ms · 模型 {model}'**
+  String ocrDiagnosticsDetail(Object model, Object ms);
+
   /// No description provided for @exportApLogs.
   ///
   /// In zh, this message translates to:
@@ -1406,6 +1514,12 @@ abstract class AppLocalizations {
   /// **'正在启动'**
   String get statusStarting;
 
+  /// No description provided for @statusInstalling.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在安装'**
+  String get statusInstalling;
+
   /// No description provided for @statusReady.
   ///
   /// In zh, this message translates to:
@@ -1417,6 +1531,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未运行'**
   String get statusNotRunning;
+
+  /// No description provided for @statusUpdating.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新中'**
+  String get statusUpdating;
 
   /// No description provided for @statusLabel.
   ///
@@ -1928,6 +2048,18 @@ abstract class AppLocalizations {
   /// **'未连接'**
   String get notConnectedShort;
 
+  /// No description provided for @connectionFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接失败'**
+  String get connectionFailed;
+
+  /// No description provided for @connectionAuthRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'需要认证'**
+  String get connectionAuthRequired;
+
   /// No description provided for @previewing.
   ///
   /// In zh, this message translates to:
@@ -2099,7 +2231,7 @@ abstract class AppLocalizations {
   /// No description provided for @updatesMirrorsSection.
   ///
   /// In zh, this message translates to:
-  /// **'更新与镜像'**
+  /// **'软件更新'**
   String get updatesMirrorsSection;
 
   /// No description provided for @ocrEngine.
@@ -2375,8 +2507,14 @@ abstract class AppLocalizations {
   /// No description provided for @upToDate.
   ///
   /// In zh, this message translates to:
-  /// **'已最新'**
+  /// **'已是最新'**
   String get upToDate;
+
+  /// No description provided for @updateAvailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'可更新'**
+  String get updateAvailable;
 
   /// No description provided for @notChecked.
   ///
@@ -2390,17 +2528,71 @@ abstract class AppLocalizations {
   /// **'检查更新'**
   String get checkUpdates;
 
+  /// No description provided for @checkingUpdates.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查中…'**
+  String get checkingUpdates;
+
   /// No description provided for @updateRuntime.
   ///
   /// In zh, this message translates to:
-  /// **'更新 Runtime ({version})'**
-  String updateRuntime(String version);
+  /// **'更新 Runtime'**
+  String get updateRuntime;
+
+  /// No description provided for @runtimeUpdatePrompt.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现新的运行环境，是否立即更新？'**
+  String get runtimeUpdatePrompt;
 
   /// No description provided for @installAppUpdate.
   ///
   /// In zh, this message translates to:
   /// **'安装应用更新 ({version})'**
   String installAppUpdate(String version);
+
+  /// No description provided for @updateDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现新版本'**
+  String get updateDialogTitle;
+
+  /// No description provided for @updateDialogBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'AzurPilot {version} 已发布，是否立即更新？'**
+  String updateDialogBody(String version);
+
+  /// No description provided for @updateLater.
+  ///
+  /// In zh, this message translates to:
+  /// **'稍后提醒'**
+  String get updateLater;
+
+  /// No description provided for @updateIgnoreVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'忽略此版本'**
+  String get updateIgnoreVersion;
+
+  /// No description provided for @updateNow.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即更新'**
+  String get updateNow;
+
+  /// No description provided for @updateNotify.
+  ///
+  /// In zh, this message translates to:
+  /// **'新版本通知'**
+  String get updateNotify;
+
+  /// No description provided for @updateNotifyDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'在后台发现新版本时发送通知'**
+  String get updateNotifyDesc;
 
   /// No description provided for @grantInstallPermission.
   ///
@@ -2423,14 +2615,8 @@ abstract class AppLocalizations {
   /// No description provided for @dailyCheckUpdates.
   ///
   /// In zh, this message translates to:
-  /// **'每日定时检查更新'**
+  /// **'自动检查更新'**
   String get dailyCheckUpdates;
-
-  /// No description provided for @checkTime.
-  ///
-  /// In zh, this message translates to:
-  /// **'检查时间'**
-  String get checkTime;
 
   /// No description provided for @cdkInputNew.
   ///
@@ -2525,7 +2711,7 @@ abstract class AppLocalizations {
   /// No description provided for @storageRuntimeRootfs.
   ///
   /// In zh, this message translates to:
-  /// **'Ubuntu 运行环境'**
+  /// **'Debian 运行环境'**
   String get storageRuntimeRootfs;
 
   /// No description provided for @storagePythonDeps.
@@ -2675,7 +2861,7 @@ abstract class AppLocalizations {
   /// No description provided for @aboutDesc.
   ///
   /// In zh, this message translates to:
-  /// **'基于 PRoot Ubuntu 24.04、MNN OCR 与 Cloudflare Quick Tunnel 的独立安卓客户端。'**
+  /// **'基于 PRoot Debian 24.04、MNN OCR 与 Cloudflare Quick Tunnel 的独立安卓客户端。'**
   String get aboutDesc;
 
   /// No description provided for @versionLabel.
