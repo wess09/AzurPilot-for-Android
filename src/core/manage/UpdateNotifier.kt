@@ -61,11 +61,14 @@ class UpdateNotifier(private val context: Context) {
     /** 用户忽略版本或已开始安装时撤回提醒。 / Withdraws the reminder once handled. */
     fun cancel() = manager.cancel(ID)
 
+    // getMyMemoryState 直接读本进程的当前 importance，比枚举 runningAppProcesses 更可靠：
+    // 后者在多显示器或长驻前台服务下会返回过期状态。
+    // getMyMemoryState reports this process's own importance, which stays accurate where
+    // enumerating runningAppProcesses returns stale state.
     private fun inForeground(): Boolean = runCatching {
-        context.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().any {
-            it.processName == context.packageName &&
-                it.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-        }
+        val info = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(info)
+        info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }.getOrDefault(false)
 
     companion object {
