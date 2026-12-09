@@ -1282,9 +1282,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get updateLater => '後で通知';
 
   @override
-  String get updateIgnoreVersion => 'このバージョンをスキップ';
-
-  @override
   String get updateNow => '今すぐ更新';
 
   @override

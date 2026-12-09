@@ -1271,9 +1271,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateLater => '稍后提醒';
 
   @override
-  String get updateIgnoreVersion => '忽略此版本';
-
-  @override
   String get updateNow => '立即更新';
 
   @override
@@ -3895,9 +3892,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get updateLater => '稍後提醒';
-
-  @override
-  String get updateIgnoreVersion => '忽略此版本';
 
   @override
   String get updateNow => '立即更新';

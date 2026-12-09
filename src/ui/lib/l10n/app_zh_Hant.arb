@@ -412,7 +412,6 @@
   "updateDialogTitle": "發現新版本",
   "updateDialogBody": "AzurPilot {version} 已發布，是否立即更新？",
   "updateLater": "稍後提醒",
-  "updateIgnoreVersion": "忽略此版本",
   "updateNow": "立即更新",
   "updateNotify": "新版本通知",
   "updateNotifyDesc": "在背景發現新版本時發送通知",

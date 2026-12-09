@@ -2570,12 +2570,6 @@ abstract class AppLocalizations {
   /// **'稍后提醒'**
   String get updateLater;
 
-  /// No description provided for @updateIgnoreVersion.
-  ///
-  /// In zh, this message translates to:
-  /// **'忽略此版本'**
-  String get updateIgnoreVersion;
-
   /// No description provided for @updateNow.
   ///
   /// In zh, this message translates to:

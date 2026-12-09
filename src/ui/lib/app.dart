@@ -340,8 +340,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     });
   }
 
-  /// 新版本只提示一次：同一版本重复出现时不再弹窗，被忽略的版本完全不弹。
-  /// The release prompt shows once per version; a skipped version never shows again.
+  /// 新版本每次会话只提示一次，推荐项放在末尾由 AlertDialog 填成主按钮。
+  /// The release prompt shows once per session; the recommended action sits last so
+  /// AlertDialog renders it as the filled primary button.
   void _showUpdateAvailable() {
     if (!widget.showStartupNotice || !mounted || _startupNoticeOpen) return;
     // 引导、锁屏与安装过程中不打扰，状态就绪后由 _onHostChanged 再次触发。
@@ -355,7 +356,6 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     if (version is! String || version.isEmpty) return;
     if (updates['busy'] == true) return;
     if (_updatePromptVersion == version) return;
-    if (host.state['dismissedUpdateVersion'] == version) return;
     _updatePromptVersion = version;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !context.mounted) return;
@@ -366,21 +366,15 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
           builder: (dialogContext) => p.AlertDialog(
             title: l10n.updateDialogTitle,
             child: Text(l10n.updateDialogBody(version)),
+            // 两个选项同款 TextButton：AlertDialog 自己负责宽度与主按钮填充，
+            // 换成 FilledButton 会保留自身内边距，视觉上比同排按钮窄一截。
+            // Two plain TextButtons: AlertDialog owns width and the filled primary.
             actions: [
               AppTextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
                 child: Text(l10n.updateLater),
               ),
               AppTextButton(
-                onPressed: () {
-                  Navigator.of(dialogContext).pop();
-                  unawaited(
-                    host.command('dismissUpdate', {'version': version}),
-                  );
-                },
-                child: Text(l10n.updateIgnoreVersion),
-              ),
-              AppFilledButton(
                 onPressed: () {
                   Navigator.of(dialogContext).pop();
                   unawaited(host.command('updateApp'));

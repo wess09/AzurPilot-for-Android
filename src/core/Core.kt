@@ -578,9 +578,6 @@ class Core(
             "updateRuntime" -> operationMutex.withLock { requireLocal(); updates.updateRuntime(serviceEnvironment()) }
             "updateApp" -> updates.updateApp()
             "installPermission" -> updates.openInstallPermissionSettings()
-            // 「忽略此版本」只作用于一个版本号，出现更新的版本后提醒自动恢复。
-            // Skipping applies to one version only; a newer release re-enables reminders.
-            "dismissUpdate" -> updates.dismiss(args["version"]?.jsonPrimitive?.contentOrNull.orEmpty())
             "hotUpdateStatus", "hotUpdateApply" -> return operationMutex.withLock {
                 requireLocal()
                 runHotUpdate(apply = method == "hotUpdateApply")
@@ -852,7 +849,6 @@ class Core(
             put("autoUpdateEnabled", config.autoUpdateEnabled)
             put("autoHotUpdateEnabled", config.autoHotUpdateEnabled)
             put("updateNotifyEnabled", config.updateNotifyEnabled)
-            put("dismissedUpdateVersion", config.dismissedUpdateVersion)
             put("bundledAvailable", manager.bundledAvailable)
             put("bundledMatchesAbi", manager.bundledMatchesDeviceAbi)
             manager.installer.installedVersion()?.let { put("runtimeVersion", it) }

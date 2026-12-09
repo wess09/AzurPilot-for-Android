@@ -1336,9 +1336,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateLater => 'Remind me later';
 
   @override
-  String get updateIgnoreVersion => 'Skip this version';
-
-  @override
   String get updateNow => 'Update now';
 
   @override

@@ -31,8 +31,6 @@ data class HostConfiguration(
     val autoUpdateEnabled: Boolean = true,
     val autoHotUpdateEnabled: Boolean = false,
     val updateNotifyEnabled: Boolean = true,
-    /** 用户主动忽略的版本，命中的版本不再弹窗或发通知。 / Version the user skipped; it is no longer announced. */
-    val dismissedUpdateVersion: String = "",
     /** 已通过通知栏提醒过的版本，避免同一版本反复打扰。 / Version already announced, so a release is notified once. */
     val notifiedUpdateVersion: String = "",
     val deviceMode: String = "VIRTUAL_DISPLAY",
@@ -104,7 +102,6 @@ class HostPreferences(context: Context) {
             autoUpdateEnabled = json["autoUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: true,
             autoHotUpdateEnabled = json["autoHotUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
             updateNotifyEnabled = json["updateNotifyEnabled"]?.jsonPrimitive?.booleanOrNull ?: true,
-            dismissedUpdateVersion = json["dismissedUpdateVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             notifiedUpdateVersion = json["notifiedUpdateVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             deviceMode = json["deviceMode"]?.jsonPrimitive?.contentOrNull ?: "VIRTUAL_DISPLAY",
             vdWidth = (json["vdWidth"]?.jsonPrimitive?.intOrNull ?: 1280).coerceAtLeast(320),
@@ -146,7 +143,6 @@ class HostPreferences(context: Context) {
             put("autoUpdateEnabled", configuration.autoUpdateEnabled)
             put("autoHotUpdateEnabled", configuration.autoHotUpdateEnabled)
             put("updateNotifyEnabled", configuration.updateNotifyEnabled)
-            put("dismissedUpdateVersion", configuration.dismissedUpdateVersion)
             put("notifiedUpdateVersion", configuration.notifiedUpdateVersion)
             put("deviceMode", configuration.deviceMode)
             put("vdWidth", configuration.vdWidth); put("vdHeight", configuration.vdHeight)

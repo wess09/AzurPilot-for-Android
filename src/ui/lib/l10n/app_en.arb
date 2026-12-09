@@ -412,7 +412,6 @@
   "updateDialogTitle": "Update available",
   "updateDialogBody": "AzurPilot {version} is available. Update now?",
   "updateLater": "Remind me later",
-  "updateIgnoreVersion": "Skip this version",
   "updateNow": "Update now",
   "updateNotify": "Update notifications",
   "updateNotifyDesc": "Notify when a new release is found in the background",

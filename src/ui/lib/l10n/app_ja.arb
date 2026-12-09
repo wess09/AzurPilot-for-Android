@@ -412,7 +412,6 @@
   "updateDialogTitle": "新しいバージョンがあります",
   "updateDialogBody": "AzurPilot {version} が公開されました。今すぐ更新しますか？",
   "updateLater": "後で通知",
-  "updateIgnoreVersion": "このバージョンをスキップ",
   "updateNow": "今すぐ更新",
   "updateNotify": "新バージョンの通知",
   "updateNotifyDesc": "バックグラウンドで新バージョンを見つけたら通知します",

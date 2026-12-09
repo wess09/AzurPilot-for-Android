@@ -164,22 +164,14 @@ class UpdateManager(
     } }
 
     /**
-     * 同一版本只提醒一次，被忽略的版本不再打扰，直到出现更新的版本。
-     * A release is announced once; a skipped version stays silent until a newer one appears.
+     * 同一版本只在后台提醒一次，重复检查不再占用通知栏。
+     * A release is announced once; later checks of the same version stay silent.
      */
     private suspend fun announce(version: String) {
         val config = preferences.state.value
         if (!config.updateNotifyEnabled) return
-        if (version == config.dismissedUpdateVersion || version == config.notifiedUpdateVersion) return
+        if (version == config.notifiedUpdateVersion) return
         if (notifier.announce(version)) preferences.save(config.copy(notifiedUpdateVersion = version))
-    }
-
-    /** 用户选择「忽略此版本」后，弹窗与通知都要对该版本闭嘴。 / Skipping a version silences both the dialog and the notification. */
-    suspend fun dismiss(version: String) {
-        if (version.isBlank()) return
-        notifier.cancel()
-        val config = preferences.state.value
-        preferences.save(config.copy(dismissedUpdateVersion = version, notifiedUpdateVersion = version))
     }
 
     /** 轻量 APK 没有内置镜像或架构不匹配时，下载本架构正式 Runtime 后安装。 */
