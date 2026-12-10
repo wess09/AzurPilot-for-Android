@@ -44,18 +44,9 @@ class RuntimeInstaller(private val home: File) {
         contract["format"]?.jsonPrimitive?.intOrNull == 1 && contract["inference"]?.jsonPrimitive?.contentOrNull == "kserve-v2"
     }.getOrDefault(false)
 
-    /** 读取已安装运行时版本（结合热更后的源码提交哈希）。 / Reads installed version incorporating hot-updated source commit. */
-    fun installedVersion(): String? {
-        val marker = File(current, ".host-installation").takeIf { it.isFile }?.readText()?.trim() ?: return null
-        val manifest = runCatching {
-            Json.parseToJsonElement(File(current, "opt/azurpilot/BUILD_MANIFEST").readText()).jsonObject
-        }.getOrNull()
-        val manifestVersion = manifest?.get("rootfs_version")?.jsonPrimitive?.contentOrNull
-        val sourceCommit = manifest?.get("azurpilot_commit")?.jsonPrimitive?.contentOrNull
-        return runtimeVersionWithSource(marker, manifestVersion, sourceCommit)
-    }
-
-    fun deployedMarker(): String? = File(current, ".host-installation").takeIf { it.isFile }?.readText()?.trim()
+    /** 读取安装时写入的 avp2 版本串；不读 BUILD_MANIFEST，旧格式标记交由比较逻辑判定迁移。 / Reads the avp2 string written at install time; BUILD_MANIFEST is untouched, legacy markers are migrated via the comparison. */
+    fun installedVersion(): String? =
+        File(current, ".host-installation").takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
 
     /** 签名 APK 内的资产由 APK 签名保障；网络包必须先提供并校验 SHA-256。 / Signed APK assets inherit APK integrity; network archives require a verified SHA-256. */
     suspend fun install(version: String, totalBytes: Long? = null, openArchive: () -> InputStream) = mutex.withLock {

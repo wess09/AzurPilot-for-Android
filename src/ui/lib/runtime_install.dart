@@ -92,16 +92,26 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
     try {
       // 先停掉可能卡在启动中的会话，避免新旧进程互相抢占。
       await widget.host.command('stopRuntime');
-      // 先查发布清单：有更新走 updateRuntime 下载最新版，
-      // 否则用 installRuntime（内置包缺失时它同样会下载最新版）。
-      await widget.host.command('checkUpdates');
-      final updates = dataMap(widget.host.state['updates']);
+      // 后端直接回传刚查完的结果，绕开经 250ms 采样才到 UI 的陈旧状态。
+      // The backend returns the fresh verdict, bypassing the throttled state push.
+      final response = await widget.host.call('checkUpdates');
+      final updates = response is Map
+          ? Map<String, dynamic>.from(response)
+          : dataMap(widget.host.state['updates']);
+      if ('${updates['error'] ?? ''}'.trim().isNotEmpty) return;
       await widget.host.command(
         updates['runtime'] != null ? 'updateRuntime' : 'installRuntime',
       );
       if (widget.host.state['installed'] == true) {
-        await widget.host.call('startRuntime');
+        try {
+          await widget.host.call('startRuntime');
+        } catch (_) {
+          // 启动失败由 runtimeError / failure 横幅呈现，不升级为全局崩溃弹窗。
+          // A start failure stays on the page as an error, not a Flutter crash dialog.
+        }
       }
+    } catch (_) {
+      // 检查失败已由 Host.failure 横幅呈现，不升级为全局崩溃弹窗。
     } finally {
       if (mounted) setState(() => _reinstalling = false);
     }
@@ -376,8 +386,18 @@ class RuntimeUpdatePanel extends StatelessWidget {
         final updateBusy = updates['busy'] == true;
         final runtimeState = '${host.state['runtime'] ?? ''}';
         final hotUpdateBusyNow = hotUpdateRunning || hotUpdate['hostBusy'] == true;
-        final hotUpdateActionReady =
-            runtimeState == 'running' && !updateBusy && !hotUpdateBusyNow;
+        // 依赖变更时必须走完整更新，点击热更新行原本会静默失败，直接禁用并给原因。
+        // A full update is required; disable the row instead of silently ignoring taps.
+        final hotUpdateActionReady = runtimeState == 'running' &&
+            !updateBusy &&
+            !hotUpdateBusyNow &&
+            !hotUpdateFullRequired;
+        final String? hotUpdateHint = hotUpdateFullRequired
+            ? l10n.hotUpdateFullRequired
+            : runtimeState != 'running'
+            ? l10n.hotUpdateRuntimeRequired
+            : null;
+        final phase = '${updates['phase'] ?? ''}'.trim();
 
         // 检查出结果后直接问一句要不要更新，省掉「发现行文案变了再点一次」。
         // Ask right after a check finds something, instead of expecting the user
@@ -385,7 +405,7 @@ class RuntimeUpdatePanel extends StatelessWidget {
         Future<void> checkThenPrompt({
           required String checkCommand,
           required String applyCommand,
-          required bool Function() found,
+          required bool Function(dynamic response) found,
           required String prompt,
           required String confirmLabel,
         }) async {
@@ -393,14 +413,19 @@ class RuntimeUpdatePanel extends StatelessWidget {
           // Resolve the navigator up front; the builder's context may be stale by
           // the time the check returns.
           final navigator = Navigator.of(context, rootNavigator: true);
-          await host.command(checkCommand);
-          // 检查结果由宿主异步回推，命令返回时状态还没到，短暂轮询等一下。
-          // The verdict arrives through an asynchronous state push, so poll briefly.
-          var available = found();
+          dynamic response;
+          try {
+            // 热更新状态查询同步返回最新 JSON；检查更新无载荷，随后等状态推送。
+            response = await host.call(checkCommand);
+          } catch (_) {
+            // 错误已由 Host.failure 横幅呈现。
+            return;
+          }
+          var available = found(response);
           for (var i = 0; i < 30 && !available; i++) {
             await Future<void>.delayed(const Duration(milliseconds: 100));
             if (!navigator.mounted) return;
-            available = found();
+            available = found(response);
           }
           if (!available || !navigator.mounted) return;
           final confirmed = await p.showFloatingDialog<bool>(
@@ -419,7 +444,13 @@ class RuntimeUpdatePanel extends StatelessWidget {
               ],
             ),
           );
-          if (confirmed == true) await host.command(applyCommand);
+          if (confirmed == true) {
+            try {
+              await host.call(applyCommand);
+            } catch (_) {
+              // 应用失败由横幅呈现，不再静默吞掉。
+            }
+          }
         }
 
         return Column(
@@ -434,7 +465,16 @@ class RuntimeUpdatePanel extends StatelessWidget {
                   // 这里也只放结论：没有更新就说已是最新，不再显示截断的 hash。
                   // Conclusion only: no update means up to date, no truncated hash.
                   trailing: Text(
-                    runtimeUpdateAvailable
+                    // 更新操作进行中不显示缓存的「可更新」，装完由后端清掉标记后显示已是最新。
+                    // Hide the cached "update available" while an install runs; the
+                    // backend clears the flag after success and the row shows up-to-date.
+                    updateBusy || phase.isNotEmpty
+                        ? switch (phase) {
+                            'downloading' => l10n.runtimeInstallDownloading,
+                            'unpacking' => l10n.runtimeInstallUnpacking,
+                            _ => l10n.runtimeInstallPreparing,
+                          }
+                        : runtimeUpdateAvailable
                         ? l10n.updateAvailable
                         : updates['checked'] == true
                         ? l10n.upToDate
@@ -456,7 +496,11 @@ class RuntimeUpdatePanel extends StatelessWidget {
                         ),
                   title: Text(
                     updateBusy
-                        ? l10n.checkingUpdates
+                        ? switch (phase) {
+                            'downloading' => l10n.runtimeInstallDownloading,
+                            'unpacking' => l10n.runtimeInstallUnpacking,
+                            _ => l10n.runtimeInstallPreparing,
+                          }
                         : runtimeUpdateAvailable
                         ? l10n.updateRuntime
                         : l10n.checkUpdates,
@@ -469,9 +513,15 @@ class RuntimeUpdatePanel extends StatelessWidget {
                                 : checkThenPrompt(
                                     checkCommand: 'checkUpdates',
                                     applyCommand: 'updateRuntime',
-                                    found: () =>
-                                        dataMap(host.state['updates'])['runtime'] !=
-                                        null,
+                                    found: (response) {
+                                      if (response is Map &&
+                                          response.containsKey('runtime')) {
+                                        return response['runtime'] != null;
+                                      }
+                                      return dataMap(host.state['updates'])[
+                                              'runtime'] !=
+                                          null;
+                                    },
                                     prompt: l10n.runtimeUpdatePrompt,
                                     confirmLabel: l10n.updateRuntime,
                                   ),
@@ -512,6 +562,8 @@ class RuntimeUpdatePanel extends StatelessWidget {
                           ? null
                           : TextStyle(color: cs.onSurfaceVariant),
                     ),
+                    subtitle:
+                        hotUpdateHint == null ? null : Text(hotUpdateHint),
                     onTap: hotUpdateActionReady
                         ? () => unawaited(
                               hotUpdateAvailable
@@ -519,15 +571,16 @@ class RuntimeUpdatePanel extends StatelessWidget {
                                   : checkThenPrompt(
                                       checkCommand: 'hotUpdateStatus',
                                       applyCommand: 'hotUpdateApply',
-                                      found: () {
-                                        final latest = dataMap(
-                                          host.state['hotUpdate'],
-                                        );
+                                      found: (response) {
+                                        final latest = response is Map
+                                            ? Map<String, dynamic>.from(response)
+                                            : dataMap(host.state['hotUpdate']);
                                         return latest['available'] == true &&
                                             latest['enabled'] == true &&
                                             latest['distReady'] == true &&
                                             latest['requiresRuntimeUpdate'] !=
-                                                true;
+                                                true &&
+                                            latest['busy'] != true;
                                       },
                                       prompt: l10n.hotUpdatePrompt,
                                       confirmLabel: l10n.hotUpdateApply,

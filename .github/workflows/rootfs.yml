@@ -54,6 +54,7 @@ jobs:
       version_code: ${{ steps.resolve.outputs.version_code }}
       version_name: ${{ steps.resolve.outputs.version_name }}
       app_commit: ${{ steps.resolve.outputs.app_commit }}
+      runtime_version: ${{ steps.resolve.outputs.runtime_version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -143,6 +144,48 @@ jobs:
           if [[ "$INPUT_FORCE" != true && "$previous_ap_commit" == "$ref" && "$artifact_inputs_changed" == false ]]; then
             should_build=false
           fi
+          # Runtime 版本号 avp2.<abi>.<N>.<commit>.<image> 的 N：只有烤进 rootfs 的输入变化才递增
+          # （依赖 frozen .venv、注入锚点、overlays/seeds/构建脚本、OCR 模型、宿主契约校验）；
+          # 纯上游源码更新走热更通道，N 不变。基线不可比较或手动强制时宁可多更一次。
+          # N of avp2.<abi>.<N>.<commit>.<image>: bumps only when rootfs-baked inputs change
+          # (frozen deps, injection anchors, overlays/seeds/build scripts, OCR models, host
+          # contract); source-only updates ride the hot-update channel with N unchanged.
+          previous_runtime_version="$(jq -r '.runtimeVersion // 0' tools/.cache/previous-release/latest.json 2>/dev/null || echo 0)"
+          [[ "$previous_runtime_version" =~ ^[0-9]+$ ]] || previous_runtime_version=0
+          runtime_bump=false
+          # 上游烤死输入：uv.lock / pyproject.toml 决定 frozen .venv；al_ocr.py 是构建期注入锚点，
+          # 热更的 git reset --hard 会冲掉注入，必须整包重发。
+          if [[ "$previous_ap_commit" =~ ^[0-9a-f]{40}$ ]]; then
+            upstream_compare_ok=false
+            if git clone --filter=blob:none --no-checkout --quiet \
+                https://github.com/wess09/AzurPilot.git tools/.cache/upstream-compare 2>/dev/null; then
+              if git -C tools/.cache/upstream-compare cat-file -e "${previous_ap_commit}^{commit}" 2>/dev/null &&
+                  git -C tools/.cache/upstream-compare cat-file -e "${ref}^{commit}" 2>/dev/null; then
+                git -C tools/.cache/upstream-compare diff --quiet "$previous_ap_commit" "$ref" \
+                  -- uv.lock pyproject.toml module/ocr/al_ocr.py || runtime_bump=true
+                upstream_compare_ok=true
+              fi
+              rm -rf tools/.cache/upstream-compare
+            fi
+            [[ "$upstream_compare_ok" == true ]] || runtime_bump=true
+          else
+            runtime_bump=true
+          fi
+          # 本地烤死输入：overlays/seeds/构建脚本/prepare 注入与 OCR 模型都构建时进包；
+          # RuntimeInstaller.kt 携带宿主契约（format / kserve-v2），契约升级也要换包。
+          if [[ "$previous_host_commit" =~ ^[0-9a-f]{40}$ ]] &&
+              git cat-file -e "${previous_host_commit}^{commit}" 2>/dev/null &&
+              git merge-base --is-ancestor "$previous_host_commit" HEAD; then
+            git diff --quiet "$previous_host_commit" HEAD -- runtime src/coreml/assets/ocr src/core/manage/RuntimeInstaller.kt || runtime_bump=true
+          else
+            runtime_bump=true
+          fi
+          [[ "$INPUT_FORCE" == true ]] && runtime_bump=true
+          if [[ "$runtime_bump" == true ]]; then
+            runtime_version=$(( previous_runtime_version + 1 ))
+          else
+            runtime_version="$previous_runtime_version"
+          fi
           echo "Upstream dev: $ref; published: ${previous_ap_commit:-none}; artifact inputs changed: $artifact_inputs_changed; APK inputs changed: $app_inputs_changed; build: $should_build"
           {
             echo '### AzurPilot build decision'
@@ -153,6 +196,7 @@ jobs:
             echo "- APK inputs changed: **$app_inputs_changed**"
             echo "- Build rootfs and APKs: **$should_build**"
             echo "- APK version: \`$version_name ($version_code)\`"
+            echo "- Runtime version: **$runtime_version** (previous: $previous_runtime_version, bumped: $runtime_bump)"
           } >> "$GITHUB_STEP_SUMMARY"
           (( version_code > 0 && version_code <= 2147483647 )) || { echo 'Invalid APK version code' >&2; exit 1; }
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
@@ -163,6 +207,7 @@ jobs:
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
           echo "app_commit=$app_commit" >> "$GITHUB_OUTPUT"
+          echo "runtime_version=$runtime_version" >> "$GITHUB_OUTPUT"
 
   build:
     needs: resolve
@@ -311,6 +356,8 @@ jobs:
           SIGNING_READY: ${{ needs.resolve.outputs.signing_ready }}
           APP_VERSION_CODE: ${{ needs.resolve.outputs.version_code }}
           APP_VERSION_NAME: ${{ needs.resolve.outputs.version_name }}
+          AP_REF: ${{ needs.resolve.outputs.ref }}
+          RUNTIME_VERSION: ${{ needs.resolve.outputs.runtime_version }}
         run: |
           set -euo pipefail
           gradle_root=tools/build/android
@@ -334,12 +381,16 @@ jobs:
           [[ "$SIGNING_READY" == true ]] || variant=debug
           build_variant=":app:assemble${variant^}"
 
-          # ① per-arch full APK：收窄 ABI 并内置同架构 rootfs（verify 任务会核对 rootfs_arch）
+          # ① per-arch full APK：收窄 ABI 并内置同架构 rootfs（verify 任务会核对 rootfs_arch）。
+          # 内置 Runtime 的 avp2 版本串与发布清单用同一公式拼出，保证内置安装的标记与线上一致。
           for abi in arm64-v8a x86_64; do
             artifact="tools/.cache/azurpilot-artifact/$abi"
             test "$(jq -r '.rootfs_arch' "$artifact/BUILD_MANIFEST")" = "$abi"
             cp "$artifact/rootfs.tar.xz" "$artifact/BUILD_MANIFEST" "$bundled_runtime/"
-            "$gradle_root/gradlew" -p "$gradle_root" "$build_variant" -Pazurpilot.releaseAbi="$abi" "${gradle_args[@]}"
+            rsha="$(sha256sum "$artifact/rootfs.tar.xz" | awk '{print $1}')"
+            runtime_version_string="avp2.$abi.$RUNTIME_VERSION.${AP_REF:0:12}.${rsha:0:16}"
+            "$gradle_root/gradlew" -p "$gradle_root" "$build_variant" -Pazurpilot.releaseAbi="$abi" \
+              -Pazurpilot.bundledRuntimeVersion="$runtime_version_string" "${gradle_args[@]}"
             cp "$apk_output/$variant/"*.apk "dist/azurpilot-full-$abi.apk"
             rm "$bundled_runtime/rootfs.tar.xz" "$bundled_runtime/BUILD_MANIFEST"
           done
@@ -444,6 +495,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AP_REF: ${{ needs.resolve.outputs.ref }}
+          RUNTIME_VERSION: ${{ needs.resolve.outputs.runtime_version }}
           HOST_SHA: ${{ github.sha }}
           VERSION_CODE: ${{ needs.apk.outputs.version_code }}
           VERSION_NAME: ${{ needs.apk.outputs.version_name }}
@@ -481,8 +533,10 @@ jobs:
             cp "tools/.cache/publish-rootfs/$abi/BUILD_MANIFEST" "BUILD_MANIFEST-$abi.json"
             metadata+=("BUILD_MANIFEST-$abi.json")
             rsize="$(stat -c %s "$runtime_asset")"
-            rversion="$(jq -r '.rootfs_version' "tools/.cache/publish-rootfs/$abi/BUILD_MANIFEST")"
-            test -n "$rversion" && test "$rversion" != null
+            # 发布清单用 avp2 串：只有第三段序号参与整包更新判断；公式与 APK 内置版本串一致。
+            # The catalog carries the avp2 string; only the third segment decides updates,
+            # and the formula matches the string baked into full APKs.
+            rversion="avp2.$abi.$RUNTIME_VERSION.${AP_REF:0:12}.${rsha:0:16}"
             rurl="https://github.com/${GITHUB_REPOSITORY}/releases/download/azurpilot-android-latest/$runtime_asset"
             json="$(jq -n --arg version "$rversion" --arg url "$rurl" --arg sha256 "$rsha" --argjson size "$rsize" \
               '{version:$version,url:$url,sha256:$sha256,size:$size}')"
@@ -540,6 +594,7 @@ jobs:
                   manifest['rootfsSize'] = arm64['size']
           manifest['azurpilotCommit'] = os.environ['AP_REF']
           manifest['androidHostCommit'] = os.environ['HOST_SHA']
+          manifest['runtimeVersion'] = int(os.environ['RUNTIME_VERSION'])
 
           apk = env_json('APK_JSON')
           if apk is not None:

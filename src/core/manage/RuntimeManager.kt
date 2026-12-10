@@ -58,12 +58,19 @@ class RuntimeManager(
         }
         val abi = manifest.getValue("rootfs_arch").jsonPrimitive.content
         check(Build.SUPPORTED_ABIS.firstOrNull() == abi) { "内置 Runtime 与设备架构不一致" }
+        // 版本串以 CI 构建时注入的 avp2 串为准；本地构建缺省时退回 BUILD_MANIFEST，
+        // 旧格式标记会由下一次检查触发一次迁移更新。
+        // The avp2 string injected at CI build time wins; local builds fall back to
+        // BUILD_MANIFEST, whose legacy format triggers one migration update on next check.
+        val version = com.azurpilot.ghio.BuildConfig.AZURPILOT_RUNTIME_VERSION.ifBlank {
+            manifest.getValue("rootfs_version").jsonPrimitive.content
+        }
         HostService.start(context)
         try {
             runtime.stop()
             val archiveLength = runCatching { context.assets.openFd("rootfs/rootfs.tar.xz").use { it.length } }.getOrNull()
             installer.install(
-                manifest.getValue("rootfs_version").jsonPrimitive.content,
+                version,
                 totalBytes = archiveLength,
             ) { context.assets.open("rootfs/rootfs.tar.xz") }
         } finally { HostService.stop(context) }

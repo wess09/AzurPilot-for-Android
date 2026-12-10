@@ -574,7 +574,18 @@ class Core(
                 refresh()
                 return buildJsonObject { put("appliedChanges", applied); put("batches", batches.size) }
             }
-            "checkUpdates" -> updates.check()
+            "checkUpdates" -> {
+                updates.check()
+                // 状态经采样节流后才到 GUI，这里直接回传刚查完的结果，避免调用方读到上一拍。
+                // State reaches the GUI through a throttled publisher, so return the fresh verdict directly.
+                val snapshot = updates.state.value
+                return buildJsonObject {
+                    put("checked", snapshot.runtimeCheck.checked)
+                    put("runtime", snapshot.runtime?.version)
+                    put("app", snapshot.app?.version)
+                    put("error", snapshot.error.orEmpty())
+                }
+            }
             "updateRuntime" -> operationMutex.withLock { requireLocal(); updates.updateRuntime(serviceEnvironment()) }
             "updateApp" -> updates.updateApp()
             "installPermission" -> updates.openInstallPermissionSettings()
@@ -931,7 +942,6 @@ class Core(
                 up.runtimeCheck.installedVersion?.let { put("installedRuntime", it) }
                 up.latestAppVersion?.let { put("latestApp", it) }
                 put("currentApp", com.azurpilot.ghio.BuildConfig.VERSION_NAME)
-                put("commitOnly", up.runtimeCheck.commitOnly)
                 up.mirrorNotice?.let { put("mirrorNotice", it.name) }
                 put("needsInstallPermission", up.needsInstallPermission)
                 put("downloadedBytes", updates.downloadProgress.value.downloaded)

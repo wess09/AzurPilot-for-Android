@@ -1,10 +1,30 @@
 package com.azurpilot.ghio.core.manage
 
 /**
- * 对比运行时版本与上游提交，区分纯源码热更（commitOnly）与需要重装的完整 Runtime 更新。
+ * 解析 avp2 版本串 `avp2.<abi>.<序号>.<commit>.<image>`。
  *
- * Compares installed vs latest runtime versions to separate source-only updates (preferring
- * local git hot update) from full rootfs updates (`uv.lock` / build-input changes).
+ * 只有第三段序号决定是否整包更新；commit/image 两段仅作记录，
+ * 热更后的真实提交由 WS API 的 localHead 提供。
+ *
+ * Parses the avp2 version string. Only the third segment (sequence number)
+ * decides a full-runtime update; commit/image are informational, and the
+ * hot-updated commit comes from the WS API's localHead.
+ */
+data class RuntimeVersion(val abi: String, val seq: Long, val commit: String, val image: String) {
+    companion object {
+        private val FORMAT = Regex("""avp2\.([\w-]+)\.(\d+)\.([0-9a-f]{6,40})\.([0-9a-f]{6,16})""")
+        fun parse(raw: String?): RuntimeVersion? =
+            raw?.trim()?.let(FORMAT::matchEntire)?.destructured?.let { (abi, seq, commit, image) ->
+                RuntimeVersion(abi, seq.toLong(), commit, image)
+            }
+    }
+}
+
+/**
+ * 对比已安装与最新 Runtime 版本：序号落后才提示整包更新，纯源码差异交给热更新。
+ *
+ * Compares installed vs latest runtime: a lower sequence number means a full
+ * rootfs update; source-only differences go through the hot-update channel.
  */
 data class RuntimeUpdateCheck(
     val checking: Boolean = false,
@@ -12,40 +32,15 @@ data class RuntimeUpdateCheck(
     val latestVersion: String? = null,
     val error: String? = null,
     val installedVersion: String? = null,
-    val deployedVersion: String? = installedVersion,
 ) {
+    /** 序号落后（或旧格式标记解析失败）时需要整包更新。 / True when the installed sequence lags behind or the legacy marker is unparseable. */
     val available: Boolean
-        get() = checked && error == null && runtimeUpdateNeeded(installedVersion, latestVersion, deployedVersion)
-
-    val commitOnly: Boolean
-        get() = available && installedVersion != null && latestVersion != null &&
-            installedVersion.substringBeforeLastHash().substringAfter('-') == latestVersion.substringBeforeLastHash().substringAfter('-') &&
-            installedVersion.substringBefore('-') != latestVersion.substringBefore('-')
+        get() = checked && error == null && runtimeUpdateNeeded(installedVersion, latestVersion)
 }
 
-internal fun runtimeUpdateNeeded(
-    installedVersion: String?,
-    latestVersion: String?,
-    deployedVersion: String? = installedVersion,
-): Boolean {
-    if (latestVersion == null || latestVersion == installedVersion || latestVersion == deployedVersion) return false
-    return true
+/** 序号相等或更高时不更新，防止本地自建包被线上回滚。 / Equal or higher local sequence blocks a downgrade to the published build. */
+internal fun runtimeUpdateNeeded(installedVersion: String?, latestVersion: String?): Boolean {
+    val latest = RuntimeVersion.parse(latestVersion) ?: return false
+    val installed = RuntimeVersion.parse(installedVersion) ?: return true
+    return installed.seq < latest.seq || installed.abi != latest.abi
 }
-
-internal fun runtimeVersionWithSource(
-    deployedVersion: String?,
-    manifestVersion: String?,
-    sourceCommit: String?,
-): String? {
-    if (deployedVersion == null || deployedVersion.substringBeforeLastHash() != manifestVersion ||
-        !ROOTFS_VERSION.matches(deployedVersion) || sourceCommit == null ||
-        !SOURCE_COMMIT.matches(sourceCommit)
-    ) {
-        return deployedVersion
-    }
-    return "${sourceCommit.take(12)}-${deployedVersion.substringAfter('-')}"
-}
-
-private fun String.substringBeforeLastHash() = split('-').take(2).joinToString("-")
-private val ROOTFS_VERSION = Regex("[0-9a-f]{12}-[0-9a-f]{10}(?:-[0-9a-f]{16})?")
-private val SOURCE_COMMIT = Regex("[0-9a-f]{40}")

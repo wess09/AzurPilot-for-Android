@@ -517,9 +517,9 @@ void main() {
     expect(find.text('检查增量更新'), findsOneWidget);
     host.update(state({...available, 'requiresRuntimeUpdate': true}));
     await tester.pumpAndSettle();
-    expect(find.text('检查增量更新'), findsOneWidget);
-    // 依赖有变更时按钮回到「检查增量更新」且不可用，重复点击不应再次应用。
-    await tester.tap(find.text('检查增量更新'));
+    expect(find.text('依赖有变更，请更新完整运行环境'), findsOneWidget);
+    // 依赖变更时明确提示完整更新并禁用操作，重复点击不应再次应用。
+    await tester.tap(find.text('依赖有变更，请更新完整运行环境'));
     await tester.pumpAndSettle();
     expect(commands.where((command) => command == 'hotUpdateApply'), hasLength(1));
   });

@@ -310,11 +310,11 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     if (host.state['appLockEnabled'] == true &&
         host.state['appLockSupported'] == true &&
         host.state['appLockUnlocked'] != true) return;
-    _startupNoticeShown = true;
-    _startupNoticeOpen = true;
     // 首帧后再弹窗，确保 PrismApp 的浮层导航已就绪。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !context.mounted) return;
+      _startupNoticeShown = true;
+      _startupNoticeOpen = true;
       final l10n = AppLocalizations.of(context);
       unawaited(p.showFloatingDialog<void>(
         context: Navigator.of(context, rootNavigator: true).context,
@@ -356,9 +356,11 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     if (version is! String || version.isEmpty) return;
     if (updates['busy'] == true) return;
     if (_updatePromptVersion == version) return;
-    _updatePromptVersion = version;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !context.mounted) return;
+      // 真正展示后才标记，回调被跳过时下一拍还能重试。
+      // Mark only after the dialog is actually shown so a skipped frame can retry.
+      _updatePromptVersion = version;
       final l10n = AppLocalizations.of(context);
       unawaited(p.showFloatingDialog<void>(
         context: Navigator.of(context, rootNavigator: true).context,

@@ -134,6 +134,7 @@ class CnbReleaseTest(unittest.TestCase):
         self.tag = cnb.RELEASE_TAG
         self.base = f"https://github.com/{self.repo}/releases/download/azurpilot-android-latest/"
         self.manifest = {"versionCode": 1900000000, "versionName": "1.3.0",
+                         "runtimeVersion": 12,
                          "appCommit": "a" * 40, "androidHostCommit": "b" * 40,
                          "azurpilotCommit": "c" * 40, "runtimes": {}, "fullApks": {}}
 
@@ -146,7 +147,11 @@ class CnbReleaseTest(unittest.TestCase):
         apk = asset("AzurPilot-Android-1.3.0-update.apk")
         self.manifest.update(apkUrl=apk["url"], apkSha256=apk["sha256"], apkSize=apk["size"])
         for abi in cnb.ABIS:
-            self.manifest["runtimes"][abi] = {"version": "runtime-123", **asset(f"rootfs-{abi}.tar.xz")}
+            rootfs = asset(f"rootfs-{abi}.tar.xz")
+            # avp2 串的 commit 段取 azurpilotCommit 前 12 位、image 段取归档哈希前 16 位；
+            # BUILD_MANIFEST 保留旧 rootfs_version，宿主不再读取它。
+            self.manifest["runtimes"][abi] = {
+                "version": f"avp2.{abi}.12.{'c' * 12}.{rootfs['sha256'][:16]}", **rootfs}
             self.manifest["fullApks"][abi] = asset(f"AzurPilot-Android-1.3.0-{abi}-full.apk")
             (self.source / f"BUILD_MANIFEST-{abi}.json").write_text(json.dumps({
                 "rootfs_arch": abi, "rootfs_version": "runtime-123"}), encoding="utf-8")
@@ -255,6 +260,11 @@ class CnbReleaseTest(unittest.TestCase):
         checksum.write_text(original)
         path = self.source / "BUILD_MANIFEST-x86_64.json"
         path.write_text('{"rootfs_arch":"arm64-v8a","rootfs_version":"runtime-123"}')
+        with self.assertRaisesRegex(ValueError, "manifest mismatch"):
+            self.prepare()
+        # avp2 串与归档哈希对不上也必须拒绝，防止清单改写后串包。
+        self.manifest["runtimes"]["x86_64"]["version"] = f"avp2.x86_64.12.{'c' * 12}.{'0' * 16}"
+        self.write_manifest()
         with self.assertRaisesRegex(ValueError, "manifest mismatch"):
             self.prepare()
 

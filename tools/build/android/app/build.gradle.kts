@@ -9,9 +9,13 @@ val repositoryRoot = rootDir.resolve("../../..").canonicalFile
 val slimApk = providers.gradleProperty("azurpilot.slimApk").orNull == "true"
 val bundleRuntime = !slimApk && providers.gradleProperty("azurpilot.bundleRuntime").orNull != "false"
 val flutterUi = providers.gradleProperty("azurpilot.flutterUi").orNull != "false"
+// CI 传入内置 Runtime 的 avp2 版本串，写入安装标记；空值时回退 BUILD_MANIFEST 的旧格式。
+// CI injects the bundled runtime's avp2 string for the install marker; blank falls back to BUILD_MANIFEST's legacy format.
+val bundledRuntimeVersion = providers.gradleProperty("azurpilot.bundledRuntimeVersion").orNull.orEmpty()
 extensions.configure<ApplicationExtension> {
     namespace = "com.azurpilot.ghio"
     buildFeatures { buildConfig = true; aidl = true }
+    defaultConfig.buildConfigField("String", "AZURPILOT_RUNTIME_VERSION", "\"$bundledRuntimeVersion\"")
     sourceSets.getByName("main").apply {
         kotlin.directories.clear()
         val kotlinLayers = if (flutterUi) listOf("ui/android", "core", "coreml", "coredevice") else listOf("core", "coreml", "coredevice")

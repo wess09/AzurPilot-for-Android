@@ -17,6 +17,11 @@ class Host extends ChangeNotifier {
   bool _disposed = false;
   bool _attached = false;
   int _stateRevision = 0;
+
+  /// 每次成功接收宿主状态都会递增，用于等待命令结果经通道异步回推。
+  /// Increments on every accepted host state, for waiting on pushed command results.
+  int get stateRevision => _stateRevision;
+
   final _qrCodes = StreamController<String>.broadcast();
   final _shortcuts = StreamController<String>.broadcast();
   Stream<String> get qrCodes => _qrCodes.stream;

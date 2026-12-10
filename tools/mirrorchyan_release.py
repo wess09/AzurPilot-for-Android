@@ -50,13 +50,20 @@ def resolve(manifest: dict, release: dict) -> dict:
     for abi in cnb.ABIS:
         entry = manifest["runtimes"][abi]
         version = entry.get("version")
-        if not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", version):
+        # avp2.<abi>.<序号>.<commit>.<image>：串里已含 image 段（归档哈希前缀），
+        # 直接作上传版本；同一序号的重构建归档哈希不同，版本串天然区分。
+        # avp2.<abi>.<seq>.<commit>.<image> already carries the image segment (archive
+        # hash prefix), so it is uploaded as-is; rebuilds of the same sequence differ
+        # in their archive hash and thus in their version string.
+        if not isinstance(version, str) or not re.fullmatch(
+                r"avp2\.[\w-]+\.\d+\.[0-9a-f]{6,40}\.[0-9a-f]{6,16}", version):
             raise ValueError(f"Invalid rootfs version: {abi}")
-        upload_version = f"{version}-{entry['sha256'][:16]}"
-        runtime_versions[abi] = upload_version
+        if not version.endswith(f".{entry['sha256'][:16]}"):
+            raise ValueError(f"Rootfs version image segment does not match archive: {abi}")
+        runtime_versions[abi] = version
         packages.append({"rid": "AzurPilotAndroidRootfs", "os": "",
                          "arch": "arm64" if abi == "arm64-v8a" else abi,
-                         "filename": unquote(entry["url"].rsplit("/", 1)[-1]), "version": upload_version,
+                         "filename": unquote(entry["url"].rsplit("/", 1)[-1]), "version": version,
                          "sha256": entry["sha256"], "size": entry["size"]})
 
     available = {asset["name"]: asset for asset in release["assets"]}

@@ -141,13 +141,11 @@ class UpdateManager(
         val abi = preferredAbi()
         val (latestRuntime, latestApp) = latestArtifacts(config, abi)
         val installed = withContext(Dispatchers.IO) { runtime.installer.installedVersion() }
-        val deployed = withContext(Dispatchers.IO) { runtime.installer.deployedMarker() }
         val checkSnapshot = RuntimeUpdateCheck(
             checking = false,
             checked = true,
             latestVersion = latestRuntime.version,
             installedVersion = installed,
-            deployedVersion = deployed,
         )
         val availableRuntime = latestRuntime.takeIf { checkSnapshot.available || !runtime.installer.installed }
         val availableApp = latestApp.takeIf { appVersionNewer(it.version, BuildConfig.VERSION_NAME) }
@@ -185,7 +183,12 @@ class UpdateManager(
             val downloaded = downloadWithAcceleration(artifact, MirrorChyanResource.runtime(abi), config)
             val archive = downloaded.file
             _state.value = _state.value.copy(phase = UpdateState.PHASE_UNPACKING)
-            try { runtime.installDownloaded(downloaded.artifact, archive) } finally { archive.delete() }
+            // 装完立刻撤掉「可更新」，否则缓存的更新标记会以旧版本号常驻，直到下次检查。
+            // Withdraw the pending flag right after install so the stale marker does not linger until the next check.
+            try {
+                runtime.installDownloaded(downloaded.artifact, archive)
+                _state.value = state.value.copy(runtime = null)
+            } finally { archive.delete() }
         } finally { HostService.stop(context) }
     } }
 

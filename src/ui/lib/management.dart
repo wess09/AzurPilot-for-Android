@@ -1330,7 +1330,7 @@ class _UpdatesSubPage extends StatelessWidget {
                   fl.ListItem(
                     leading: const Icon(Icons.system_update_alt_rounded, size: 20),
                     title: Text(AppLocalizations.of(context).checkUpdates),
-                    onTap: host.state['busy'] == true
+                    onTap: updates['busy'] == true
                         ? null
                         : () => unawaited(host.command('checkUpdates')),
                   ),
@@ -1338,13 +1338,17 @@ class _UpdatesSubPage extends StatelessWidget {
                     fl.ListItem(
                       leading: const Icon(Icons.install_mobile_rounded, size: 20),
                       title: Text(AppLocalizations.of(context).installAppUpdate('${updates['app']}')),
-                      onTap: () => unawaited(host.command('updateApp')),
+                      onTap: updates['busy'] == true
+                          ? null
+                          : () => unawaited(host.command('updateApp')),
                     ),
                   if (updates['needsInstallPermission'] == true)
                     fl.ListItem(
                       leading: const Icon(Icons.security_rounded, size: 20),
                       title: Text(AppLocalizations.of(context).grantInstallPermission),
-                      onTap: () => unawaited(host.command('installPermission')),
+                      onTap: updates['busy'] == true
+                          ? null
+                          : () => unawaited(host.command('installPermission')),
                     ),
                 ],
               ),

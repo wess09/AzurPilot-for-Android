@@ -32,6 +32,9 @@ VERSIONED_APK = re.compile(
     r"AzurPilot-Android-\d+\.\d+\.\d+-((?:(?:arm64-v8a|x86_64)-)?(?:full|update))-[0-9a-f]{16}\.apk"
 )
 VERSIONED_RUNTIME = re.compile(r"(rootfs-(?:arm64-v8a|x86_64))-[0-9a-f]{16}\.tar\.xz")
+# avp2.<abi>.<序号>.<commit>.<image>：第三段序号决定整包更新，其余段仅作记录。
+# avp2.<abi>.<seq>.<commit>.<image>: only the third segment decides full-runtime updates.
+RUNTIME_VERSION = re.compile(r"avp2\.([\w-]+)\.(\d+)\.([0-9a-f]{6,40})\.([0-9a-f]{6,16})")
 LEGACY_APK = re.compile(r"AzurPilot-Android-(\d+\.\d+\.\d+)-.+\.apk")
 UPLOAD_WORKERS = 3
 UPLOAD_ATTEMPT_SECONDS = 90 * 60
@@ -58,6 +61,8 @@ def asset_entries(manifest: dict) -> list[tuple[dict, str]]:
         raise ValueError("Invalid release version")
     if type(manifest.get("versionCode")) is not int or manifest["versionCode"] <= 0:
         raise ValueError("Invalid release version code")
+    if type(manifest.get("runtimeVersion")) is not int or manifest["runtimeVersion"] <= 0:
+        raise ValueError("Invalid runtime version")
     for key in ("appCommit", "androidHostCommit", "azurpilotCommit"):
         if not isinstance(manifest.get(key), str) or not SHA.fullmatch(manifest[key]):
             raise ValueError(f"Invalid release provenance: {key}")
@@ -180,8 +185,16 @@ def prepare(source: Path, output: Path, github_repo: str, github_tag: str,
         path = source / filename
         if path.is_file():
             runtime = json.loads(path.read_text(encoding="utf-8"))
-            if (runtime.get("rootfs_arch") != abi or
-                    runtime.get("rootfs_version") != manifest["runtimes"][abi]["version"]):
+            # BUILD_MANIFEST 保留旧 rootfs_version（宿主不再读取）；发布清单的 avp2 串
+            # 必须与归档哈希和上游提交对得上，防止清单被改写后串包。
+            # BUILD_MANIFEST keeps its legacy rootfs_version (the host no longer reads
+            # it); the catalog's avp2 string must match the archive hash and upstream
+            # commit so a rewritten manifest cannot cross packages.
+            version = manifest["runtimes"][abi]["version"]
+            match = RUNTIME_VERSION.fullmatch(version) if isinstance(version, str) else None
+            if (runtime.get("rootfs_arch") != abi or match is None or
+                    match[1] != abi or match[3] != manifest["azurpilotCommit"][:12] or
+                    not version.endswith(f".{manifest['runtimes'][abi]['sha256'][:16]}")):
                 raise ValueError(f"Runtime manifest mismatch: {abi}")
             files[filename] = path
     # 旧 GitHub 发布只有一份 BUILD_MANIFEST，手动补传时保留它。

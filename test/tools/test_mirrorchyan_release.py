@@ -27,14 +27,21 @@ class MirrorChyanReleaseTest(unittest.TestCase):
         def entry(filename):
             return {"url": base + filename, "sha256": "a" * 64, "size": 100}
 
+        def runtime_version(abi, sha):
+            # avp2.<abi>.<序号>.<commit>.<image>：commit 取 azurpilotCommit 前 12 位，
+            # image 取归档哈希前 16 位，与 rootfs.yml 的发布公式一致。
+            return f"avp2.{abi}.12.{'c' * 12}.{sha[:16]}"
+
         self.manifest = {"versionName": version, "versionCode": 1794733398,
+                         "runtimeVersion": 12,
                          "appCommit": "a" * 40, "androidHostCommit": "b" * 40,
                          "azurpilotCommit": "c" * 40, "runtimes": {},
                          "fullApks": {}, "updateApks": {}}
         apk = entry(f"AzurPilot-Android-{version}-update.apk")
         self.manifest.update(apkUrl=apk["url"], apkSha256=apk["sha256"], apkSize=apk["size"])
         for abi in mirror.cnb.ABIS:
-            self.manifest["runtimes"][abi] = {"version": "runtime-123", **entry(f"rootfs-{abi}.tar.xz")}
+            self.manifest["runtimes"][abi] = {
+                "version": runtime_version(abi, "a" * 64), **entry(f"rootfs-{abi}.tar.xz")}
             for kind, field in (("full", "fullApks"), ("update", "updateApks")):
                 self.manifest[field][abi] = entry(f"AzurPilot-Android-{version}-{abi}-{kind}.apk")
         self.release = {"tag_name": mirror.cnb.RELEASE_TAG, "draft": False, "body": "更新说明\nRelease notes",
@@ -115,29 +122,37 @@ class MirrorChyanReleaseTest(unittest.TestCase):
         self.assertEqual(mirror.resolve(self.manifest, self.release)["version"], "1.3.238")
 
     def test_rootfs_uploads_and_release_notes_use_each_archive_hash(self):
-        self.manifest["runtimes"]["arm64-v8a"]["version"] = "upstream-arm64-123"
-        self.manifest["runtimes"]["x86_64"]["version"] = "upstream-x86_64-456"
+        self.manifest["runtimes"]["arm64-v8a"]["version"] = f"avp2.arm64-v8a.12.{'c' * 12}.{'a' * 16}"
+        self.manifest["runtimes"]["x86_64"]["version"] = f"avp2.x86_64.13.{'c' * 12}.{'b' * 16}"
         self.manifest["runtimes"]["x86_64"]["sha256"] = "b" * 64
         result = mirror.resolve(self.manifest, self.release)
         packages = json.loads(result["matrix"])["include"]
         rootfs = [package for package in packages if package["filename"].endswith(".tar.xz")]
         self.assertEqual({package["arch"]: package["version"] for package in rootfs},
-                         {"arm64": "upstream-arm64-123-aaaaaaaaaaaaaaaa",
-                          "x86_64": "upstream-x86_64-456-bbbbbbbbbbbbbbbb"})
+                         {"arm64": f"avp2.arm64-v8a.12.{'c' * 12}.{'a' * 16}",
+                          "x86_64": f"avp2.x86_64.13.{'c' * 12}.{'b' * 16}"})
         self.assertTrue(all(package["rid"] == "AzurPilotAndroidRootfs" and package["os"] == ""
                             for package in rootfs))
         self.assertTrue(all(package["version"] == "1.3.238" for package in packages
                             if package["filename"].endswith(".apk")))
-        self.assertEqual(result["arm64_rootfs_version"], "upstream-arm64-123-aaaaaaaaaaaaaaaa")
-        self.assertEqual(result["x86_64_rootfs_version"], "upstream-x86_64-456-bbbbbbbbbbbbbbbb")
+        self.assertEqual(result["arm64_rootfs_version"], f"avp2.arm64-v8a.12.{'c' * 12}.{'a' * 16}")
+        self.assertEqual(result["x86_64_rootfs_version"], f"avp2.x86_64.13.{'c' * 12}.{'b' * 16}")
 
     def test_rebuilt_rootfs_with_same_runtime_version_gets_new_upload_version(self):
         before = mirror.resolve(self.manifest, self.release)
+        # 同一序号的重构建归档哈希不同，image 段随之变化，上传版本串天然区分。
         self.manifest["runtimes"]["arm64-v8a"]["sha256"] = "b" * 64
+        self.manifest["runtimes"]["arm64-v8a"]["version"] = f"avp2.arm64-v8a.12.{'c' * 12}.{'b' * 16}"
         after = mirror.resolve(self.manifest, self.release)
         self.assertNotEqual(before["arm64_rootfs_version"], after["arm64_rootfs_version"])
         self.assertEqual(before["x86_64_rootfs_version"], after["x86_64_rootfs_version"])
         self.assertEqual(before["version"], after["version"])
+
+    def test_rejects_rootfs_version_image_segment_mismatch(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["runtimes"]["x86_64"]["version"] = f"avp2.x86_64.12.{'c' * 12}.{'b' * 16}"
+        with self.assertRaisesRegex(ValueError, "image segment"):
+            mirror.resolve(manifest, self.release)
 
     def test_rejects_missing_or_invalid_rootfs_versions(self):
         for version in (None, "", 'invalid"version', "invalid\nversion"):
