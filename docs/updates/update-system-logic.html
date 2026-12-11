@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ALAS-AOS 更新系统 · 全逻辑图</title>
+<style>
+  :root{
+    --bg:#0f1420; --panel:#161d2c; --panel2:#1c2537; --ink:#e6edf7; --muted:#93a1b8;
+    --line:#2b3852; --accent:#4ea1ff; --accent2:#7c5cff; --ok:#37d399; --warn:#ffb020;
+    --err:#ff5c6c; --lock:#ff7ac6; --dl:#4ea1ff; --host:#63d2ff; --rt:#a78bfa;
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.6;}
+  .wrap{max-width:1240px;margin:0 auto;padding:32px 22px 80px;}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:.5px}
+  h2{font-size:20px;margin:44px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  h3{font-size:15px;margin:22px 0 8px;color:var(--host)}
+  p{margin:8px 0}
+  .sub{color:var(--muted);font-size:13.5px;margin:0 0 8px}
+  code,kbd{font-family:var(--mono);font-size:12.5px;background:#0a0f19;border:1px solid var(--line);
+    padding:1px 6px;border-radius:5px;color:#cfe3ff}
+  .badge{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:20px;margin-right:6px;
+    vertical-align:middle}
+  .b-host{background:rgba(99,210,255,.14);color:var(--host);border:1px solid rgba(99,210,255,.4)}
+  .b-rt{background:rgba(167,139,250,.14);color:var(--rt);border:1px solid rgba(167,139,250,.4)}
+  .b-lock{background:rgba(255,122,198,.14);color:var(--lock);border:1px solid rgba(255,122,198,.4)}
+  .b-ws{background:rgba(78,161,255,.14);color:var(--accent);border:1px solid rgba(78,161,255,.4)}
+  .legend{display:flex;flex-wrap:wrap;gap:10px 22px;margin:14px 0 4px;font-size:13px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .dot{width:11px;height:11px;border-radius:3px;display:inline-block}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:14px 0}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13.5px}
+  th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+  tr:hover td{background:var(--panel2)}
+  .flow-svg{width:100%;height:auto;display:block;background:#0a0f19;border:1px solid var(--line);border-radius:12px;margin:15px 0}
+  .tag{font-family:var(--mono);font-size:11.5px;color:var(--accent)}
+  ul{margin:8px 0;padding-left:22px}
+  li{margin:5px 0}
+  .callout{border-left:3px solid var(--warn);background:rgba(255,176,32,.07);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+  .danger{border-left-color:var(--err);background:rgba(255,92,108,.08)}
+  .good{border-left-color:var(--ok);background:rgba(55,211,153,.07)}
+  .lockbox{border-left-color:var(--lock);background:rgba(255,122,198,.07)}
+  .kbd-tree{font-family:var(--mono);font-size:12.5px;background:#0a0f19;border:1px solid var(--line);
+    border-radius:10px;padding:16px 18px;overflow-x:auto;white-space:pre;color:#c9d6ea}
+  .file{color:#8fb6ff}
+  .footer{margin-top:50px;color:var(--muted);font-size:12px;text-align:center}
+  .pill{font-family:var(--mono);font-size:11px;padding:1px 7px;border-radius:5px;background:#0a0f19;border:1px solid var(--line);color:#cfe3ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>ALAS-AOS · 更新系统全逻辑图</h1>
+<p class="sub">覆盖：宿主整包更新（APK）、运行环境整包更新（Rootfs / avp2 版本）、热更新（WS <code>updater.*</code>）、Mirror 酱加速链路、下载校验、解包原子切换与回滚、通知、所有互斥锁与边界状态。<br>
+代码基线：<span class="pill">src/core/manage/*</span> · <span class="pill">src/core/Core.kt</span> · <span class="pill">runtime/</span> · <span class="pill">src/ui/lib/runtime_install.dart</span></p>
+
+<div class="legend">
+  <span><i class="dot" style="background:var(--host)"></i>宿主层（Kotlin / Android）</span>
+  <span><i class="dot" style="background:var(--rt)"></i>运行时层（Python / 上游 AzurPilot）</span>
+  <span><i class="dot" style="background:var(--lock)"></i>锁 / 并发控制点</span>
+  <span><i class="dot" style="background:var(--dl)"></i>网络 / 下载</span>
+  <span><i class="dot" style="background:var(--ok)"></i>成功 / 提交点</span>
+  <span><i class="dot" style="background:var(--err)"></i>失败 / 回滚</span>
+</div>
+
+<!-- ============================================================ -->
+<h2>0 · 总览：三条更新通道共用一套「查 → 比 → 下 → 换 → 试」流水线</h2>
+<p>系统里只有 <b>一个</b> 更新流水线 <code>UpdateManager</code>（宿主侧）与 <b>一个</b> 更新锁 <code>Core.operationMutex</code>。它驱动三条业务通道：</p>
+<table>
+<thead><tr><th>通道</th><th>由谁执行</th><th>对象</th><th>判断依据</th><th>落地动作</th></tr></thead>
+<tbody>
+<tr><td><b>① 宿主整包更新</b>（APK 自更新）</td><td>宿主 <code>UpdateManager.updateApp()</code></td><td>本应用 APK</td><td>清单 <code>versionCode</code> &gt; 已装 <code>longVersionCode</code></td><td>四重校验后交系统安装器（<code>ACTION_VIEW</code>）</td></tr>
+<tr><td><b>② 运行环境整包更新</b>（Rootfs）</td><td>宿主 <code>UpdateManager.updateRuntime()</code> → <code>RuntimeManager.update()</code> → <code>RuntimeInstaller.install()</code></td><td>Linux 根文件系统</td><td>avp2 版本第 3 段 <code>seq</code> 落后 或 <code>abi</code> 不符</td><td>下载→校验→解包 staging→原子切换 current/previous→探活→失败回滚</td></tr>
+<tr><td><b>③ 热更新</b>（增量）</td><td>宿主 <code>Core.runHotUpdate()</code> 经 WS 调运行时 <code>updater.apply</code></td><td>Python 源码（git pack）</td><td>运行时 <code>updater.status</code> 的 <code>available</code>/<code>localHead</code> vs <code>upstreamHead</code></td><td>运行时自更新，宿主仅轮询结果；触发 WebUI 重启</td></tr>
+</tbody>
+</table>
+
+<div class="callout good">
+<b>核心设计声明（源码注释原文）：</b>「唯一更新流水线：查 → 比 → 下 → 换 → 试。本类不持锁；调用方必须在核心协调器的操作锁内调用，<b>全系统只有这一把更新锁</b>。Mirror 酱只充当加速直链，拿不到链接就静默回落清单直链，不参与版本判断。」
+</div>
+
+<!-- ============================================================ -->
+<h2>1 · 主流程图（端到端）</h2>
+<svg class="flow-svg" viewBox="0 0 1180 1220" xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif,system-ui" font-size="12">
+  <defs>
+    <marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 z" fill="#6f83a4"/>
+    </marker>
+    <marker id="ag" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 z" fill="#37d399"/>
+    </marker>
+    <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 z" fill="#ff5c6c"/>
+    </marker>
+  </defs>
+
+  <!-- A: cadence loop -->
+  <rect x="330" y="14" width="330" height="66" rx="10" fill="#161d2c" stroke="#63d2ff"/>
+  <text x="495" y="38" text-anchor="middle" fill="#63d2ff" font-weight="700">节拍循环 Core.start()</text>
+  <text x="495" y="56" text-anchor="middle" fill="#93a1b8">每 30s tick；命中每 10min 才联网</text>
+  <text x="495" y="71" text-anchor="middle" fill="#93a1b8">首轮 5s 后提前跑一次</text>
+
+  <!-- gate -->
+  <polygon points="495,110 610,155 495,200 380,155" fill="#1c2537" stroke="#ff7ac6"/>
+  <text x="495" y="148" text-anchor="middle" fill="#ff7ac6" font-weight="700">tryLock(operationMutex)</text>
+  <text x="495" y="165" text-anchor="middle" fill="#93a1b8">拿不到 → 直接放弃这一拍</text>
+  <line x1="495" y1="80" x2="495" y2="110" stroke="#6f83a4" marker-end="url(#a)"/>
+  <text x="500" y="98" fill="#93a1b8" font-size="10.5">loaded &amp;&amp; local &amp;&amp; autoUpdate</text>
+
+  <!-- check -->
+  <rect x="330" y="228" width="330" height="58" rx="10" fill="#161d2c" stroke="#63d2ff"/>
+  <text x="495" y="252" text-anchor="middle" fill="#63d2ff" font-weight="700">① updates.check()</text>
+  <text x="495" y="270" text-anchor="middle" fill="#93a1b8">读 latest.json 清单 + 比版本</text>
+  <line x1="495" y1="200" x2="495" y2="228" stroke="#37d399" marker-end="url(#ag)"/>
+
+  <!-- hot branch gate -->
+  <polygon points="495,314 700,368 495,422 290,368" fill="#1c2537" stroke="#a78bfa"/>
+  <text x="495" y="356" text-anchor="middle" fill="#a78bfa" font-weight="700">自动热更条件全真?</text>
+  <text x="495" y="373" text-anchor="middle" fill="#93a1b8">pending==0 &amp; autoHotUpdate &amp;</text>
+  <text x="495" y="388" text-anchor="middle" fill="#93a1b8">运行就绪 &amp; 非忙 &amp; tasksIdle()</text>
+  <line x1="495" y1="286" x2="495" y2="314" stroke="#6f83a4" marker-end="url(#a)"/>
+
+  <!-- hot update -->
+  <rect x="720" y="332" width="300" height="60" rx="10" fill="#161d2c" stroke="#a78bfa"/>
+  <text x="870" y="356" text-anchor="middle" fill="#a78bfa" font-weight="700">③ runHotUpdate(apply=true)</text>
+  <text x="870" y="374" text-anchor="middle" fill="#93a1b8">WS updater.status / apply</text>
+  <line x1="700" y1="368" x2="720" y2="368" stroke="#37d399" marker-end="url(#ag)"/>
+  <text x="710" y="360" fill="#37d399" font-size="10">是</text>
+
+  <!-- unlock -->
+  <rect x="755" y="440" width="230" height="40" rx="8" fill="#10151f" stroke="#ff7ac6"/>
+  <text x="870" y="464" text-anchor="middle" fill="#ff7ac6">finally: unlock(operationMutex)</text>
+  <line x1="870" y1="392" x2="870" y2="440" stroke="#6f83a4" marker-end="url(#a)"/>
+
+  <!-- user commands fork -->
+  <rect x="40" y="300" width="200" height="64" rx="10" fill="#161d2c" stroke="#4ea1ff"/>
+  <text x="140" y="324" text-anchor="middle" fill="#4ea1ff" font-weight="700">用户命令</text>
+  <text x="140" y="342" text-anchor="middle" fill="#93a1b8">submit(method)</text>
+  <text x="140" y="357" text-anchor="middle" fill="#93a1b8">checkUpdates/updateRuntime/…</text>
+
+  <rect x="40" y="410" width="200" height="58" rx="10" fill="#161d2c" stroke="#ff7ac6"/>
+  <text x="140" y="434" text-anchor="middle" fill="#ff7ac6" font-weight="700">operationMutex</text>
+  <text x="140" y="452" text-anchor="middle" fill="#93a1b8">.withLock（排队等，非 try）</text>
+  <line x1="140" y1="364" x2="140" y2="410" stroke="#6f83a4" marker-end="url(#a)"/>
+
+  <!-- pipeline big box -->
+  <rect x="40" y="510" width="1100" height="250" rx="14" fill="none" stroke="#2b3852" stroke-dasharray="6 5"/>
+  <text x="60" y="536" fill="#6f83a4" font-size="12" font-weight="700">② UpdateManager.transaction { }（busy=true / phase=preparing；finally busy=false）</text>
+
+  <!-- compare -->
+  <rect x="70" y="558" width="230" height="76" rx="9" fill="#161d2c" stroke="#63d2ff"/>
+  <text x="185" y="582" text-anchor="middle" fill="#63d2ff" font-weight="700">checkInner / 读清单</text>
+  <text x="185" y="600" text-anchor="middle" fill="#93a1b8">ReleaseCatalog.parse(abi)</text>
+  <text x="185" y="616" text-anchor="middle" fill="#93a1b8">runtime: runtimeUpdateNeeded</text>
+  <text x="185" y="630" text-anchor="middle" fill="#93a1b8">app: versionCode &gt; 已装code</text>
+
+  <!-- download -->
+  <rect x="350" y="558" width="250" height="76" rx="9" fill="#161d2c" stroke="#4ea1ff"/>
+  <text x="475" y="582" text-anchor="middle" fill="#4ea1ff" font-weight="700">phase=downloading</text>
+  <text x="475" y="600" text-anchor="middle" fill="#93a1b8">resolveChannelUrl(渠道/代理)</text>
+  <text x="475" y="616" text-anchor="middle" fill="#93a1b8">若 Mirror酱启用→resolveUrl 直链</text>
+  <text x="475" y="630" text-anchor="middle" fill="#93a1b8">回落：清单直链</text>
+
+  <!-- verify -->
+  <rect x="650" y="558" width="230" height="76" rx="9" fill="#161d2c" stroke="#4ea1ff"/>
+  <text x="765" y="582" text-anchor="middle" fill="#4ea1ff" font-weight="700">ArtifactDownloader</text>
+  <text x="765" y="600" text-anchor="middle" fill="#93a1b8">单连接流式 + 边下边 SHA-256</text>
+  <text x="765" y="616" text-anchor="middle" fill="#93a1b8">大小/SHA 校验过才 rename</text>
+  <text x="765" y="630" text-anchor="middle" fill="#93a1b8">.partial 临时文件</text>
+
+  <!-- install switch -->
+  <rect x="920" y="558" width="190" height="76" rx="9" fill="#161d2c" stroke="#37d399"/>
+  <text x="1015" y="582" text-anchor="middle" fill="#37d399" font-weight="700">phase=unpacking/installing</text>
+  <text x="1015" y="600" text-anchor="middle" fill="#93a1b8">install()/rollback()</text>
+  <text x="1015" y="616" text-anchor="middle" fill="#93a1b8">或 updateApp() 四重校验</text>
+  <text x="1015" y="630" text-anchor="middle" fill="#93a1b8">→ 系统安装器</text>
+
+  <line x1="300" y1="596" x2="350" y2="596" stroke="#6f83a4" marker-end="url(#a)"/>
+  <line x1="600" y1="596" x2="650" y2="596" stroke="#6f83a4" marker-end="url(#a)"/>
+  <line x1="880" y1="596" x2="920" y2="596" stroke="#6f83a4" marker-end="url(#a)"/>
+
+  <!-- runtime update inner sequence -->
+  <rect x="70" y="668" width="1040" height="72" rx="9" fill="#10151f" stroke="#a78bfa"/>
+  <text x="90" y="692" fill="#a78bfa" font-weight="700">RuntimeManager.update() —— RuntimeManager.transaction 锁内：</text>
+  <text x="90" y="712" fill="#c9d6ea" font-family="monospace" font-size="11.5">HostService.start → suspendGuestInstances(WS /android/update/suspend) → runtime.stop → installer.install(staging→current 原子切换)</text>
+  <text x="90" y="730" fill="#c9d6ea" font-family="monospace" font-size="11.5">→ prepareGuestEnvironment(deploy.yaml/overlays/seed/DNS) → runtime.start(探活) → 失败则 installer.rollback() 再重起旧版</text>
+
+  <line x1="140" y1="468" x2="140" y2="510" stroke="#6f83a4" marker-end="url(#a)"/>
+  <line x1="300" y1="596" x2="1015" y2="596" stroke="none"/>
+
+  <!-- failure path -->
+  <rect x="70" y="790" width="470" height="64" rx="9" fill="#161d2c" stroke="#ff5c6c"/>
+  <text x="90" y="814" fill="#ff5c6c" font-weight="700">catch → _state.error = msg；抛出</text>
+  <text x="90" y="834" fill="#93a1b8">finally：busy=false, phase=null（状态一定复位）</text>
+  <line x1="330" y1="760" x2="330" y2="790" stroke="#ff5c6c" marker-end="url(#ar)" stroke-dasharray="5 4"/>
+
+  <!-- success -->
+  <rect x="600" y="790" width="440" height="64" rx="9" fill="#161d2c" stroke="#37d399"/>
+  <text x="620" y="814" fill="#37d399" font-weight="700">成功：runtime=null（清可更新标记）/ 已装机</text>
+  <text x="620" y="834" fill="#93a1b8">archive.delete() · notifier.cancel() · 状态经 publish 推送 UI</text>
+  <line x1="765" y1="634" x2="765" y2="790" stroke="#37d399" marker-end="url(#ag)" stroke-dasharray="5 4"/>
+
+  <!-- single lock note -->
+  <rect x="330" y="900" width="330" height="54" rx="9" fill="#10151f" stroke="#ff7ac6"/>
+  <text x="495" y="924" text-anchor="middle" fill="#ff7ac6" font-weight="700">唯一全局更新锁</text>
+  <text x="495" y="942" text-anchor="middle" fill="#93a1b8">Core.operationMutex（串行化一切更新/启动/停止）</text>
+  <line x1="305" y1="822" x2="400" y2="900" stroke="#6f83a4" marker-end="url(#a)" stroke-dasharray="4 4"/>
+
+  <!-- stats footer -->
+  <rect x="40" y="990" width="1100" height="200" rx="12" fill="#10151f" stroke="#2b3852"/>
+  <text x="60" y="1020" fill="#63d2ff" font-weight="700">UI 层 (Dart) 如何消费</text>
+  <text x="60" y="1044" fill="#c9d6ea" font-family="monospace" font-size="11.5">RuntimeUpdatePanel · _reinstallLatest()：stopRuntime → checkUpdates(直接回传新鲜结论) → updateRuntime/installRuntime → startRuntime</text>
+  <text x="60" y="1064" fill="#c9d6ea" font-family="monospace" font-size="11.5">阶段只认 Core 下发的 updates.phase（preparing/downloading/unpacking/installing），UI 不自行从字节数推断</text>
+  <text x="60" y="1084" fill="#c9d6ea" font-family="monospace" font-size="11.5">热更新行：hotUpdate.available &amp;&amp; enabled &amp;&amp; !busy &amp;&amp; !requiresRuntimeUpdate &amp;&amp; runtime=='running' 才可点</text>
+  <text x="60" y="1104" fill="#c9d6ea" font-family="monospace" font-size="11.5">依赖变更（requiresRuntimeUpdate=true）→ 禁用热更行，给「需完整更新」提示，避免静默失败</text>
+  <text x="60" y="1124" fill="#c9d6ea" font-family="monospace" font-size="11.5">进度条：Tween 的 end 不能为 null（total 未知时改走不确定进度，避免 release 崩溃）</text>
+  <text x="60" y="1150" fill="#93a1b8" font-size="11.5">注：状态经 publishRequests.sample(250ms) 节流后推送；checkUpdates 命令直接 return 新鲜快照以绕开节流。</text>
+</svg>
+
+<!-- ============================================================ -->
+<h2>2 · 全部锁与并发控制点（「什么什么锁」）</h2>
+<div class="card lockbox">
+<table>
+<thead><tr><th>锁</th><th>所在</th><th>类型</th><th>保护什么 / 获取策略</th><th>死锁风险与细节</th></tr></thead>
+<tbody>
+<tr>
+  <td><b>operationMutex</b></td><td><code>Core</code></td>
+  <td><span class="badge b-lock">Mutex</span></td>
+  <td>唯一的「操作锁」。所有更新命令（checkUpdates/updateRuntime/updateApp/installRuntime/hotUpdate*）、start/stopRuntime 都 <code>withLock</code> 串行执行。节拍循环用 <code>tryLock</code>（拿不到就跳过，绝不排队）。</td>
+  <td>节拍 &amp; 用户命令抢同一把锁；节拍故意用非阻塞 tryLock 防止堆积。<code>installRuntime</code> 在锁内 updateRuntime 完成后，<b>锁外</b>再 startLocalRuntime（后者自己再取一次 operationMutex，避免重入死锁）。</td>
+</tr>
+<tr>
+  <td><b>RuntimeManager.transaction</b></td><td><code>RuntimeManager</code></td>
+  <td><span class="badge b-lock">Mutex</span></td>
+  <td>锁内完成 update/start/stop 的安装-运行事务：停服务、装、探活、回滚全部在锁内，保证「装」与「起」不被交叉。</td>
+  <td>与 operationMutex <b>同序嵌套</b>（外层 operation → 内层 transaction），违反顺序才可能死锁；当前固定为先 operation 后 transaction。</td>
+</tr>
+<tr>
+  <td><b>RuntimeInstaller.mutex</b></td><td><code>RuntimeInstaller</code></td>
+  <td><span class="badge b-lock">Mutex</span></td>
+  <td>保护 staging/current/previous 三个目录的原子切换与 <code>verifiedInstallation</code> 标志；<code>install()</code> 与 <code>rollback()</code> 都取该锁。</td>
+  <td>install 与 rollback 互斥，防止同时在切换软链目标。层级最深：operation → transaction → installer.mutex（严格单向）。</td>
+</tr>
+<tr>
+  <td><b>HostPreferences.mutex</b></td><td><code>HostPreferences</code></td>
+  <td><span class="badge b-lock">Mutex</span></td>
+  <td>保护加密配置文件读写（load/save 原子写 <code>.partial</code> → <code>Os.rename</code>）。更新勾选项、CDK、notified 版本都经它落盘。</td>
+  <td>在 update 流程里只在关键点短暂持有（存 notifiedUpdateVersion / 改渠道配置），不与网络下载交叉持有。</td>
+</tr>
+<tr>
+  <td><b>Core.targetMutex</b></td><td><code>Core</code></td>
+  <td><span class="badge b-lock">Mutex</span></td>
+  <td>保护连接目标/实例/订阅切换（refresh、selectInstance、instances 事件）。</td>
+  <td>与更新流程无直接嵌套；events collect 里取 targetMutex 做实例列表更新。</td>
+</tr>
+<tr>
+  <td><b>operationMutex.tryLock()</b></td><td><code>Core.start()</code></td>
+  <td><span class="badge">非阻塞</span></td>
+  <td>节拍循环只尝试获取；失败即 <code>continue</code>，不记 lastCheck，下个 tick 再试。</td>
+  <td><b>细节：</b>抢不到时 lastCheck 不推进，因此网络检查不会因长期被占而漏掉——只在真正执行的那一拍才更新 lastCheck。</td>
+</tr>
+<tr>
+  <td><b>hotUpdateBusy 标志</b></td><td><code>Core</code></td>
+  <td><span class="badge">布尔门闩</span></td>
+  <td>非锁但等效互斥：热更期间置 true，<code>api</code>(scheduler.start/tasks.run) 与 startRunner 都会 <code>check(!hotUpdateBusy)</code>，「请等待热更新结束后再启动任务」。</td>
+  <td>热更会重启 WebUI，若任务同时启动会踩到半重启状态；此门闩阻断。</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<div class="callout lockbox">
+<b>锁顺序铁律（自上而下单向获取，禁止回边）：</b><br>
+<code>Core.operationMutex</code> → <code>RuntimeManager.transaction</code> → <code>RuntimeInstaller.mutex</code><br>
+另有旁挂：<code>HostPreferences.mutex</code>、<code>Core.targetMutex</code>、<code>deviceAutoMutex</code>，均不与上述三者形成环。
+</div>
+
+<!-- ============================================================ -->
+<h2>3 · 逐阶段细节与边界条件</h2>
+
+<h3><span class="badge b-host">宿主</span> 3.1 版本判定</h3>
+<div class="grid">
+<div class="card">
+<p><b>运行环境：avp2 版本串</b> <code>avp2.&lt;abi&gt;.&lt;seq&gt;.&lt;commit&gt;.&lt;image&gt;</code></p>
+<ul>
+<li>只有第 3 段 <code>seq</code> 决定整包更新；commit/image 仅记录（热更后的真实提交由 WS <code>localHead</code> 提供）。</li>
+<li><code>runtimeUpdateNeeded</code>：latest 解析失败 → <b>false</b>（不更新）；installed 解析失败 → <b>true</b>（触发迁移）；否则 <code>installed.seq &lt; latest.seq</code> 或 <code>abi</code> 不符 → 更新。</li>
+<li><b>永不回滚：</b>本地 seq 更高时视为已是最新，防止自建包被线上旧包覆盖。</li>
+<li>首次未安装（<code>!installer.installed</code>）→ 直接视为可更新（走首次安装）。</li>
+</ul>
+</div>
+<div class="card">
+<p><b>宿主 APK：versionCode 比较</b></p>
+<ul>
+<li>清单顶层 <code>versionCode</code> 与 <code>PackageManager.longVersionCode</code> 比较，严格大于才提示更新。</li>
+<li>安装前二次校验（见 3.5）再次确认 <code>packageInfo.longVersionCode &gt; installed.longVersionCode</code>。</li>
+<li>两个发布源（CNB / GitHub）共用同一 <code>latest.json</code> 结构与校验值。</li>
+</ul>
+<p class="sub">⚠ 详见「已知问题」——当前工作树删除了旧的 <code>appVersionNewer</code> 语义，改用 versionCode。</p>
+</div>
+</div>
+
+<h3><span class="badge b-host">宿主</span> 3.2 发布清单与下载渠道</h3>
+<div class="card">
+<p><b>渠道解析 <code>ReleaseUrls</code></b>：</p>
+<ul>
+<li>固定 Release 基址：GitHub <code>.../azurpilot-android-latest/</code> 与 CNB <code>cnb.cool/azurpilot/...</code>。</li>
+<li><code>mirrorId</code> 取值：<code>direct</code>(GitHub直连) / <code>cnb</code> / 内置代理(GHProxy 等 5 个) / <code>custom</code>(自定义前缀，必须 http(s):// 且补尾斜杠，否则规范化回空=直连)。</li>
+<li><code>selected(url, source)</code>：只对「属于固定 Release 的 URL」重写；代理模式 = <code>source + BASE + filename</code>；CNB 模式换 CNB 基址；直连回 GitHub。</li>
+<li>清单地址 <code>indexUrl</code> = 以同样渠道重写后的 <code>latest.json</code>。</li>
+</ul>
+</div>
+
+<h3><span class="badge b-host">宿主</span> <span class="badge b-dl">网络</span> 3.3 Mirror 酱加速（只加速，不判版本）</h3>
+<div class="card">
+<ul>
+<li>资源标识 <code>MirrorChyanResource</code>：APK 分 <code>AzurPilotAndroidUpdate</code>(arm64/x86_64/universal)，Runtime 分 <code>AzurPilotAndroidRootfs</code>(arm64/x86_64)。</li>
+<li>启用条件：<code>mirrorChyanEnabled &amp;&amp; cdk.isNotEmpty()</code>。<code>resolvedUrl</code> 流程：
+<ol>
+<li>无 CDK 先 <code>fetch(resource, null)</code> 查 latest；若 <code>code!=0</code> 或 <code>matchesVersion</code> 不符 → 返回 null（回落清单）。</li>
+<li>带 CDK <code>fetch</code> 取签名直链；<code>matchingUrl</code> 再验：HTTPS、无内嵌凭据、<code>update_type=="full"</code>、版本匹配、<code>filesize==size</code>、<code>sha256</code> 相等。</li>
+<li>全部满足才用镜像链接；否则静默回落到清单直链。</li>
+</ol></li>
+<li><b>版本匹配规则：</b>android(APK) 只去 <code>v</code> 前缀比版本号；runtime 允许 <code>expected</code> 或 <code>expected-&lt;sha前16&gt;</code> 两种历史命名。</li>
+<li>任何网络/序列化/参数异常 → 捕获返回 <code>code=-1</code>，绝不抛给上层影响更新判断。</li>
+<li>端点在构建期断言 <code>MirrorChyanClient</code> 具备 <code>fetch/update/get_status/close</code>（runtime 侧），保证装配点存在。</li>
+</ul>
+</div>
+
+<h3><span class="badge b-dl">网络</span> 3.4 下载 + 校验（<code>ArtifactDownloader</code>）</h3>
+<div class="card">
+<ul>
+<li>强制 <b>HTTPS</b>（<code>require(url.isHttps)</code>）；expectedHash 必须是 64 位 hex。</li>
+<li>写入 <code>&lt;sha256&gt;.partial</code> 临时文件；单连接流式，边下边 <code>MessageDigest.update</code> 累加 SHA-256。</li>
+<li><b>三重校验</b>：下载中不超声明大小；结束时 <code>downloaded == expectedSize</code>；SHA-256 忽略大小写相等。</li>
+<li>全部通过才 <code>Files.move(.partial → target, REPLACE_EXISTING)</code>；最终文件名 <code>&lt;sha256&gt;.&lt;ext&gt;</code>（ext 取 URL 后缀 3–5 字符）。</li>
+<li><b>校验不过绝不产出可安装文件</b>：finally 必删 <code>.partial</code>。进度约每 125ms 汇报一次（<code>Progress(downloaded,total)</code>）。</li>
+<li><code>ensureActive()</code> 每读取一块检查协程取消，下载可被取消且不留垃圾。</li>
+</ul>
+</div>
+
+<h3><span class="badge b-host">宿主</span> 3.5 APK 自更新四重校验（<code>updateApp</code>）</h3>
+<div class="card">
+<ul>
+<li><b>前置</b>：需「安装未知应用」权限。<code>canRequestPackageInstalls()</code> 为 false → 置 <code>needsInstallPermission=true</code>、跳系统设置、<code>error</code> 提示后中止。</li>
+<li>下载后，在 <code>getPackageArchiveInfo(..., GET_SIGNING_CERTIFICATES)</code> 上做 4 项校验：
+<ol>
+<li>能解析为有效 APK；</li>
+<li><code>packageName == context.packageName</code>（同包名）；</li>
+<li><code>longVersionCode &gt; installed.longVersionCode</code>（版本必须提高）；</li>
+<li>签名证书集合完全一致（对每个 signer 做 SHA-256 比对，且 installed 非空）。</li>
+</ol></li>
+<li>通过后 <code>FileProvider.getUriForFile(..., ".updates")</code> + <code>ACTION_VIEW application/vnd.android.package-archive</code> 交系统安装器，带读权限 + NEW_TASK。</li>
+</ul>
+</div>
+
+<h3><span class="badge b-host">宿主</span> 3.6 运行环境整包更新：原子切换与回滚（<code>RuntimeInstaller</code> / <code>RuntimeManager</code>）</h3>
+<div class="card">
+<p><b>解包（RuntimeInstaller.install，持 installer.mutex）：</b></p>
+<ul>
+<li>目标布局：<code>home/current</code>（在线）、<code>home/previous</code>（备份）、<code>home/staging</code>（暂存）。</li>
+<li>安全解包：拒绝符号链接的 home/staging；<code>resolve()</code> 阻止 <code>../</code> 逃逸；<code>createParents</code> 拒绝符号链接父目录；重复 entry 报错；硬链接延后解析（tar 允许链接先于目标）。</li>
+<li>结构断言：必须含 <code>opt/azurpilot/gui.py</code>、<code>.venv/bin/python</code>、<code>.runtime-contract.json</code>（<code>format==1 &amp;&amp; inference=="kserve-v2"</code>）。</li>
+<li>写入 <code>.host-installation</code>=version（avp2 串）；<code>clearOwnedTree(previous)</code> → <code>current→previous</code>(ATOMIC_MOVE) → <code>staging→current</code>(ATOMIC_MOVE)；切换失败自动把 previous 移回 current。</li>
+<li>失败：清 staging，置 <code>Failed</code>，抛出。（<code>clearOwnedTree</code> 断言 path 的父目录==home 且名字∈{current,previous,staging}，防误删。）</li>
+</ul>
+<p><b>事务与探活（RuntimeManager.update，持 transaction + installer.mutex）：</b></p>
+<ol>
+<li>记录 <code>wasRunning</code>；<code>HostService.start</code>；<code>suspendGuestInstances</code>（WS <code>POST /android/update/suspend</code>，15s 超时，失败仅告警）；<code>runtime.stop()</code>。</li>
+<li><code>installer.install(...)</code>；若安装抛错：若原来在跑 → 重新 prepare + start 恢复；否则 HostService.stop；再抛出。</li>
+<li>安装成功后 <code>prepareGuestEnvironment()</code>（同步 overlays、ensureDeployYaml、seed 实例、DNS provision）+ <code>runtime.start</code> 探活。</li>
+<li>探活失败：<code>runtime.stop()</code> → 若有 previous 则 <code>installer.rollback()</code> → 若原来在跑则重起旧版；否则 HostService.stop；抛出。</li>
+<li>若原本没在跑：装完并探活成功后 <code>runtime.stop() + HostService.stop()</code>（只为验证，不长期占用）。</li>
+</ol>
+<div class="callout">
+<b>首次安装 vs 更新共用同一路径</b>：<code>updateRuntime(allowCheck=true)</code> 用于「无更新标记时先自检再装」；首次安装失败时 <code>hasPrevious=false</code>，无回滚对象，保留已装的 staging→current（若失败则清 staging，不留残缺）。
+</div>
+</div>
+
+<h3><span class="badge b-rt">运行时</span> <span class="badge b-ws">WS</span> 3.7 热更新（增量 / git pack）</h3>
+<div class="card">
+<p><b>宿主侧 <code>Core.runHotUpdate(apply)</code>（持 operationMutex）：</b></p>
+<ol>
+<li><code>canHotUpdate()</code>：loaded &amp;&amp; local &amp;&amp; <code>runtime==Ready</code> &amp;&amp; <code>!updates.busy</code>；置 <code>hotUpdateBusy=true</code>。</li>
+<li>读 <code>updater.status</code>（<code>readHotUpdateStatus</code>）：把宿主整包判断 <code>requiresRuntimeUpdate = updates.state.runtime != null</code> 注入，并强制 <code>enabled=true</code>；若返回无 <code>busy</code> 字段 → 报「不支持热更新状态查询」。</li>
+<li>非 apply，或 <code>enabled/available</code> 非真，或 <code>requiresRuntimeUpdate</code>/<code>busy</code> 为真 → 直接返回初始状态（不发起）。</li>
+<li>发 <code>updater.apply</code>；请求失败（WS 因 WebUI 重启短暂断开）容忍为 null；若返回对象存在则要求 <code>accepted==true</code>。</li>
+<li>轮询完成（最多 30 分钟，每 3s）：当 <code>status.busy==false</code> 且（请求已成功 或 <code>localHead==expectedHead(upstreamHead)</code>）视为完成；若 40s 内既无 response 又无 head 前进 → 报「未收到热更新确认」。</li>
+<li>异常：记 <code>hotUpdateError</code> 并重抛；finally 清 <code>hotUpdateBusy</code> 并 publish。</li>
+</ol>
+<p><b>运行时侧：</b>上游 <code>module.api.update_service</code> + <code>deploy.mirrorchyan.client</code>（构建期断言装配）提供 <code>updater.status/apply</code> 与 MirrorChyan 客户端；热更的 <code>localHead</code> 是真实提交来源。<code>requiresRuntimeUpdate=true</code> 表示依赖变更，必须走整包，热更行被禁用。</p>
+</div>
+
+<h3><span class="badge b-host">宿主</span> 3.8 部署配置回写（渠道 → 运行时上游更新器）</h3>
+<div class="card">
+<ul>
+<li><code>ensureDeployYaml</code>：把宿主 <code>WebuiHost→127.0.0.1</code>、<code>RemoteAccessMode→cloudflare</code>；并把下载渠道写进 <code>Git:</code> 段：<code>Repository</code>、<code>Branch</code>、<code>UseMirrorChyan</code>、<code>MirrorChyanCdk</code>。</li>
+<li>MirrorChyan 开 或 mirrorId==CNB → 用 <code>git://git.pull/AzurPilot</code> 哨兵仓库；否则官方 GitHub。</li>
+<li>MirrorChyan 开 → branch 强制 <code>master</code>（Mirror 酱稳定通道只发 master 的 Git Pack）；否则读 <code>BUILD_MANIFEST.azurpilot_branch</code>，缺省 master。</li>
+<li><b>关掉 Mirror 酱时必须清空 CDK（写 null）</b>，避免残留凭据继续被运行时使用。</li>
+<li>仅在内容变化时原子写（tmp→rename）；<b>改动只在下一次启动或整包更新时生效</b>（Core 注释明示）。</li>
+</ul>
+</div>
+
+<h3><span class="badge b-host">宿主</span> 3.9 通知与节流</h3>
+<div class="card">
+<ul>
+<li><code>UpdateNotifier</code>：仅<b>后台</b>占用通知栏（前台交给应用内弹窗）。<code>inForeground()</code> 用 <code>getMyMemoryState</code> 判定（比枚举进程更可靠）。</li>
+<li>同一版本只提醒一次：<code>notifiedUpdateVersion</code> 记录已送达版本；无可用更新时 <code>notifier.cancel()</code> 撤回旧提醒（避免点进去装不到）。</li>
+<li>状态发布走 <code>publishRequests.sample(250ms)</code> 节流，避免下载/日志刷屏重建整份 JSON；但 <code>checkUpdates</code> 命令直接 return 新鲜快照绕开节流。</li>
+</ul>
+</div>
+
+<!-- ============================================================ -->
+<h2>4 · 状态机</h2>
+<div class="grid">
+<div class="card">
+<h3 style="margin-top:0">UpdateState.phase（宿主更新流水线）</h3>
+<pre class="kbd-tree">preparing ──▶ downloading ──▶ unpacking ──▶ (runtime)
+     └────────────────────────▶ installing ──▶ (apk)
+          busy=true 全程；error 记录；finally busy=false, phase=null</pre>
+</div>
+<div class="card">
+<h3 style="margin-top:0">InstallationState（RuntimeInstaller）</h3>
+<pre class="kbd-tree">Idle ─▶ Extracting(entries,read,total) ─▶ Installed(version)
+                                   └─▶ Failed(reason)
+rollback(): Installed(旧version) 重新校验</pre>
+</div>
+</div>
+<div class="card">
+<h3 style="margin-top:0">热更新（host + runtime 联合）</h3>
+<pre class="kbd-tree">(runtime=Ready, !updates.busy) ── runHotUpdate ──▶ hotUpdateBusy=true
+   │
+   ├─ status: enabled&&available&&!requiresRuntimeUpdate&&!busy ? 发起 updater.apply
+   │        else 直接返回（不发起）
+   │
+   ├─ 轮询(≤30min,3s)：busy==false && (accepted || localHead==upstreamHead) → 完成
+   │        40s 无确认 → error
+   └─ finally hotUpdateBusy=false</pre>
+</div>
+
+<!-- ============================================================ -->
+<h2>5 · 已有测试覆盖（行为契约）</h2>
+<table>
+<thead><tr><th>测试</th><th>验证内容</th></tr></thead>
+<tbody>
+<tr><td><code>RuntimeUpdateCheckTest</code></td><td>avp2 解析、seq 落后/相等/更高、仅 seq+abi 生效、旧格式触发迁移、ReleaseUrls 渠道解析（CNB/直连/内置镜像/自定义/ftp 回空）。</td></tr>
+<tr><td><code>RuntimeInstallerTest</code></td><td>解包、原子切换、回滚。</td></tr>
+<tr><td><code>MirrorChyanClientTest</code></td><td>EXPIRED/FAILED 通知、版本匹配、appVersionNewer 语义。</td></tr>
+<tr><td><code>ReleaseDeliveryTest</code></td><td>发布清单解析与按架构交付。</td></tr>
+<tr><td><code>UpdateDeliveryDeviceTest</code></td><td>整条 installRuntime 端到端 + mirrorNotice.USED。</td></tr>
+<tr><td><code>test_mirrorchyan_release.py / test_cnb_release.py</code></td><td>CI 发布侧：两架构齐全才发、按 ABI 校验镜像、缺包/坏包在上传前失败。</td></tr>
+</tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>6 · ⚠ 已知问题 / 细节坑（当前工作树实测）</h2>
+<div class="callout danger">
+<b>P1 · 编译不一致（工作树已重构，测试与源码都还引用已删除的旧 API）</b><br>
+当前工作树（<code>git diff HEAD</code>）对更新系统做了大幅简化：删除了 <code>ReleaseVersion.kt</code>、<code>ReleaseClient()</code>、<code>MirrorChyanNotice</code>、<code>installRuntime()</code>、<code>mirrorNotice</code>、并行下载、<code>appVersionNewer</code>，并移除了 <code>RuntimeVersion.commit/.image</code> 与 <code>RuntimeUpdateCheck.available/checking/error</code>。但以下已提交测试仍引用这些符号，<b>会导致测试编译失败</b>：
+<ul>
+<li><code>test/core/manage/RuntimeUpdateCheckTest.kt</code> — 用 <code>.available</code>、<code>parsed.commit</code>、<code>parsed.image</code>。</li>
+<li><code>test/core/manage/MirrorChyanClientTest.kt</code> — 用 <code>MirrorChyanNotice</code>、<code>appVersionNewer</code>、<code>client.latest()</code>。</li>
+<li><code>test/android/device/UpdateDeliveryDeviceTest.kt</code> — 用 <code>installRuntime</code> 命令与 <code>updates.state.value.mirrorNotice</code>。</li>
+</ul>
+<b>建议：</b>要么把这批测试同步迁移到新 API（<code>runtimeUpdateNeeded</code> / <code>HostConfiguration</code> / versionCode 比较），要么恢复被删 API。发布前务必先跑一次 <code>./gradlew test</code> 确认。
+</div>
+
+<div class="callout">
+<b>P2 · 多次尝试的语义差异</b>：旧实现 App 更新用 <code>appVersionNewer</code>（支持 beta 号比较，如 <code>1.3.330-beta.10 &gt; -beta.2</code>）；新实现改用清单 <code>versionCode</code>（整数）比较。若发布清单 <code>versionCode</code> 未随 beta 递增，beta 通道可能判断不到更新——需确认 CI 生成 <code>versionCode</code> 的策略。
+</div>
+
+<div class="callout">
+<b>P3 · Mirror 酱降级为纯加速</b>：旧实现会读 <code>mirrorNotice</code>（USED/FAILED/NOT_SYNCED/EXPIRED）并在 UI 展示「镜像未同步」等提示，且在拿不到镜像版本时读备用清单。新实现静默回落、不再暴露这些状态——排查「为什么走了慢速直链」时要注意日志只剩网页侧，宿主不再记录 <code>mirrorNotice</code>。
+</div>
+
+<div class="callout">
+<b>P4 · 热更新与整包的耦合边界</b>：<code>requiresRuntimeUpdate</code> 由宿主根据 <code>updates.state.runtime != null</code> 注入（<code>readHotUpdateStatus</code>），而非运行时自报。因此若宿主尚未执行过 <code>check()</code>，<code>runtime</code> 为 null，即使依赖已变也可能误判「可热更」；<b>热更前应先 check 一次</b>（自动节拍或用户点击都会先 check）。
+</div>
+
+<div class="callout">
+<b>P5 · 锁内持有时长</b>：<code>operationMutex</code> 在整段下载+解包期间被持有（含网络 IO），这期间所有其它更新命令与 start/stop 都会排队。节拍循环用 tryLock 跳过是对的；但用户手动点「停止运行」可能等待较久——属预期（避免更新中途被拔掉）。下载本身的协程取消会经 <code>ensureActive()</code> 及时响应。
+</div>
+
+<div class="callout good">
+<b>P6 · 已正确处理的安全细节（值得保留）</b>：
+解包路径逃逸防护、符号链接循环上限 40、<code>clearOwnedTree</code> 只允许 current/previous/staging、APK 四重校验含签名比对、下载强制 HTTPS 且无内嵌凭据、Mirror 酱链接需 sha+size 双重匹配、CDK 关闭时清空、状态 finally 必复位 busy/phase。
+</div>
+
+<!-- ============================================================ -->
+<h2>7 · 关键文件地图</h2>
+<pre class="kbd-tree"><span class="file">src/core/Core.kt</span>                    唯一协调器：operationMutex、节拍循环、runHotUpdate、命令分发、publish 快照
+<span class="file">src/core/manage/UpdateManager.kt</span>    唯一更新流水线 transaction：check/updateRuntime/updateApp、downloadArtifact、announce
+<span class="file">src/core/manage/RuntimeManager.kt</span>   transaction 锁：update(停/装/探活/回滚)、start/stop、ensureDeployYaml(渠道回写)、suspendGuestInstances、tasksIdle
+<span class="file">src/core/manage/RuntimeInstaller.kt</span>  installer.mutex：解包 staging、原子切换 current/previous、rollback、installedVersion(.host-installation)
+<span class="file">src/core/manage/ArtifactDownloader.kt</span> 单连接流式下载 + SHA-256/大小校验 + .partial 原子重命名
+<span class="file">src/core/manage/MirrorChyanClient.kt</span> 加速直链换取(仅加速)、资源枚举、matchesVersion、静默回落
+<span class="file">src/core/manage/ReleaseClient.kt</span>    Artifact/ReleaseCatalog 结构 + latest.json 按 ABI 严格解析
+<span class="file">src/core/manage/ReleaseUrls.kt</span>      GitHub/CNB/GHProxy/自定义 渠道 URL 重写
+<span class="file">src/core/manage/RuntimeUpdateCheck.kt</span> avp2 解析 + runtimeUpdateNeeded 判定
+<span class="file">src/core/manage/HostPreferences.kt</span>  加密配置：更新开关、CDK、notifiedUpdateVersion
+<span class="file">src/core/manage/UpdateNotifier.kt</span>   后台通知（前台不打扰，同版本一次）
+<span class="file">src/core/manage/ApplicationHost.kt</span>  DI 装配：RuntimeInstaller/RuntimeManager/ArtifactDownloader/UpdateManager
+<span class="file">runtime/build/build-azurpilot.sh</span>  构建期断言 update_service/mirrorchyan 装配点；BUILD_MANIFEST(含 branch)
+<span class="file">src/ui/lib/runtime_install.dart</span>    UI：安装/重装、RuntimeUpdatePanel(版本/热更/自动检查/通知/渠道/重启)
+<span class="file">src/ui/lib/runtime_install.dart</span>    阶段只认 phase、进度 Tween 防空、requiresRuntimeUpdate 禁用热更行</pre>
+
+<div class="footer">ALAS-AOS 更新系统全逻辑图 · 基于工作树源码整理 · 生成于 2026-12-11 · 图中标注行号见各 md 文档</div>
+</div>
+</body>
+</html>

@@ -398,60 +398,6 @@ class RuntimeUpdatePanel extends StatelessWidget {
             : null;
         final phase = '${updates['phase'] ?? ''}'.trim();
 
-        // 检查出结果后直接问一句要不要更新，省掉「发现行文案变了再点一次」。
-        // Ask right after a check finds something, instead of expecting the user
-        // to notice the row changed and tap it again.
-        Future<void> checkThenPrompt({
-          required String checkCommand,
-          required String applyCommand,
-          required bool Function(dynamic response) found,
-          required String prompt,
-          required String confirmLabel,
-        }) async {
-          // 先把导航器取出来：检查是异步的，回来时再用 build 的 context 会过期。
-          // Resolve the navigator up front; the builder's context may be stale by
-          // the time the check returns.
-          final navigator = Navigator.of(context, rootNavigator: true);
-          dynamic response;
-          try {
-            // 热更新状态查询同步返回最新 JSON；检查更新无载荷，随后等状态推送。
-            response = await host.call(checkCommand);
-          } catch (_) {
-            // 错误已由 Host.failure 横幅呈现。
-            return;
-          }
-          var available = found(response);
-          for (var i = 0; i < 30 && !available; i++) {
-            await Future<void>.delayed(const Duration(milliseconds: 100));
-            if (!navigator.mounted) return;
-            available = found(response);
-          }
-          if (!available || !navigator.mounted) return;
-          final confirmed = await p.showFloatingDialog<bool>(
-            context: navigator.context,
-            child: p.AlertDialog(
-              title: prompt,
-              actions: [
-                AppTextButton(
-                  onPressed: () => navigator.pop(false),
-                  child: Text(l10n.cancel),
-                ),
-                AppTextButton(
-                  onPressed: () => navigator.pop(true),
-                  child: Text(confirmLabel),
-                ),
-              ],
-            ),
-          );
-          if (confirmed == true) {
-            try {
-              await host.call(applyCommand);
-            } catch (_) {
-              // 应用失败由横幅呈现，不再静默吞掉。
-            }
-          }
-        }
-
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -509,19 +455,15 @@ class RuntimeUpdatePanel extends StatelessWidget {
                       : () => unawaited(
                             runtimeUpdateAvailable
                                 ? host.command('updateRuntime')
-                                : checkThenPrompt(
+                                : checkThenPromptDialog(
+                                    context,
+                                    host: host,
                                     checkCommand: 'checkUpdates',
                                     applyCommand: 'updateRuntime',
-                                    found: (response) {
-                                      if (response is Map &&
-                                          response.containsKey('runtime')) {
-                                        return response['runtime'] != null;
-                                      }
-                                      return dataMap(host.state['updates'])[
-                                              'runtime'] !=
-                                          null;
-                                    },
-                                    prompt: l10n.runtimeUpdatePrompt,
+                                    found: (response) =>
+                                        response['runtime'] != null,
+                                    upToDate: (_) => l10n.upToDate,
+                                    prompt: (_) => l10n.runtimeUpdatePrompt,
                                     confirmLabel: l10n.updateRuntime,
                                   ),
                           ),
@@ -567,20 +509,23 @@ class RuntimeUpdatePanel extends StatelessWidget {
                         ? () => unawaited(
                               hotUpdateAvailable
                                   ? host.command('hotUpdateApply')
-                                  : checkThenPrompt(
+                                  : checkThenPromptDialog(
+                                      context,
+                                      host: host,
                                       checkCommand: 'hotUpdateStatus',
                                       applyCommand: 'hotUpdateApply',
-                                      found: (response) {
-                                        final latest = response is Map
-                                            ? Map<String, dynamic>.from(response)
-                                            : dataMap(host.state['hotUpdate']);
-                                        return latest['available'] == true &&
-                                            latest['enabled'] == true &&
-                                            latest['requiresRuntimeUpdate'] !=
-                                                true &&
-                                            latest['busy'] != true;
-                                      },
-                                      prompt: l10n.hotUpdatePrompt,
+                                      found: (response) =>
+                                          response['available'] == true &&
+                                          response['enabled'] == true &&
+                                          response['requiresRuntimeUpdate'] !=
+                                              true &&
+                                          response['busy'] != true,
+                                      upToDate: (response) =>
+                                          response['requiresRuntimeUpdate'] ==
+                                          true
+                                          ? l10n.hotUpdateFullRequired
+                                          : l10n.hotUpdateLatest,
+                                      prompt: (_) => l10n.hotUpdatePrompt,
                                       confirmLabel: l10n.hotUpdateApply,
                                     ),
                             )

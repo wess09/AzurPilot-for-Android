@@ -33,50 +33,38 @@ class RuntimeManager(
     private val transaction = Mutex()
     private val data = File(context.filesDir, "azurpilot")
     val localEndpoint = "ws://127.0.0.1:25548/api/v1/ws"
-    val bundledManifest: JsonObject?
-        get() = runCatching {
-            context.assets.open("rootfs/BUILD_MANIFEST").bufferedReader().use {
-                Json.parseToJsonElement(it.readText()).jsonObject
-            }
-        }.getOrNull()
-    val bundledAbi: String?
-        get() = bundledManifest?.get("rootfs_arch")?.jsonPrimitive?.contentOrNull
-    val bundledAvailable: Boolean get() = context.assets.list("rootfs").orEmpty().contains("rootfs.tar.xz")
-    val bundledMatchesDeviceAbi: Boolean
-        get() = bundledAbi != null && Build.SUPPORTED_ABIS.firstOrNull() == bundledAbi
 
-    /** 下载、校验后才进入安装事务；下载策略由更新管理负责。 / Starts installation only after download verification; update management owns download policy. */
-    suspend fun installDownloaded(artifact: Artifact, archive: File) = transaction.withLock { withContext(Dispatchers.IO) {
-        runtime.stop()
-        installer.install(artifact.version, totalBytes = archive.length()) { archive.inputStream() }
-    } }
-
-    /** 只安装与设备 ABI 一致的签名包资产。 / Installs signed APK assets matching the device ABI. */
-    suspend fun installBundled() = transaction.withLock { withContext(Dispatchers.IO) {
-        val manifest = context.assets.open("rootfs/BUILD_MANIFEST").bufferedReader().use {
-            Json.parseToJsonElement(it.readText()).jsonObject
-        }
-        val abi = manifest.getValue("rootfs_arch").jsonPrimitive.content
-        check(Build.SUPPORTED_ABIS.firstOrNull() == abi) { "内置 Runtime 与设备架构不一致" }
-        // 版本串以 CI 构建时注入的 avp2 串为准；本地构建缺省时退回 BUILD_MANIFEST，
-        // 旧格式标记会由下一次检查触发一次迁移更新。
-        // The avp2 string injected at CI build time wins; local builds fall back to
-        // BUILD_MANIFEST, whose legacy format triggers one migration update on next check.
-        val version = com.azurpilot.ghio.BuildConfig.AZURPILOT_RUNTIME_VERSION.ifBlank {
-            manifest.getValue("rootfs_version").jsonPrimitive.content
-        }
+    /** 使用已校验的归档更新；首次安装与整包更新共用同一条路径，探活失败才回滚镜像。 */
+    suspend fun update(version: String, archive: File, serviceEnvironment: Map<String, String>) = transaction.withLock {
+        val wasRunning = runtime.state.value == RuntimeState.Ready
         HostService.start(context)
+        suspendGuestInstances()
+        runtime.stop()
+        try { installer.install(version) { archive.inputStream() } }
+        catch (failure: Exception) {
+            if (wasRunning) {
+                prepareGuestEnvironment()
+                runtime.start(spec(serviceEnvironment))
+            } else HostService.stop(context)
+            throw failure
+        }
         try {
+            prepareGuestEnvironment()
+            runtime.start(spec(serviceEnvironment))
+        }
+        catch (failure: Exception) {
             runtime.stop()
-            val archiveLength = runCatching { context.assets.openFd("rootfs/rootfs.tar.xz").use { it.length } }.getOrNull()
-            installer.install(
-                version,
-                totalBytes = archiveLength,
-            ) { context.assets.open("rootfs/rootfs.tar.xz") }
-        } finally { HostService.stop(context) }
-    } }
+            if (installer.hasPrevious) installer.rollback()
+            if (wasRunning) {
+                prepareGuestEnvironment()
+                runtime.start(spec(serviceEnvironment))
+            } else HostService.stop(context)
+            throw failure
+        }
+        if (!wasRunning) { runtime.stop(); HostService.stop(context) }
+    }
 
-    /** ML 的启动与凭据由 Core 显式传入，不由 Runtime 发现或拉起。 / Core explicitly supplies ML lifecycle and credentials. */
+    /** ML 的启动与凭据由 Core 显式传入，不由 Runtime 发现或拉起。 */
     suspend fun start(serviceEnvironment: Map<String, String>) = transaction.withLock {
         check(installer.installed) { "请先安装运行环境" }
         // x86 设备上运行 ARM 包（翻译层）时，PRoot 的 ptrace 无法驱动原生进程，
@@ -98,42 +86,7 @@ class RuntimeManager(
         try { runtime.stop() } finally { HostService.stop(context) }
     }
 
-    /** 使用已校验的归档更新；探活失败才回滚镜像，AP 数据始终不参与覆盖。 / Updates verified archives, rolling back failed health checks without overwriting AP data. */
-    suspend fun update(version: String, archive: File, serviceEnvironment: Map<String, String>) = transaction.withLock {
-        val wasRunning = runtime.state.value == RuntimeState.Ready
-        HostService.start(context)
-        suspendGuestInstances()
-        runtime.stop()
-        try { installer.install(version) { archive.inputStream() } }
-        catch (failure: Exception) {
-            if (wasRunning) {
-                prepareGuestEnvironment()
-                runtime.start(spec(serviceEnvironment))
-            } else HostService.stop(context)
-            throw failure
-        }
-        try {
-            prepareGuestEnvironment()
-            runtime.start(spec(serviceEnvironment))
-        }
-        catch (failure: Exception) {
-            runtime.stop()
-            installer.rollback()
-            if (wasRunning) {
-                prepareGuestEnvironment()
-                runtime.start(spec(serviceEnvironment))
-            } else HostService.stop(context)
-            throw failure
-        }
-        if (!wasRunning) { runtime.stop(); HostService.stop(context) }
-    }
-
-    /** 运行状态未知时跳过自动热更。 / Skips automatic hot updates when task activity is unknown. */
-    suspend fun tasksIdle(): Boolean = withContext(Dispatchers.IO) {
-        val status = callAndroidThinApi("GET", "/android/status")
-        status["runner_alive"] == JsonPrimitive(false) && status["tool_alive"] == JsonPrimitive(false)
-    }
-
+    /** 任务暂停交给容器内的 AP 自己处理，宿主只负责在停容器前通知一次。 */
     private suspend fun suspendGuestInstances() = withContext(Dispatchers.IO) {
         if (runtime.state.value != RuntimeState.Ready) return@withContext
         runCatching {
@@ -191,11 +144,6 @@ class RuntimeManager(
                 }
             }.onFailure { Timber.w(it, "sync overlay %s failed", name) }
         }
-    }
-
-    /** 渠道切换后立即同步部署配置，不必等下次启动。 / Applies a channel switch without waiting for the next start. */
-    suspend fun syncUpdateChannel() = withContext(Dispatchers.IO) {
-        if (installer.installed) ensureDeployYaml()
     }
 
     private fun ensureDeployYaml() {

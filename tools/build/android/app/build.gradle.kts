@@ -12,6 +12,9 @@ val flutterUi = providers.gradleProperty("azurpilot.flutterUi").orNull != "false
 // CI 传入内置 Runtime 的 avp2 版本串，写入安装标记；空值时回退 BUILD_MANIFEST 的旧格式。
 // CI injects the bundled runtime's avp2 string for the install marker; blank falls back to BUILD_MANIFEST's legacy format.
 val bundledRuntimeVersion = providers.gradleProperty("azurpilot.bundledRuntimeVersion").orNull.orEmpty()
+// 按需限定架构：-Pazurpilot.abi=x86_64 出单架构包，供模拟器等只想要一种 ABI 的场景。
+// Optional ABI filter: -Pazurpilot.abi=x86_64 yields a single-arch APK for emulators.
+val abiFilter = providers.gradleProperty("azurpilot.abi").orNull
 extensions.configure<ApplicationExtension> {
     namespace = "com.azurpilot.ghio"
     buildFeatures { buildConfig = true; aidl = true }
@@ -37,6 +40,13 @@ extensions.configure<ApplicationExtension> {
         manifest.srcFile(repositoryRoot.resolve("test/android/AndroidManifest.xml"))
     }
     defaultConfig.externalNativeBuild.cmake.arguments += "-DANDROID_STL=c++_shared"
+    if (abiFilter != null) {
+        defaultConfig.ndk.abiFilters += listOf(abiFilter)
+        // Flutter 插件会自行回填 ABI 列表，ndk 过滤拦不住打包，这里在打包层硬排除。
+        // The Flutter plugin re-adds ABIs; ndk filters alone cannot stop packaging, so exclude at packaging level.
+        val allAbis = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+        packaging.jniLibs.excludes += allAbis.filter { it != abiFilter }.map { "lib/$it/**" }
+    }
     externalNativeBuild.cmake { path = rootDir.resolve("native/CMakeLists.txt"); version = "3.22.1" }
     androidResources.noCompress += listOf("xz", "mnn")
     if (!bundleRuntime) androidResources.ignoreAssetsPatterns += "rootfs.tar.xz"

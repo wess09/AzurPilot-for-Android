@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
-import timber.log.Timber
 
 /**
  * 全应用统一的更新检查间隔：宿主版本、运行环境与增量更新都按 10 分钟节拍检查。
@@ -169,39 +168,32 @@ class Core(
         ).forEach { source ->
             scope.launch { source.collect { publish() } }
         }
-        // 轮询粒度 30 秒，命中 10 分钟节拍才真正联网，避免每次唤醒都打一次接口。
-        // 首轮不等待：用户打开应用就要能看到新版本弹窗，而不是半分钟后才出现。
-        // Poll every 30 seconds and only hit the network when the cadence is due.
-        // The first pass runs early so the update dialog is ready as soon as the app opens.
+        // 单一节拍循环：满 10 分钟才联网检查；热更新只是检查后的一个分支。
+        // 首轮不等待，抢不到操作锁就直接放弃这一拍，绝不排队。
+        // One cadence loop: hit the network only when the 10-minute beat is due; hot
+        // update is just a branch after the check. First pass runs early, and a busy
+        // lock simply skips the beat instead of queueing.
         scope.launch {
             var lastCheck = 0L
             var firstPass = true
             while (currentCoroutineContext().isActive) {
                 delay(if (firstPass) 5_000L else 30_000L)
                 firstPass = false
-                val config = preferences.state.value
-                if (!loaded || !config.local || !config.autoUpdateEnabled) continue
+                if (!loaded || !preferences.state.value.local || !preferences.state.value.autoUpdateEnabled) continue
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (lastCheck != 0L && now - lastCheck < UPDATE_CHECK_INTERVAL_MS) continue
-                lastCheck = now
-                runCatching { updates.check() }
-            }
-        }
-        scope.launch {
-            var lastCheck = 0L
-            while (currentCoroutineContext().isActive) {
-                delay(60_000L)
-                if (!preferences.state.value.autoHotUpdateEnabled || !canHotUpdate() || pending != 0) continue
-                val now = android.os.SystemClock.elapsedRealtime()
-                if ((lastCheck != 0L && now - lastCheck < UPDATE_CHECK_INTERVAL_MS) || !operationMutex.tryLock()) continue
+                if (!operationMutex.tryLock()) continue
                 try {
-                    if (!manager.tasksIdle() || pending != 0) continue
                     lastCheck = now
-                    runHotUpdate(apply = true, automatic = true)
+                    updates.check()
+                    val config = preferences.state.value
+                    if (pending == 0 && config.autoHotUpdateEnabled && canHotUpdate()) {
+                        runHotUpdate(apply = true)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    timber.log.Timber.d(failure, "Automatic hot update unavailable")
+                    timber.log.Timber.d(failure, "自动更新检查未完成")
                 } finally {
                     operationMutex.unlock()
                 }
@@ -272,8 +264,7 @@ class Core(
             "installRuntime" -> {
                 operationMutex.withLock {
                     requireLocal()
-                    if (manager.bundledAvailable && manager.bundledMatchesDeviceAbi) manager.installBundled()
-                    else updates.installRuntime()
+                    updates.updateRuntime(serviceEnvironment(), allowCheck = true)
                 }
                 if (manager.installer.installed) runCatching { startLocalRuntime() }
             }
@@ -575,7 +566,7 @@ class Core(
                 return buildJsonObject { put("appliedChanges", applied); put("batches", batches.size) }
             }
             "checkUpdates" -> {
-                updates.check()
+                operationMutex.withLock { updates.check() }
                 // 状态经采样节流后才到 GUI，这里直接回传刚查完的结果，避免调用方读到上一拍。
                 // State reaches the GUI through a throttled publisher, so return the fresh verdict directly.
                 val snapshot = updates.state.value
@@ -587,7 +578,7 @@ class Core(
                 }
             }
             "updateRuntime" -> operationMutex.withLock { requireLocal(); updates.updateRuntime(serviceEnvironment()) }
-            "updateApp" -> updates.updateApp()
+            "updateApp" -> operationMutex.withLock { updates.updateApp() }
             "installPermission" -> updates.openInstallPermissionSettings()
             "hotUpdateStatus", "hotUpdateApply" -> return operationMutex.withLock {
                 requireLocal()
@@ -650,10 +641,8 @@ class Core(
                 if (!old.autoUpdateEnabled && preferences.state.value.autoUpdateEnabled) {
                     scope.launch { runCatching { updates.check() } }
                 }
-                // 渠道 / CDK 改动要立刻写进运行时的上游部署配置。
-                // Channel and CDK changes must reach the runtime deploy config immediately.
-                runCatching { manager.syncUpdateChannel() }
-                    .onFailure { Timber.w(it, "sync deploy channel failed") }
+                // 渠道 / CDK 改动会在下次启动或整包更新时写进运行时的上游部署配置。
+                // Channel and CDK changes reach the runtime deploy config on next start or update.
             }
             "dismissNotice" -> notice = null
             else -> throw ApiException("UNKNOWN_COMMAND", "Unknown host command: $method")
@@ -667,7 +656,7 @@ class Core(
         runtime.state.value == RuntimeState.Ready && !updates.state.value.busy
 
     /** 与运行环境安装、停止和整包更新共用操作锁，重启间隙继续等候。 / Shares the runtime operation lock and keeps polling through restart. */
-    private suspend fun runHotUpdate(apply: Boolean, automatic: Boolean = false): JsonObject {
+    private suspend fun runHotUpdate(apply: Boolean): JsonObject {
         check(canHotUpdate()) { "请先启动本机运行环境，并等待其他更新完成" }
         hotUpdateBusy = true
         hotUpdateError = null
@@ -675,35 +664,37 @@ class Core(
         try {
             val initial = readHotUpdateStatus()
             if (!apply || initial["enabled"] != JsonPrimitive(true) || initial["available"] != JsonPrimitive(true) ||
-                initial["requiresRuntimeUpdate"] == JsonPrimitive(true) ||
-                initial["busy"] == JsonPrimitive(true)) return initial
-            if (automatic && (!preferences.state.value.autoHotUpdateEnabled || !canHotUpdate() || !manager.tasksIdle())) return initial
-
-            // 热更会触发 WebUI 重启：WS 连接可能短暂中断，请求失败时继续轮询状态判定结果。
-            // A hot update restarts the WebUI, so the WS may drop briefly; keep polling the outcome.
-            val response = try { communication.request("updater.apply") } catch (_: Exception) { null }
-            check(response == null || (response as? JsonObject)?.get("accepted") == JsonPrimitive(true)) { "运行环境未接受热更新请求" }
+                initial["requiresRuntimeUpdate"] == JsonPrimitive(true)) return initial
             val expectedHead = initial["upstreamHead"]
-            return withTimeoutOrNull(30 * 60_000L) {
-                val startedAt = android.os.SystemClock.elapsedRealtime()
-                var completed: JsonObject? = null
-                while (completed == null) {
-                    delay(3_000L)
+            check(expectedHead is JsonPrimitive) { "运行环境未提供上游版本号，无法跟踪热更进度" }
+            // 只把开始请求发过去就撒手：容器内的 AP 自己暂停任务、编译前端、切换提交；
+            // WebUI 重启导致的断连是正常现象，无需确认送达。
+            // Just fire the start request: the in-container AP pauses tasks, rebuilds
+            // the frontend, and switches commits itself; WS drops are normal.
+            try { communication.request("updater.apply") } catch (_: Exception) { }
+            // 纯旁观轮询：localHead 追平 upstreamHead 即完成；断连继续等；
+            // 一小时无进展则取消更新计划并重启运行环境兜底。
+            // Observe localHead only: done when it catches up to upstreamHead.
+            // Disconnects just keep waiting; one silent hour cancels the plan.
+            var done: JsonObject? = null
+            withTimeoutOrNull(60 * 60_000L) {
+                while (done == null) {
+                    delay(5_000L)
                     val status = try { readHotUpdateStatus() } catch (_: Exception) { continue }
-                    if (status["busy"] == JsonPrimitive(false)) {
-                        val advanced = expectedHead is JsonPrimitive && status["localHead"] == expectedHead
-                        if (response != null || advanced) completed = status
-                        else if (android.os.SystemClock.elapsedRealtime() - startedAt >= 40_000L) {
-                            error("未收到热更新确认，请重新检查")
-                        }
-                    }
+                    if (status["localHead"] == expectedHead) done = status
                 }
-                completed
-            } ?: error("等待热更新完成超时，请重新检查进度")
+            }
+            if (done == null) {
+                hotUpdateError = "热更新一小时无进展，已取消更新计划"
+                runCatching { runtime.stop() }
+                runCatching { startLocalRuntimeLocked() }
+                error("热更新一小时无进展，已取消更新计划并重启运行环境")
+            }
+            return done!!
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            hotUpdateError = failure.message ?: "热更新失败"
+            if (hotUpdateError == null) hotUpdateError = failure.message ?: "热更新失败"
             throw failure
         } finally {
             hotUpdateBusy = false
@@ -726,9 +717,12 @@ class Core(
         return enriched
     }
 
-    private suspend fun startLocalRuntime() = operationMutex.withLock {
+    private suspend fun startLocalRuntime() = operationMutex.withLock { startLocalRuntimeLocked() }
+
+    /** 调用方必须已持有操作锁；热更超时兜底重启走这条路避免自锁。 */
+    private suspend fun startLocalRuntimeLocked() {
         requireLocal()
-        if (runtime.state.value == RuntimeState.Ready) return@withLock
+        if (runtime.state.value == RuntimeState.Ready) return
         withContext(Dispatchers.IO) { models.start() }
         try { manager.start(serviceEnvironment()) }
         catch (failure: Exception) {
@@ -869,8 +863,6 @@ class Core(
             put("autoUpdateEnabled", config.autoUpdateEnabled)
             put("autoHotUpdateEnabled", config.autoHotUpdateEnabled)
             put("updateNotifyEnabled", config.updateNotifyEnabled)
-            put("bundledAvailable", manager.bundledAvailable)
-            put("bundledMatchesAbi", manager.bundledMatchesDeviceAbi)
             manager.installer.installedVersion()?.let { put("runtimeVersion", it) }
             put("targets", buildJsonArray { config.targets.forEach { saved -> add(buildJsonObject {
                 put("id", saved.id); put("name", saved.name); put("entry", saved.entry)
@@ -951,7 +943,6 @@ class Core(
                 up.runtimeCheck.installedVersion?.let { put("installedRuntime", it) }
                 up.latestAppVersion?.let { put("latestApp", it) }
                 put("currentApp", com.azurpilot.ghio.BuildConfig.VERSION_NAME)
-                up.mirrorNotice?.let { put("mirrorNotice", it.name) }
                 put("needsInstallPermission", up.needsInstallPermission)
                 put("downloadedBytes", updates.downloadProgress.value.downloaded)
                 updates.downloadProgress.value.total?.let { put("totalBytes", it) }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'l10n.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -24,6 +26,108 @@ Future<T?> showEditorDialog<T>({
   );
   await route?.completed;
   return result;
+}
+
+/// 单按钮提示框：用于「已是最新」这类只有结论没有选择的场景。
+Future<void> showInfoDialog(
+  BuildContext context, {
+  required String message,
+  String? okLabel,
+}) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final l10n = AppLocalizations.of(context);
+  await p.showFloatingDialog<void>(
+    context: navigator.context,
+    child: p.AlertDialog(
+      title: message,
+      actions: [
+        AppTextButton(
+          onPressed: () => navigator.pop(),
+          child: Text(okLabel ?? l10n.confirm),
+        ),
+      ],
+    ),
+  );
+}
+
+/// 检查更新并就地给出结论，绝不让点击看起来毫无反应：
+/// 立刻弹「检查中」→ 有更新弹「是否更新」→ 没更新弹「已是最新」→ 出错弹原因。
+Future<void> checkThenPromptDialog(
+  BuildContext context, {
+  required Host host,
+  required String checkCommand,
+  required String applyCommand,
+  required bool Function(Map<String, dynamic> response) found,
+  required String Function(Map<String, dynamic> response) upToDate,
+  required String Function(Map<String, dynamic> response) prompt,
+  required String confirmLabel,
+}) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final l10n = AppLocalizations.of(context);
+  // 先弹「检查中」：网络再慢也看得到反馈，不会以为点了没反应。
+  unawaited(
+    p.showFloatingDialog<void>(
+      context: navigator.context,
+      child: p.AlertDialog(
+        title: l10n.checkingUpdates,
+        child: Center(child: p.ActivityIndicator(size: 24)),
+      ),
+    ),
+  );
+  var failed = false;
+  Map<String, dynamic> response = {};
+  try {
+    final result = await host.call(checkCommand);
+    if (result is Map) response = Map<String, dynamic>.from(result);
+  } catch (_) {
+    // 调用失败：失败原因已由宿主横幅呈现，这里只负责收掉「检查中」。
+    failed = true;
+  }
+  if (!navigator.mounted) return;
+  navigator.pop(); // 关闭「检查中」
+  if (failed) return;
+  final error = '${response['error'] ?? ''}'.trim();
+  if (error.isNotEmpty) {
+    await showInfoDialog(navigator.context, message: error);
+    return;
+  }
+  var available = found(response);
+  // 命令没带结果载荷时才等状态推送兜底，最多再等 3 秒。
+  if (response.isEmpty) {
+    for (var i = 0; i < 30 && !available; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (!navigator.mounted) return;
+      available = found(response);
+    }
+  }
+  if (!navigator.mounted) return;
+  if (available) {
+    final confirmed = await p.showFloatingDialog<bool>(
+      context: navigator.context,
+      child: p.AlertDialog(
+        title: prompt(response),
+        actions: [
+          AppTextButton(
+            onPressed: () => navigator.pop(false),
+            child: Text(l10n.cancel),
+          ),
+          AppTextButton(
+            onPressed: () => navigator.pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      try {
+        await host.call(applyCommand);
+      } catch (_) {
+        // 应用失败由横幅呈现，不再静默吞掉。
+      }
+    }
+    return;
+  }
+  await showInfoDialog(navigator.context, message: upToDate(response));
 }
 
 /// 页面标准容器：统一采用 `prism_ui` 排版与滚动布局。

@@ -36,6 +36,8 @@ class RuntimeInstaller(private val home: File) {
     val state = _state.asStateFlow()
     val current: File get() = File(home, "current")
     private val previous: File get() = File(home, "previous")
+    /** 备份位存在才能回滚；首次安装失败时没有可回滚对象。 */
+    val hasPrevious: Boolean get() = previous.isDirectory
     @Volatile private var verifiedInstallation = verifyCurrentInstallation()
     val installed: Boolean get() = verifiedInstallation
     private fun verifyCurrentInstallation(): Boolean = runCatching {

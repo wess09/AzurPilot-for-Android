@@ -29,7 +29,7 @@ data class HostConfiguration(
     val mirrorChyanEnabled: Boolean = false,
     internal val mirrorChyanCdk: String = "",
     val autoUpdateEnabled: Boolean = true,
-    val autoHotUpdateEnabled: Boolean = false,
+    val autoHotUpdateEnabled: Boolean = true,
     val updateNotifyEnabled: Boolean = true,
     /** 已通过通知栏提醒过的版本，避免同一版本反复打扰。 / Version already announced, so a release is notified once. */
     val notifiedUpdateVersion: String = "",
@@ -100,7 +100,7 @@ class HostPreferences(context: Context) {
             mirrorChyanEnabled = json["mirrorChyanEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
             mirrorChyanCdk = json["mirrorChyanCdk"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             autoUpdateEnabled = json["autoUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: true,
-            autoHotUpdateEnabled = json["autoHotUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
+            autoHotUpdateEnabled = json["autoHotUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: true,
             updateNotifyEnabled = json["updateNotifyEnabled"]?.jsonPrimitive?.booleanOrNull ?: true,
             notifiedUpdateVersion = json["notifiedUpdateVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             deviceMode = json["deviceMode"]?.jsonPrimitive?.contentOrNull ?: "VIRTUAL_DISPLAY",

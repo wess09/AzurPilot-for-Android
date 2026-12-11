@@ -1332,7 +1332,22 @@ class _UpdatesSubPage extends StatelessWidget {
                     title: Text(AppLocalizations.of(context).checkUpdates),
                     onTap: updates['busy'] == true
                         ? null
-                        : () => unawaited(host.command('checkUpdates')),
+                        : () => unawaited(
+                            checkThenPromptDialog(
+                              context,
+                              host: host,
+                              checkCommand: 'checkUpdates',
+                              applyCommand: 'updateApp',
+                              found: (response) => response['app'] != null,
+                              upToDate: (_) =>
+                                  AppLocalizations.of(context).upToDate,
+                              prompt: (response) =>
+                                  AppLocalizations.of(context)
+                                      .installAppUpdate('${response['app'] ?? ''}'),
+                              confirmLabel:
+                                  AppLocalizations.of(context).updateNow,
+                            ),
+                          ),
                   ),
                   if (updates['app'] != null)
                     fl.ListItem(

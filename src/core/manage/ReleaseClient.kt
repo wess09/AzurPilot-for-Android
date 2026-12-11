@@ -1,13 +1,9 @@
 package com.azurpilot.ghio.core.manage
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
-import okhttp3.OkHttpClient
-import okhttp3.Request
 
-/** 发布包的版本与校验材料。 / Version and verification material for a published artifact. */
-data class Artifact(val version: String, val url: String, val sha256: String, val size: Long, val mirrorChyan: Boolean = false)
+/** 发布包的版本与校验材料。 */
+data class Artifact(val version: String, val url: String, val sha256: String, val size: Long)
 
 /** 两个正式发布源使用相同清单与校验值。 / Both release sources share manifests and verification values. */
 enum class ReleaseSource(val base: String) {
@@ -38,15 +34,5 @@ data class ReleaseCatalog(val versionCode: Long, val runtime: Artifact, val app:
     }
 }
 
-/** 首次部署和更新共用正式发布清单。 / First deployment and updates use the same release manifest. */
-class ReleaseClient(
-    private val client: OkHttpClient = OkHttpClient(),
-    private val index: (ReleaseSource) -> String = { it.base + "latest.json" },
-) {
-    suspend fun read(source: ReleaseSource, abi: String): ReleaseCatalog = withContext(Dispatchers.IO) {
-        client.newCall(Request.Builder().url(index(source)).build()).execute().use { response ->
-            check(response.isSuccessful) { "发布清单读取失败：HTTP ${response.code}" }
-            ReleaseCatalog.parse(Json.parseToJsonElement(response.body.string()).jsonObject, abi, source)
-        }
-    }
-}
+/** 发布清单只保留结构定义；读取由更新流水线自己完成。 */
+
