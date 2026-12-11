@@ -128,16 +128,6 @@ class RuntimeManager(
         if (!wasRunning) { runtime.stop(); HostService.stop(context) }
     }
 
-    /** 查询运行中 AP 的本地源码热更状态。 / Queries hot-update status from runtime `/android/update/status`. */
-    suspend fun hotUpdateStatus(): JsonObject = withContext(Dispatchers.IO) {
-        callAndroidThinApi("GET", "/android/update/status", readTimeoutMs = 35_000)
-    }
-
-    /** 触发运行中 AP 的事务式本地热更。 / Triggers transactional hot update via `/android/update/apply`. */
-    suspend fun applyHotUpdate(): JsonObject = withContext(Dispatchers.IO) {
-        callAndroidThinApi("POST", "/android/update/apply", readTimeoutMs = 35_000)
-    }
-
     /** 运行状态未知时跳过自动热更。 / Skips automatic hot updates when task activity is unknown. */
     suspend fun tasksIdle(): Boolean = withContext(Dispatchers.IO) {
         val status = callAndroidThinApi("GET", "/android/status")
@@ -180,8 +170,7 @@ class RuntimeManager(
         seedInstanceIfNeeded(root)
         val config = preferences.state.value
         val mirrorPrefix = ReleaseUrls.mirrorPrefix(config.mirrorId, config.customMirror)
-        val distBase = ReleaseUrls.distributionBase(config.mirrorId, config.customMirror)
-        containerDns.provision(root, mirrorPrefix, distBase)
+        containerDns.provision(root, mirrorPrefix)
     }
 
     private fun syncOverlays() {
@@ -308,9 +297,6 @@ class RuntimeManager(
     private fun baseProotEnvironment(root: File): Map<String, String> {
         val native = File(context.applicationInfo.nativeLibraryDir)
         val temporary = File(context.cacheDir, "proot").apply { mkdirs() }
-        val config = preferences.state.value
-        val mirrorPrefix = ReleaseUrls.mirrorPrefix(config.mirrorId, config.customMirror)
-        val distBase = ReleaseUrls.distributionBase(config.mirrorId, config.customMirror)
         return mapOf(
             "HOME" to "/root",
             "PATH" to "/opt/azurpilot/.venv/bin:/usr/local/bin:/usr/bin:/bin",
@@ -326,8 +312,6 @@ class RuntimeManager(
             "AZURPILOT_ROOT" to "/opt/azurpilot",
             "AZURPILOT_ANDROID" to "1",
             "AZURPILOT_ANDROID_TOKEN" to AndroidControlAuth.get(context),
-            "AZURPILOT_ANDROID_GIT_MIRROR" to mirrorPrefix,
-            "AZURPILOT_ANDROID_DIST_BASE" to distBase,
             "AZURPILOT_PRIMARY_SOCKET" to com.azurpilot.ghio.coredevice.accessibility.PrimaryDisplayBridge.SOCKET_NAME,
         )
     }

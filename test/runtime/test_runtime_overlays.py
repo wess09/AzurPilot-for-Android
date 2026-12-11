@@ -41,7 +41,6 @@ def load_overlay(name: str):
 ntp_adapter = load_overlay('android_ntp')
 primary_adapter = load_overlay('android_primary_display')
 process_compat = load_overlay('android_process_compat') if HAS_PSUTIL else None
-update_adapter = load_overlay('android_update')
 
 
 class NtpAndOverlayWiringTest(unittest.TestCase):
@@ -52,7 +51,7 @@ class NtpAndOverlayWiringTest(unittest.TestCase):
         self.assertIn('NTP_ADAPTER_OK', build_sh)
         # 上游更新方式一旦改名，构建期必须失败而不是静默退回 Git 通道。
         # Build must fail when the upstream update method is renamed, not silently fall back.
-        self.assertIn('MIRRORCHYAN_OK', build_sh)
+        self.assertIn('UPDATE_SERVICE_OK', build_sh)
         gradle_text = (ROOT / 'tools/build/android/app/build.gradle.kts').read_text(encoding='utf-8')
         runtime_mgr = (ROOT / 'src/core/manage/RuntimeManager.kt').read_text(encoding='utf-8')
         self.assertTrue('android_host.py' in runtime_mgr or 'syncRuntimeAssets' in gradle_text)
@@ -126,20 +125,6 @@ class ProcChildrenTest(unittest.TestCase):
                     fallback.assert_called_once_with(os.getpid(), True)
         finally:
             psutil.Process.children = original
-
-
-@unittest.skipUnless(all(shutil.which(t) for t in ('git', 'node', 'npm')), 'Requires git/node/npm')
-class LocalUpdateTest(unittest.TestCase):
-    def test_recover_clears_interrupted_journal_and_busy_phase(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / 'azurpilot'
-            root.mkdir()
-            (root / 'config').mkdir()
-            update_adapter.write_json(root / update_adapter.STATE_FILE, {'phase': 'dist', 'target': 'a' * 40})
-            update_adapter.recover(root)
-            state = json.loads((root / update_adapter.STATE_FILE).read_text(encoding='utf-8'))
-            self.assertEqual(state['phase'], 'done')
-            self.assertEqual(state['result'], 'failed')
 
 
 if __name__ == '__main__':

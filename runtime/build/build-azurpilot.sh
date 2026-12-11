@@ -118,13 +118,6 @@ guest node --version
 guest npm --version
 guest git --version
 
-mkdir -p "$ROOTFS_DIR/opt/update-verification/test/runtime" "$ROOTFS_DIR/opt/update-verification/runtime/overlays"
-cp "$REPO_ROOT/test/runtime/test_android_update.py" "$ROOTFS_DIR/opt/update-verification/test/runtime/"
-cp "$REPO_ROOT/runtime/overlays/android_update.py" "$REPO_ROOT/runtime/overlays/android_host.py" \
-    "$ROOTFS_DIR/opt/update-verification/runtime/overlays/"
-guest python3 /opt/update-verification/test/runtime/test_android_update.py
-rm -rf "$ROOTFS_DIR/opt/update-verification"
-
 cp -L "$(command -v uv)" "$ROOTFS_DIR/usr/local/bin/uv"
 guest uv python install 3.14.6
 
@@ -153,11 +146,9 @@ for overlay in \
     android_ntp.py \
     android_app_launch.py \
     android_device.py \
-    android_config_compat.py \
-    android_update.py; do
+    android_config_compat.py; do
     install -m 0644 "$REPO_ROOT/runtime/overlays/$overlay" "$VENV_SITE_PACKAGES/$overlay"
 done
-install -m 0644 "$REPO_ROOT/runtime/overlays/android_update.py" "$ROOTFS_DIR/opt/azurpilot/android_update.py"
 
 guest /bin/sh -c 'cd /opt/azurpilot && .venv/bin/python -m module.config.config_updater'
 
@@ -226,7 +217,6 @@ manifest = {
     'frontend_sha256': sha(root / 'frontend/dist/index.html'),
     'python_version': '3.14.6',
     'node_version': os.environ['NODE_VERSION'],
-    'hot_update_mode': 'local',
     'runtime_compaction': json.loads((root / 'RUNTIME_SIZE_REPORT.json').read_text()),
     'built_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
 }
@@ -234,16 +224,9 @@ manifest = {
 PY
 
 cp "$ROOTFS_DIR/opt/azurpilot/BUILD_MANIFEST" "$DIST_DIR/BUILD_MANIFEST"
-guest /bin/sh -c 'cd /opt/azurpilot && AZURPILOT_ANDROID=1 .venv/bin/python -c "import android_update; import module.api.android_update as updates; from deploy.frontend import ensure_frontend; assert android_update.tools_ready(\".\"); assert updates.AndroidUpdateService.__module__ == \"android_update\"; ensure_frontend(); print(\"LOCAL_UPDATE_OK\")"'
-
-# 上游「更新方式」契约：Mirror 酱 Git Pack 客户端、国内源哨兵与本站 overlay 的装配点
-# 一旦被上游改名，热更只会静默降级成 Git 通道，所以构建期直接失败。
-# Upstream update-method contract: fail the build when the MirrorChyan client, the
-# domestic-source sentinel, or the hot-update seams our overlay patches get renamed.
-guest /bin/sh -c 'cd /opt/azurpilot && AZURPILOT_ANDROID=1 .venv/bin/python -c "from deploy.config import GIT_OVER_CDN_REPOSITORY as sentinel, GIT_OVER_CDN_FALLBACK_REPOSITORIES as mirrors; from deploy.mirrorchyan.client import MirrorChyanClient; import android_update; import module.api.android_update as updates; assert android_update.resolve_repository(sentinel) == android_update.CNB_REPOSITORY; assert set(mirrors) == {android_update.CNB_REPOSITORY.removesuffix(\".git\"), android_update.GITCODE_REPOSITORY.removesuffix(\".git\")}; assert all(hasattr(MirrorChyanClient, name) for name in (\"fetch\", \"update\", \"get_status\", \"close\")); base = updates.AndroidUpdateService.__mro__[1]; assert all(hasattr(base, name) for name in (\"status\", \"apply\", \"_run\", \"upstream_head\", \"dist_ready\")); assert hasattr(updates.android_update_service, \"mirror_chyan\"); print(\"MIRRORCHYAN_OK\")"'
-
-tar -cJf "$DIST_DIR/frontend-${SOURCE_COMMIT}.tar.xz" -C "$ROOTFS_DIR/opt/azurpilot/frontend" dist
-( cd "$DIST_DIR" && sha256sum "frontend-${SOURCE_COMMIT}.tar.xz" > "frontend-${SOURCE_COMMIT}.tar.xz.sha256" )
+# 更新统一走公共 WS `updater.*`：构建期确认 update_service 与 Mirror 酱客户端装配点存在，
+# 旧的私有 dist/overlay 更新链路已移除。
+guest /bin/sh -c 'cd /opt/azurpilot && AZURPILOT_ANDROID=1 .venv/bin/python -c "from module.api.update_service import update_service; from deploy.mirrorchyan.client import MirrorChyanClient; assert hasattr(update_service, \"status\") and hasattr(update_service, \"start\"); assert all(hasattr(MirrorChyanClient, n) for n in (\"fetch\", \"update\", \"get_status\", \"close\")); print(\"UPDATE_SERVICE_OK\")"'
 
 mv "$ROOTFS_DIR/opt/azurpilot/.venv" "$ROOTFS_DIR/opt/azurpilot-venv"
 ln -s ../azurpilot-venv "$ROOTFS_DIR/opt/azurpilot/.venv"

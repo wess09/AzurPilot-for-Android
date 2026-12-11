@@ -30,6 +30,8 @@ see each Release (`AzurPilot-Android-<version>`) for version numbers.
 - **Base switched to Debian 13**: the runtime now builds on Debian 13 (trixie) slim, fetched and verified by image-layer digest so a moving tag cannot change the base; the apt package set and runtime layout stay the same.
 - **本体跟随上游 master**：Runtime 镜像改为从 AzurPilot `master` 分支构建，与本体的 Mirror 酱 Git Pack 通道同一条线，dev / master 混用不会再让已安装版本前后跳动。
 - **Runtime tracks upstream master**: images are now built from AzurPilot `master`, the same line MirrorChyan publishes packs from, so mixing dev and master can no longer flap the installed version.
+- **热更统一走公共 WS 更新器**：删除旧的预构建前端 dist 下载与私有 `android_update` overlay，增量热更改由运行时公共 WebSocket `updater.status / apply` 驱动，前端继续用内置 Node.js 本地编译。
+- **Unified WebSocket updater for hot updates**: removed the legacy prebuilt-frontend dist download and the private `android_update` overlay; incremental hot updates now run through the runtime's public WebSocket `updater.status / apply`, while the frontend keeps building locally with the bundled Node.js.
 
 ### 修复 / Fixed
 
@@ -39,7 +41,7 @@ see each Release (`AzurPilot-Android-<version>`) for version numbers.
 - 逐页整理设置界面：信息行标签不再被挤成多行，后台保活的机制名不再夹杂英文类名并改称「七路保活机制」（与列表一致），移除「应用锁屏保护」「开源组件」两处重复标题。
 - 修复 proot 环境缺少宿主 uid 的 `/etc/passwd` 条目导致 ssh 无法启动的问题（远程访问在 Android 上运行的前提）。
 - `android_host.py` 边界 overlay 改为随 APK 分发并在每次拉起会话前同步进 rootfs：只走热更的用户也能拿到 overlay 更新。
-- 构建期校验上游「更新方式」契约（Mirror 酱客户端、国内源哨兵、热更装配点）：上游改名时构建直接失败，不再静默退回 Git 通道。
+- 构建期校验上游更新服务装配点（公共 WS `updater.*` 与 Mirror 酱客户端）：上游改名时构建直接失败，不再静默退回 Git 通道。
 - `tools/flutter-android.ps1` 自动探测 JDK 与仓库内 SDK，新增 `-Provision`（装 emulator 与系统镜像并建 AVD）、`-Emulator`（复用或拉起模拟器）、`-NoAttach`（只安装启动）；多台设备在线不再直接报错，原生命令写到 stderr 的警告也不会再中断构建。
 
 - Settings pages tidied page by page: info-row labels no longer wrap into multiple lines, the keep-alive mechanism names drop the English class names and now read "seven keep-alive mechanisms" consistent with the list, and the duplicated "App lock" / "Open-source components" section titles are removed.

@@ -43,9 +43,6 @@ object ReleaseUrls {
 
     fun isReleaseUrl(url: String): Boolean = url.startsWith(BASE) || url.startsWith(CNB_BASE)
 
-    /** 返回前端缓存下载基址（供旧版本兼容）。 / Returns legacy frontend distribution archive base URL. */
-    fun distributionBase(id: String, customRaw: String): String = selected(BASE, source(id, customRaw))
-
     /** 返回 `latest.json` 地址。 / Returns the `latest.json` URL for the selected channel. */
     fun indexUrl(id: String, customRaw: String): String = selected(INDEX, source(id, customRaw))
 

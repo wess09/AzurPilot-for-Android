@@ -675,23 +675,23 @@ class Core(
         try {
             val initial = readHotUpdateStatus()
             if (!apply || initial["enabled"] != JsonPrimitive(true) || initial["available"] != JsonPrimitive(true) ||
-                initial["distReady"] != JsonPrimitive(true) || initial["requiresRuntimeUpdate"] == JsonPrimitive(true) ||
+                initial["requiresRuntimeUpdate"] == JsonPrimitive(true) ||
                 initial["busy"] == JsonPrimitive(true)) return initial
             if (automatic && (!preferences.state.value.autoHotUpdateEnabled || !canHotUpdate() || !manager.tasksIdle())) return initial
 
-            // 请求超时时，运行环境可能已受理。继续查状态，避免整包更新同时切换文件。
-            val response = try { manager.applyHotUpdate() } catch (_: IOException) { null }
-            check(response == null || response["accepted"] == JsonPrimitive(true)) { "运行环境未接受热更新请求" }
-            val expectedHead = response?.get("target") ?: initial["upstreamHead"]
+            // 热更会触发 WebUI 重启：WS 连接可能短暂中断，请求失败时继续轮询状态判定结果。
+            // A hot update restarts the WebUI, so the WS may drop briefly; keep polling the outcome.
+            val response = try { communication.request("updater.apply") } catch (_: Exception) { null }
+            check(response == null || (response as? JsonObject)?.get("accepted") == JsonPrimitive(true)) { "运行环境未接受热更新请求" }
+            val expectedHead = initial["upstreamHead"]
             return withTimeoutOrNull(30 * 60_000L) {
                 val startedAt = android.os.SystemClock.elapsedRealtime()
                 var completed: JsonObject? = null
                 while (completed == null) {
                     delay(3_000L)
-                    val status = try { readHotUpdateStatus() } catch (_: IOException) { continue }
+                    val status = try { readHotUpdateStatus() } catch (_: Exception) { continue }
                     if (status["busy"] == JsonPrimitive(false)) {
-                        val advanced = (expectedHead is JsonPrimitive && status["localHead"] == expectedHead) ||
-                            status["updatedAt"] != initial["updatedAt"]
+                        val advanced = expectedHead is JsonPrimitive && status["localHead"] == expectedHead
                         if (response != null || advanced) completed = status
                         else if (android.os.SystemClock.elapsedRealtime() - startedAt >= 40_000L) {
                             error("未收到热更新确认，请重新检查")
@@ -711,10 +711,19 @@ class Core(
         }
     }
 
-    private suspend fun readHotUpdateStatus(): JsonObject = manager.hotUpdateStatus().also {
-        check(it["enabled"] is JsonPrimitive && it["busy"] is JsonPrimitive) { "本机运行环境不支持热更新状态查询" }
-        hotUpdateStatus = it
+    /** 走 WebSocket `updater.status` 读取热更状态，并按宿主整包判断补充「需完整更新」。 */
+    private suspend fun readHotUpdateStatus(): JsonObject {
+        val raw = communication.request("updater.status").jsonObject
+        val requiresRuntime = updates.state.value.runtime != null
+        val enriched = buildJsonObject {
+            raw.forEach { (key, value) -> if (key != "enabled" && key != "requiresRuntimeUpdate") put(key, value) }
+            put("enabled", true)
+            put("requiresRuntimeUpdate", requiresRuntime)
+        }
+        check(enriched["busy"] is JsonPrimitive) { "本机运行环境不支持热更新状态查询" }
+        hotUpdateStatus = enriched
         publish()
+        return enriched
     }
 
     private suspend fun startLocalRuntime() = operationMutex.withLock {

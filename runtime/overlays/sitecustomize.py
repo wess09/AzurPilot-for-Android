@@ -40,10 +40,6 @@ if os.environ.get("AZURPILOT_ANDROID") == "1":
     except ImportError as error:
         print(f'[azurpilot] android_ntp overlay unavailable, skipped: {error}', file=sys.stderr)
 
-    from android_update import install as install_update
-
-    install_update()
-
     try:
         from android_config_compat import install as install_config_compat
 

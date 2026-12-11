@@ -41,10 +41,10 @@ class ContainerDns {
      *
      * Writes fallback `etc/resolv.conf` and rewrites the managed DoH block inside `etc/hosts`.
      */
-    suspend fun provision(rootfsDir: File, mirrorPrefix: String, distributionBase: String) {
+    suspend fun provision(rootfsDir: File, mirrorPrefix: String) {
         runCatching {
             writeResolvConf(File(rootfsDir, "etc/resolv.conf"))
-            val hosts = criticalHosts(rootfsDir, mirrorPrefix, distributionBase)
+            val hosts = criticalHosts(rootfsDir, mirrorPrefix)
             val resolved = resolveConcurrently(hosts)
             writeManagedBlock(File(rootfsDir, "etc/hosts"), resolved)
             Timber.i(
@@ -62,14 +62,14 @@ class ContainerDns {
         }
     }
 
-    private fun criticalHosts(rootfsDir: File, mirrorPrefix: String, distributionBase: String): List<String> {
+    private fun criticalHosts(rootfsDir: File, mirrorPrefix: String): List<String> {
         val manifest = runCatching {
             Json.parseToJsonElement(File(rootfsDir, MANIFEST_REL).readText()).jsonObject
         }.getOrNull()
         val urls = listOf("azurpilot_update_repo", "azurpilot_repo").mapNotNull { key ->
             runCatching { manifest?.get(key)?.jsonPrimitive?.content }.getOrNull()
         }
-        return (urls + mirrorPrefix + distributionBase + STATIC_HOSTS)
+        return (urls + mirrorPrefix + STATIC_HOSTS)
             .mapNotNull(::hostOf)
             .distinct()
             .take(MAX_HOSTS)

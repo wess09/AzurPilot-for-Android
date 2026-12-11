@@ -70,6 +70,27 @@ def connection_config(root):
     }
 
 
+def ensure_reload(root):
+    """确保本地热更模式开启 EnableReload。 / Ensures EnableReload: true for local updates."""
+    import re
+
+    path = os.path.join(root, 'config/deploy.yaml')
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding='utf-8') as stream:
+        text = stream.read()
+    updated = re.sub(
+        r'(?m)^([ \t]*EnableReload:[ \t]*)false([ \t]*(?:#.*)?)$',
+        r'\g<1>true\g<2>',
+        text,
+        count=1,
+    )
+    if updated != text:
+        with open(path + '.tmp', 'w', encoding='utf-8') as stream:
+            stream.write(updated)
+        os.replace(path + '.tmp', path)
+
+
 def main():
     """拉起 WebUI 子进程并守望其生命周期。 / Spawns and supervises the WebUI child process tree."""
     root = resolve_root()
@@ -78,9 +99,6 @@ def main():
         return 0
     connection_config(root)
     os.chdir(root)
-    from android_update import ensure_reload, recover
-
-    recover(root)
     ensure_reload(root)
     child = subprocess.Popen(
         [os.path.join(root, '.venv/bin/python'), 'gui.py'],

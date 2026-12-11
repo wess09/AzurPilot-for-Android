@@ -372,7 +372,6 @@ class RuntimeUpdatePanel extends StatelessWidget {
         final hotUpdateFullRequired = hotUpdate['requiresRuntimeUpdate'] == true;
         final hotUpdateAvailable = hotUpdate['available'] == true &&
             hotUpdate['enabled'] == true &&
-            hotUpdate['distReady'] == true &&
             !hotUpdateRunning &&
             !hotUpdateFullRequired;
         // 摘要行已删除：状态由操作行本身表达，不再多占一行。
@@ -577,7 +576,6 @@ class RuntimeUpdatePanel extends StatelessWidget {
                                             : dataMap(host.state['hotUpdate']);
                                         return latest['available'] == true &&
                                             latest['enabled'] == true &&
-                                            latest['distReady'] == true &&
                                             latest['requiresRuntimeUpdate'] !=
                                                 true &&
                                             latest['busy'] != true;

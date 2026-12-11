@@ -464,8 +464,6 @@ void main() {
     const available = {
       'enabled': true,
       'available': true,
-      'distReady': true,
-      'localBuild': true,
       'localHead': 'old',
       'upstreamHead': 'new',
     };
@@ -511,10 +509,6 @@ void main() {
     host.update(state({...available, 'busy': true, 'phase': 'dist'}));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('正在处理增量更新'), findsOneWidget);
-    host.update(state({...available, 'localBuild': false, 'distReady': false}));
-    await tester.pumpAndSettle();
-    expect(find.text('应用增量更新'), findsNothing);
-    expect(find.text('检查增量更新'), findsOneWidget);
     host.update(state({...available, 'requiresRuntimeUpdate': true}));
     await tester.pumpAndSettle();
     expect(find.text('依赖有变更，请更新完整运行环境'), findsOneWidget);
@@ -533,8 +527,6 @@ void main() {
     const available = {
       'enabled': true,
       'available': true,
-      'distReady': true,
-      'localBuild': true,
       'localHead': 'old',
       'upstreamHead': 'new',
     };

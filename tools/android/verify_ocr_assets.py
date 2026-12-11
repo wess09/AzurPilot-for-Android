@@ -39,7 +39,6 @@ def verify(archive):
         "assets/ocr/test/sample.png",
         "assets/ocr/upstream-LICENSE.txt",
         "assets/overlays/android_host.py",
-        "assets/overlays/android_update.py",
         "assets/overlays/sitecustomize.py",
     }
     if missing := required_assets - names:

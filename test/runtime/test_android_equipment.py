@@ -90,7 +90,6 @@ class EquipmentAdapterTest(unittest.TestCase):
         names = (
             'android_equipment',
             'android_process_compat',
-            'android_update',
             'android_device',
             'android_app_launch',
             'android_capture',
