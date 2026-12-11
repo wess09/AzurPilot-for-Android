@@ -40,7 +40,10 @@ permissions:
 concurrency:
   # 以分支区隔构建组：测试分支构建不应被 main 上长时间运行的发布任务串行阻塞。
   # Per-branch group so a test-branch build is not serialized behind a long main publish.
-  group: azurpilot-android-update-${{ github.ref_name }}
+  # -v2 后缀用于绕开一次 runner 层卡死且拒不响应取消的僵尸 run（旧组名被其占住）。
+  # The -v2 suffix sidesteps a zombie run wedged at the runner level that ignores
+  # cancellation and holds the previous group name.
+  group: azurpilot-android-update-${{ github.ref_name }}-v2
   # 运行时构建可能超过一小时；后续计划任务不能取消正在进行的构建。
   cancel-in-progress: false
 
@@ -468,6 +471,9 @@ jobs:
     needs: [resolve, build, apk]
     if: ${{ always() && needs.resolve.outputs.should_build == 'true' && needs.resolve.outputs.publish == 'true' && (needs.build.result == 'success' || inputs.reuse_rootfs_run_id != '') && needs.apk.result == 'success' }}
     runs-on: ubuntu-24.04
+    # 发布步骤全是网络调用，曾出现 gh api 挂死占住并发组数小时；必须限时。
+    # Publishing is pure network I/O and once hung for hours holding the group.
+    timeout-minutes: 45
     permissions:
       actions: write
       contents: write
