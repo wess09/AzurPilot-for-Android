@@ -1,36 +1,43 @@
 package com.azurpilot.ghio.core.manage
 
-import kotlin.test.*
+import org.junit.Assert.*
+import org.junit.Test
 
-/** 验证热更/整包分流判断与镜像 URL 解析。 / Verifies commit-only vs full runtime detection and mirror URL resolution. */
+/** 验证 avp2 版本解析与整包更新判断。 / Verifies avp2 parsing and full-update detection. */
 class RuntimeUpdateCheckTest {
-    @Test fun `runtime rebuild and archive hash changes require a full update`() {
-        val old = "aaaa1111bbbb-0123456789-" + "a".repeat(16)
-        assertTrue(RuntimeUpdateCheck(checked = true, installedVersion = old,
-            latestVersion = "aaaa1111bbbb-9999999999-" + "b".repeat(16)).available)
-        val archiveChanged = RuntimeUpdateCheck(checked = true, installedVersion = old,
-            latestVersion = "aaaa1111bbbb-0123456789-" + "b".repeat(16))
-        assertTrue(archiveChanged.available)
-        assertFalse(archiveChanged.commitOnly)
-        assertFalse(archiveChanged.copy(latestVersion = old).available)
-        assertEquals("cccccccccccc-0123456789-" + "a".repeat(16),
-            runtimeVersionWithSource(old, "aaaa1111bbbb-0123456789", "c".repeat(40)))
-    }
-    @Test fun `commitOnly prefers hot update when build inputs match`() {
-        val current = runtimeVersionWithSource("aaaa1111bbbb-0123456789", "aaaa1111bbbb-0123456789", "c".repeat(40))
-        assertEquals("cccccccccccc-0123456789", current)
-        val check = RuntimeUpdateCheck(
-            checking = false, checked = true,
-            latestVersion = "dddd2222eeee-0123456789",
-            installedVersion = current,
-            deployedVersion = "aaaa1111bbbb-0123456789",
-        )
-        assertTrue(check.available)
-        assertTrue(check.commitOnly)
+    private fun v(abi: String, seq: Int, commit: String = "a".repeat(12), image: String = "b".repeat(16)) =
+        "avp2.$abi.$seq.$commit.$image"
 
-        val imageChanged = check.copy(latestVersion = "dddd2222eeee-9999999999")
-        assertTrue(imageChanged.available)
-        assertFalse(imageChanged.commitOnly)
+    @Test fun `avp2 parses abi sequence commit and image`() {
+        val parsed = RuntimeVersion.parse(v("x86_64", 12, "abcdef123456", "deadbeefcafe1234"))!!
+        assertEquals("x86_64", parsed.abi)
+        assertEquals(12L, parsed.seq)
+        assertEquals("abcdef123456", parsed.commit)
+        assertEquals("deadbeefcafe1234", parsed.image)
+        assertNull(RuntimeVersion.parse("619dfb3740e9-0a1b2147c0")) // 老格式 / legacy marker
+        assertNull(RuntimeVersion.parse("avp2.x86_64.12.short.z"))   // 段太短 / too short
+    }
+
+    @Test fun `lower sequence requires full update while equal and higher are up to date`() {
+        val latest = v("x86_64", 12)
+        assertTrue(RuntimeUpdateCheck(checked = true, installedVersion = v("x86_64", 11), latestVersion = latest).available)
+        assertFalse(RuntimeUpdateCheck(checked = true, installedVersion = v("x86_64", 12), latestVersion = latest).available)
+        assertFalse(RuntimeUpdateCheck(checked = true, installedVersion = v("x86_64", 13), latestVersion = latest).available)
+    }
+
+    @Test fun `only sequence and abi matter while commit and image changes are ignored`() {
+        val installed = v("x86_64", 12, "a".repeat(12), "b".repeat(16))
+        assertFalse(RuntimeUpdateCheck(checked = true, installedVersion = installed,
+            latestVersion = v("x86_64", 12, "c".repeat(12), "d".repeat(16))).available)
+        assertTrue(RuntimeUpdateCheck(checked = true, installedVersion = installed,
+            latestVersion = v("arm64-v8a", 12)).available)
+    }
+
+    @Test fun `legacy or malformed installed marker triggers migration while malformed latest is ignored`() {
+        assertTrue(RuntimeUpdateCheck(checked = true, installedVersion = "619dfb3740e9-0a1b2147c0",
+            latestVersion = v("x86_64", 1)).available)
+        assertFalse(RuntimeUpdateCheck(checked = true, installedVersion = v("x86_64", 12),
+            latestVersion = "garbage").available)
     }
 
     @Test fun `release urls resolve cnb, direct, built-in mirrors, and custom mirror`() {
