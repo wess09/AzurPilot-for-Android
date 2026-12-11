@@ -1338,7 +1338,9 @@ class _UpdatesSubPage extends StatelessWidget {
                               host: host,
                               checkCommand: 'checkUpdates',
                               applyCommand: 'updateApp',
-                              found: (response) => response['app'] != null,
+                              found: (response) =>
+                                  response['app'] != null ||
+                                  dataMap(host.state['updates'])['app'] != null,
                               upToDate: (_) =>
                                   AppLocalizations.of(context).upToDate,
                               prompt: (response) =>

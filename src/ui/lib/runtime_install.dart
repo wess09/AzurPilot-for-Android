@@ -460,8 +460,12 @@ class RuntimeUpdatePanel extends StatelessWidget {
                                     host: host,
                                     checkCommand: 'checkUpdates',
                                     applyCommand: 'updateRuntime',
+                                    // 命令载荷优先，回读状态兜底：真实链路里状态推送可能晚于命令返回。
+                                    // Command payload first, state as fallback: the
+                                    // state push may lag behind the command return.
                                     found: (response) =>
-                                        response['runtime'] != null,
+                                        response['runtime'] != null ||
+                                        dataMap(host.state['updates'])['runtime'] != null,
                                     upToDate: (_) => l10n.upToDate,
                                     prompt: (_) => l10n.runtimeUpdatePrompt,
                                     confirmLabel: l10n.updateRuntime,
@@ -514,12 +518,16 @@ class RuntimeUpdatePanel extends StatelessWidget {
                                       host: host,
                                       checkCommand: 'hotUpdateStatus',
                                       applyCommand: 'hotUpdateApply',
-                                      found: (response) =>
-                                          response['available'] == true &&
-                                          response['enabled'] == true &&
-                                          response['requiresRuntimeUpdate'] !=
-                                              true &&
-                                          response['busy'] != true,
+                                      found: (response) {
+                                        final latest = response.isNotEmpty
+                                            ? response
+                                            : dataMap(host.state['hotUpdate']);
+                                        return latest['available'] == true &&
+                                            latest['enabled'] == true &&
+                                            latest['requiresRuntimeUpdate'] !=
+                                                true &&
+                                            latest['busy'] != true;
+                                      },
                                       upToDate: (response) =>
                                           response['requiresRuntimeUpdate'] ==
                                           true
