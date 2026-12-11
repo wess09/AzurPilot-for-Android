@@ -74,7 +74,7 @@ class UpdateManager(
     private fun resolveChannelUrl(url: String, config: HostConfiguration): String =
         ReleaseUrls.selected(url, ReleaseUrls.source(config.mirrorId, config.customMirror))
 
-    /** 单一下载路径：镜像酱能给直链就用（多线程分段），否则回落清单直链（单流）；校验交给下载器。 */
+    /** 单一下载路径：Mirror酱能给直链就用，否则回落清单直链；统一单连接下载并校验。 */
     private suspend fun downloadArtifact(artifact: Artifact, resource: MirrorChyanResource, config: HostConfiguration): File {
         _state.value = _state.value.copy(phase = UpdateState.PHASE_DOWNLOADING)
         // Mirror酱的无 CDK 查询仅提供版本；下载时才读取所选下载源的校验材料。
@@ -84,18 +84,13 @@ class UpdateManager(
             "下载源版本与 Mirror酱不一致，请稍后重试或切换下载源"
         }
         var url = resolveChannelUrl(verified.url, config)
-        var accelerated = false
         val cdk = config.mirrorChyanCdk.trim()
         if (config.mirrorChyanEnabled && cdk.isNotEmpty()) {
             mirrorChyan.resolveUrl(resource, cdk, verified.version, verified.size, verified.sha256)?.let {
                 url = it
-                accelerated = true
             }
         }
-        // Mirror 酱 CDN 按连接限速，多线程分段才有意义；CNB/GitHub 维持单流。
-        // The MirrorChyan CDN throttles per connection, so only its direct links go
-        // multi-connection; CNB and GitHub stay single-stream.
-        return downloader.download(url, verified.sha256, verified.size, accelerated)
+        return downloader.download(url, verified.sha256, verified.size)
     }
 
     /** 通过 Mirror酱查询版本并保存判断结果；不装任何东西。 */
