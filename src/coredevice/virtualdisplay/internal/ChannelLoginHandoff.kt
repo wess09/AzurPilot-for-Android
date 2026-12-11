@@ -1,7 +1,6 @@
 package com.azurpilot.ghio.coredevice.virtualdisplay.internal
 
 import android.os.SystemClock
-import android.view.Display
 import com.azurpilot.ghio.third.Ln
 
 /**
@@ -104,7 +103,14 @@ internal object ChannelLoginHandoff {
                 loginTaskId = login.taskId
             }
             if (login.displayId == displayId) {
-                ActivityUtils.moveTaskById(login.taskId, Display.DEFAULT_DISPLAY)
+                // 2026-12 实测（小米 corot，logcat：Process is going to kill itself ←
+                // UnityPlayerActivity.onDestroy）：登录组件与游戏 Activity 同任务，
+                // moveRootTaskToDisplay 到主屏会因窗口配置变化（1280x720 横屏 → 1220x2712 竖屏）
+                // 触发 MainActivity relaunch，Unity onDestroy 无条件 killProcess 自杀，
+                // 整个进程连同登录窗一起销毁，登录永远无法完成。
+                // 因此登录窗保留在虚拟屏内：宿主设备页可直接投影点按，自动化也能注入点击；
+                // 登录结束后走下方 game.displayId == displayId 分支自然复位。
+                Ln.i("Channel login window kept on virtual display: $target/${login.topActivity?.shortClassName}, task=${login.taskId}")
             }
             return@synchronized true
         }

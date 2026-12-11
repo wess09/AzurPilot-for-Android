@@ -313,11 +313,22 @@ object ActivityUtils {
         }
     }
 
-    /** 优先把现有游戏带到主屏，保留当前进程。 / Brings the existing game to the primary display when possible. */
+    /**
+     * 在主屏打开游戏做渠道登录。
+     *
+     * 游戏已在虚拟屏时不能搬移任务：跨屏窗口配置变化会触发 MainActivity relaunch，
+     * Unity onDestroy 无条件 killProcess 自杀（B 服实测，登录窗与进程同灭）。
+     * 改为强停后在主屏冷启动，与主屏手动启动等效，已保存的登录会话仍然有效。
+     *
+     * Opens the game on the primary display for channel login. Moving a running task across
+     * displays relaunches MainActivity and Unity's onDestroy kills the whole process, so the
+     * running game is force-stopped and cold-started on the primary display instead; the
+     * saved login session survives a cold start.
+     */
     fun openGameOnPrimary(packageName: String): Boolean {
         val display = getAppDisplayId(packageName)
         return if (display != null && display > 0) {
-            moveAppTaskToDisplay(packageName, Display.DEFAULT_DISPLAY)
+            startApp(packageName, Display.DEFAULT_DISPLAY, forceStop = true)
         } else {
             startApp(packageName, Display.DEFAULT_DISPLAY, forceStop = false)
         }
