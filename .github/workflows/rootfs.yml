@@ -336,7 +336,10 @@ jobs:
       - name: Fetch proot native libs for x86_64
         run: bash tools/android/fetch-proot-libs.sh
       - name: Prepare signing key
-        if: ${{ needs.resolve.outputs.publish == 'true' && needs.resolve.outputs.signing_ready == 'true' }}
+        # 只要密钥可用就准备：发布(false)时仍需产出 release 签名包供测试安装，签名与线上同签名可原地覆盖升级。
+        # Prepare whenever signing material exists: even with publish=false we build a release-signed
+        # APK so a test install matches the published signature and upgrades in place.
+        if: ${{ needs.resolve.outputs.signing_ready == 'true' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.AZURPILOT_ANDROID_KEYSTORE_BASE64 }}
         run: |
