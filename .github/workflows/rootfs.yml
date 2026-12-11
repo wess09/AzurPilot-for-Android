@@ -747,12 +747,9 @@ jobs:
               echo "keep: $name"
             fi
           done
-      - name: Mirror verified GitHub artifacts to CNB Releases
-        if: ${{ needs.resolve.outputs.signing_ready == 'true' }}
-        env:
-          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
-          HOST_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          python3 tools/cnb_release.py publish --source-dir . \
-            --output-dir tools/.cache/cnb-release --expected-host-commit "$HOST_SHA"
+      # CNB 同步临时下线：cnb.cool 从 CI 出口反复挂死整个 publish job，先只发 GitHub，
+      # 需要时用 workflow_dispatch 手动跑 tools/cnb_release.py publish。
+      # CNB mirroring is temporarily disabled: it keeps wedging the publish job from
+      # CI egress; GitHub-only for now, run tools/cnb_release.py publish manually if
+      # a CNB release is needed.
+
