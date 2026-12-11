@@ -57,19 +57,29 @@ if [[ ! -s $BASE_ARCHIVE ]] || ! echo "${BASE_LAYER#sha256:}  $BASE_ARCHIVE" | s
         curl -fL --retry 3 "$AZURPILOT_BASE_URL" -o "$BASE_ARCHIVE.part"
     else
         # Docker Hub 只做匿名 token 换取与按摘要取 blob，不解析 tag，因此与 registry 排序无关。
-        # 用 curl 而非 urllib：urllib 跟随跨域 302 到 CDN 时会丢 Authorization 头且无重试，
-        # 偶发 400；curl 原生处理重定向并可重试，内容仍由下方 sha256sum 按摘要校验兜底。
+        # 用 curl 而非 urllib：urllib 跟随跨域 302 到 CDN 时会丢 Authorization 头且无重试。
+        # registry-1 对 CI 的 IP 段偶发拒绝（400/404）而本机正常，故失败时退回免鉴权公共
+        # 镜像 mirror.gcr.io；无论哪个源，内容都由下方 sha256sum 按摘要校验兜底。
         # Docker Hub is only used for an anonymous token and a digest-addressed blob
-        # read, so no tag resolution is involved. curl follows the cross-origin
-        # redirect to the CDN and retries (urllib drops the header mid-redirect and
-        # gives spurious 400s); the digest check below stays the source of truth.
+        # read, so no tag resolution is involved. The registry intermittently rejects
+        # CI IP ranges (400/404) while working elsewhere, so fall back to the
+        # unauthenticated public mirror mirror.gcr.io; the digest check below stays
+        # the source of truth regardless of origin.
         token="$(curl -fsSL --retry 3 \
             'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/debian:pull' \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
-        curl -fL --retry 3 --retry-all-errors \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])' 2>/dev/null || true)"
+        if [[ -n $token ]] && curl -fL --retry 3 --retry-all-errors \
             -H "Authorization: Bearer $token" \
             "https://registry-1.docker.io/v2/library/debian/blobs/${BASE_LAYER#sha256:}" \
-            -o "$BASE_ARCHIVE.part"
+            -o "$BASE_ARCHIVE.part"; then
+            echo 'deb 基座层来自 registry-1.docker.io'
+        else
+            rm -f "$BASE_ARCHIVE.part"
+            curl -fL --retry 3 --retry-all-errors \
+                "https://mirror.gcr.io/v2/library/debian/blobs/${BASE_LAYER#sha256:}" \
+                -o "$BASE_ARCHIVE.part"
+            echo 'deb 基座层来自 mirror.gcr.io'
+        fi
     fi
     echo "${BASE_LAYER#sha256:}  $BASE_ARCHIVE.part" | sha256sum -c -
     mv "$BASE_ARCHIVE.part" "$BASE_ARCHIVE"
