@@ -38,7 +38,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: azurpilot-android-update
+  # 以分支区隔构建组：测试分支构建不应被 main 上长时间运行的发布任务串行阻塞。
+  # Per-branch group so a test-branch build is not serialized behind a long main publish.
+  group: azurpilot-android-update-${{ github.ref_name }}
   # 运行时构建可能超过一小时；后续计划任务不能取消正在进行的构建。
   cancel-in-progress: false
 
