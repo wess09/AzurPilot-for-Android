@@ -41,7 +41,7 @@ data class UpdateState(
  * 唯一更新流水线：查 → 比 → 下 → 换 → 试。
  *
  * 本类不持锁；调用方必须在核心协调器的操作锁内调用，全系统只有这一把更新锁。
- * Mirror 酱只充当加速直链，拿不到链接就静默回落清单直链，不参与版本判断。
+ * 更新发现固定使用 Mirror酱；下载时再从所选下载源读取校验材料。
  */
 class UpdateManager(
     private val context: Context,
@@ -77,11 +77,17 @@ class UpdateManager(
     /** 单一下载路径：镜像酱能给直链就用（多线程分段），否则回落清单直链（单流）；校验交给下载器。 */
     private suspend fun downloadArtifact(artifact: Artifact, resource: MirrorChyanResource, config: HostConfiguration): File {
         _state.value = _state.value.copy(phase = UpdateState.PHASE_DOWNLOADING)
-        var url = resolveChannelUrl(artifact.url, config)
+        // Mirror酱的无 CDK 查询仅提供版本；下载时才读取所选下载源的校验材料。
+        val catalog = readCatalog(config, preferredAbi())
+        val verified = if (resource.os == "android") catalog.app else catalog.runtime
+        check(resource.matchesVersion(artifact.version, verified.version, verified.sha256)) {
+            "下载源版本与 Mirror酱不一致，请稍后重试或切换下载源"
+        }
+        var url = resolveChannelUrl(verified.url, config)
         var accelerated = false
         val cdk = config.mirrorChyanCdk.trim()
         if (config.mirrorChyanEnabled && cdk.isNotEmpty()) {
-            mirrorChyan.resolveUrl(resource, cdk, artifact.version, artifact.size, artifact.sha256)?.let {
+            mirrorChyan.resolveUrl(resource, cdk, verified.version, verified.size, verified.sha256)?.let {
                 url = it
                 accelerated = true
             }
@@ -89,27 +95,28 @@ class UpdateManager(
         // Mirror 酱 CDN 按连接限速，多线程分段才有意义；CNB/GitHub 维持单流。
         // The MirrorChyan CDN throttles per connection, so only its direct links go
         // multi-connection; CNB and GitHub stay single-stream.
-        return downloader.download(url, artifact.sha256, artifact.size, accelerated)
+        return downloader.download(url, verified.sha256, verified.size, accelerated)
     }
 
-    /** 查一次清单并落判断结果；不装任何东西。 */
+    /** 通过 Mirror酱查询版本并保存判断结果；不装任何东西。 */
     private suspend fun checkInner() {
-        val config = preferences.state.value
         val abi = preferredAbi()
-        val catalog = readCatalog(config, abi)
+        // 更新发现固定使用 Mirror酱，与下载镜像和 CDK 无关。
+        val latestRuntime = mirrorChyan.latestArtifact(MirrorChyanResource.runtime(abi))
+        val latestApp = mirrorChyan.latestArtifact(MirrorChyanResource.updateApk(abi))
         val installedRuntime = withContext(Dispatchers.IO) { runtime.installer.installedVersion() }
-        val installedAppCode = withContext(Dispatchers.IO) {
-            context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        val installedAppVersion = withContext(Dispatchers.IO) {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
         }
         _state.value = _state.value.copy(
-            runtime = catalog.runtime.takeIf {
-                !runtime.installer.installed || runtimeUpdateNeeded(installedRuntime, catalog.runtime.version)
+            runtime = latestRuntime.takeIf {
+                !runtime.installer.installed || runtimeUpdateNeeded(installedRuntime, latestRuntime.version)
             },
-            app = catalog.app.takeIf { catalog.versionCode > installedAppCode },
-            latestAppVersion = catalog.app.version,
+            app = latestApp.takeIf { appVersionNewer(it.version, installedAppVersion) },
+            latestAppVersion = latestApp.version,
             runtimeCheck = RuntimeUpdateCheck(
                 checked = true,
-                latestVersion = catalog.runtime.version,
+                latestVersion = latestRuntime.version,
                 installedVersion = installedRuntime,
             ),
             needsInstallPermission = !canInstallPackages(),
@@ -125,7 +132,7 @@ class UpdateManager(
         val config = preferences.state.value
         if (!config.updateNotifyEnabled) return
         if (version == config.notifiedUpdateVersion) return
-        if (notifier.announce(version)) preferences.save(config.copy(notifiedUpdateVersion = version))
+        if (notifier.announce(version)) preferences.update { it.copy(notifiedUpdateVersion = version) }
     }
 
     fun canInstallPackages(): Boolean =

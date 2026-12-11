@@ -124,6 +124,13 @@ object AppStorageDiagnostics {
             relative.endsWith(".tar.xz") -> "runtime_downloads"
             else -> "runtime_rootfs"
         }
+        scope == "external_files" && relative.startsWith("azurpilot/") -> when {
+            relative.startsWith("azurpilot/log/") -> "ap_logs"
+            else -> "external_files"
+        }
+        scope == "external_files" && relative.startsWith("log/crash/") -> "crash_reports"
+        scope == "external_files" && relative.startsWith("log/") -> "app_logs"
+        scope == "external_files" && relative.startsWith("debug/") -> "diagnostics"
         scope == "files" && relative.startsWith("azurpilot/log/") -> "ap_logs"
         scope == "files" && relative.startsWith("azurpilot/config/") -> "ap_configuration"
         scope == "files" && relative.startsWith("azurpilot/screenshots/") -> "ap_screenshots"

@@ -2,6 +2,7 @@ package com.azurpilot.ghio.core.manage
 
 import android.content.Context
 import android.os.Build
+import com.azurpilot.ghio.constant.AppPaths
 import com.azurpilot.ghio.core.runtime.ContainerDns
 import com.azurpilot.ghio.core.runtime.LaunchSpec
 import com.azurpilot.ghio.core.runtime.RuntimePort
@@ -280,16 +281,18 @@ class RuntimeManager(
             "-w", "/opt/azurpilot", "-b", "/dev:/dev", "-b", "/proc:/proc", "-b", "/sys:/sys",
             "-b", "${sharedMemory.absolutePath}:/dev/shm",
             "-b", "${overlayDir.absolutePath}:/opt/azurpilot/android_overlays")
-        for (name in listOf("config", "log", "screenshots")) {
+        for (name in listOf("config", "screenshots")) {
             val directory = File(data, name).apply { mkdirs() }
             command += listOf("-b", "${directory.absolutePath}:/opt/azurpilot/$name")
         }
+        // guest 日志统一落在外部应用目录，经 bind 挂载映射进容器内 /opt/azurpilot/log。
+        command += listOf("-b", "${AppPaths.AP_LOG_DIR.absolutePath}:/opt/azurpilot/log")
         val template = File(root, "opt/azurpilot/config/template.json")
         check(template.isFile) { "Runtime 缺少 AP 配置模板" }
         command += listOf("-b", "${template.absolutePath}:/opt/azurpilot/config/template.json")
         command += listOf(".venv/bin/python", "/opt/azurpilot/android_overlays/android_host.py")
         return LaunchSpec(command, File(root, "opt/azurpilot"), baseProotEnvironment(root) + serviceEnvironment,
-            URI("http://127.0.0.1:25548/healthz"), File(data, "log/runtime.log"))
+            URI("http://127.0.0.1:25548/healthz"), File(AppPaths.AP_LOG_DIR, "runtime.log"))
     }
 
     /**

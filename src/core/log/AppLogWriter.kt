@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.azurpilot.ghio.BuildConfig
+import com.azurpilot.ghio.constant.AppPaths
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -22,7 +23,7 @@ import kotlinx.coroutines.launch
  * size-based rotation.
  */
 class AppLogWriter(context: Context) {
-    private val logDir = File(context.filesDir, "log")
+    private val logDir = AppPaths.LOG_DIR
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val channel = Channel<String>(capacity = QUEUE_CAPACITY)
     private val timestampFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")

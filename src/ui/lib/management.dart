@@ -1416,9 +1416,10 @@ class MirrorSourceSection extends StatelessWidget {
 
   Future<void> _select(BuildContext context, String id) async {
     if (id == 'mirrorchyan') {
-      await host.command('setReleaseSource', {'mirrorChyanEnabled': true});
-      if (host.state['hasMirrorChyanCdk'] != true && context.mounted) {
-        await openMirrorCdkDialog(context, host);
+      if (host.state['hasMirrorChyanCdk'] != true) {
+        if (context.mounted) await openMirrorCdkDialog(context, host);
+      } else {
+        await host.command('setReleaseSource', {'mirrorChyanEnabled': true});
       }
       return;
     }

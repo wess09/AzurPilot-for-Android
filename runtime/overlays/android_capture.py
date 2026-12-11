@@ -169,7 +169,21 @@ def patch_ap_module(module):
                     self._android_capture_retry_at = time.monotonic() + RETRY_SECONDS
                     module.logger.warning(f'Android 共享内存截图暂不可用，回退 TCP: {error}')
         self.android_capture_transport = 'tcp'
-        return original(self)
+        try:
+            return original(self)
+        except Exception as error:
+            from module.exception import GameNotRunningError, ScriptError
+
+            # 空虚拟屏尚未产生首帧：游戏未运行应进入正常启动恢复，不消耗脚本错误重试。
+            if isinstance(error, ScriptError) and str(error).startswith(
+                'AzurPilotAndroid proxy error: no frame available'
+            ):
+                current = self.app_current_azurpilot_android()
+                if current != self.package:
+                    raise GameNotRunningError(
+                        f'Android virtual display has no game frame: {self.package}'
+                    ) from error
+            raise
 
     backend.screenshot_azurpilot_android = screenshot
     backend._android_capture_adapter = True

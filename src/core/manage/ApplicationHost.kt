@@ -39,9 +39,9 @@ class ApplicationHost : Application() {
         applicationScope.launch(Dispatchers.IO) {
             com.azurpilot.ghio.core.log.LogCleaner.clean(
                 roots = listOf(
-                    java.io.File(filesDir, "log"),
-                    java.io.File(filesDir, "debug"),
-                    java.io.File(filesDir, "azurpilot/log"),
+                    com.azurpilot.ghio.constant.AppPaths.LOG_DIR,
+                    com.azurpilot.ghio.constant.AppPaths.DEBUG_DIR,
+                    com.azurpilot.ghio.constant.AppPaths.AP_LOG_DIR,
                 ),
                 activeLogFile = logWriter.activeFile(),
             )

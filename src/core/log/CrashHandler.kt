@@ -3,6 +3,7 @@ package com.azurpilot.ghio.core.log
 import android.content.Context
 import android.os.Build
 import com.azurpilot.ghio.BuildConfig
+import com.azurpilot.ghio.constant.AppPaths
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -17,7 +18,7 @@ import java.util.Locale
  * before delegating to the previous handler.
  */
 class CrashHandler(context: Context) : Thread.UncaughtExceptionHandler {
-    private val crashDir = File(context.filesDir, "log/crash")
+    private val crashDir = File(AppPaths.LOG_DIR, "crash")
     private var previous: Thread.UncaughtExceptionHandler? = null
 
     /** 安装崩溃捕获并修剪过期报告，应在 Application 启动早期调用一次。 / Installs crash capture once at startup. */

@@ -12,6 +12,7 @@ import android.view.Display
 import android.view.Surface
 import android.view.accessibility.AccessibilityNodeInfo
 import com.azurpilot.ghio.BuildConfig
+import com.azurpilot.ghio.constant.AppPaths
 import com.azurpilot.ghio.constant.DefaultDisplayConfig
 import com.azurpilot.ghio.coredevice.accessibility.AccessibilityHelperService
 import com.azurpilot.ghio.coredevice.privileged.RemoteAccessCoordinator
@@ -72,6 +73,9 @@ class DeviceController(private val context: Context, private val scope: Coroutin
 
     init {
         RemoteServiceManager.initialize(context) { backend }
+        // Python 在虚拟屏模式也会先 ping 此通道；监听器随宿主存活，模式只控制操作权限。
+        // Python probes this socket in virtual-display mode too; keep mode discovery available.
+        primaryBridge.start()
         scope.launch {
             AccessibilityHelperService.isConnected.collect { connected ->
                 if (!connected && state.value.mode == DeviceMode.ACCESSIBILITY) _state.value = DeviceState(DeviceMode.ACCESSIBILITY)
@@ -83,6 +87,8 @@ class DeviceController(private val context: Context, private val scope: Coroutin
     fun selectBackend(selected: RemoteBackend) { backend = selected }
 
     suspend fun start(mode: DeviceMode) = mutex.withLock {
+        primaryBridge.start()
+        check(primaryBridge.isRunning) { "设备模式查询通道初始化失败" }
         if (state.value.ready && state.value.mode == mode) return@withLock
         stopSafely()
         stopInternal()
@@ -90,8 +96,6 @@ class DeviceController(private val context: Context, private val scope: Coroutin
             DeviceMode.ACCESSIBILITY -> {
                 check(Build.VERSION.SDK_INT >= 30) { "主屏截图需要 Android 11 或更高版本" }
                 check(AccessibilityHelperService.connectedService != null) { "请先开启无障碍服务" }
-                primaryBridge.start()
-                check(primaryBridge.isRunning) { "主屏通道初始化失败" }
                 _state.value = DeviceState(
                     mode = mode,
                     ready = true,
@@ -105,7 +109,7 @@ class DeviceController(private val context: Context, private val scope: Coroutin
             DeviceMode.VIRTUAL_DISPLAY -> withContext(Dispatchers.IO) {
                 check(RemoteAccessCoordinator.isGranted(backend)) { "请先授权 Shizuku、内置 ADB 或 Root" }
                 val service = RemoteServiceManager.getInstance()
-                check(service.setup(context.filesDir.absolutePath, context.filesDir.resolve("debug").absolutePath, BuildConfig.DEBUG))
+                check(service.setup(context.filesDir.absolutePath, AppPaths.DEBUG_DIR.absolutePath, BuildConfig.DEBUG))
                 service.configureVirtualDisplay(vdWidth, vdHeight, vdDpi, vdRefreshRate)
                 val display = service.startVirtualDisplay()
                 check(display != DefaultDisplayConfig.DISPLAY_NONE) { "无法创建虚拟屏" }
@@ -145,7 +149,6 @@ class DeviceController(private val context: Context, private val scope: Coroutin
     }
     private suspend fun stopInternal() {
         heartbeat?.cancelAndJoin(); heartbeat = null
-        primaryBridge.stop()
         synchronized(primaryTouchLock) { primaryTouchPoints.clear(); primaryTouchDownMs = 0L }
         if (state.value.mode == DeviceMode.VIRTUAL_DISPLAY) withContext(Dispatchers.IO) {
             RemoteServiceManager.serviceOrNull()?.stopVirtualDisplay()

@@ -86,6 +86,14 @@ class MirrorChyanClient(
         signed.data?.matchingUrl(resource, expectedVersion, expectedSize, expectedSha256)?.toString()
     }
 
+    /** 无兑换码查版本；失败直接报告，不转用其他更新检查渠道。 */
+    suspend fun latestArtifact(resource: MirrorChyanResource): Artifact = withContext(Dispatchers.IO) {
+        val response = fetch(resource, null)
+        val version = response.data?.version?.takeIf { it.isNotBlank() }
+        check(response.code == 0 && version != null) { "Mirror酱更新检查失败（${response.code}），请稍后重试" }
+        Artifact(requireNotNull(version), "", "", 0)
+    }
+
     private data class MirrorChyanResponse(val code: Int, val data: MirrorChyanPayload? = null)
 
     private fun fetch(resource: MirrorChyanResource, cdk: String?): MirrorChyanResponse {

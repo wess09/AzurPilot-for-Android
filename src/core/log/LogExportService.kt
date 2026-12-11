@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
+import com.azurpilot.ghio.constant.AppPaths
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -29,9 +30,9 @@ enum class LogExportKind(val filePrefix: String) {
  * log files for tail inspection.
  */
 class LogExportService(private val context: Context) {
-    private val hostLogRoot: File get() = File(context.filesDir, "log")
-    private val debugRoot: File get() = File(context.filesDir, "debug")
-    private val apLogRoot: File get() = File(context.filesDir, "azurpilot/log")
+    private val hostLogRoot: File get() = AppPaths.LOG_DIR
+    private val debugRoot: File get() = AppPaths.DEBUG_DIR
+    private val apLogRoot: File get() = AppPaths.AP_LOG_DIR
     private val exportDir: File get() = File(context.cacheDir, LogRetentionPolicy.EXPORT_DIR_NAME)
 
     suspend fun exportZip(kind: LogExportKind): File? = withContext(Dispatchers.IO) {
@@ -89,11 +90,11 @@ class LogExportService(private val context: Context) {
         apLogRoot.listFiles()?.filter { it.isFile && (it.name.endsWith(".log") || it.name.endsWith(".txt")) }?.forEach(::add)
     }.sortedByDescending { it.lastModified() }
 
-    /** 按安全路径解析日志文件，拒绝逃逸出应用私有目录的路径。 / Resolves a log file inside app-private storage. */
+    /** 按安全路径解析日志文件，拒绝逃逸出应用内部与外部日志根的路径。 / Resolves a log file inside app-private and app-external roots. */
     fun resolveSafeLogFile(absolutePath: String): File {
         val candidate = File(absolutePath).canonicalFile
-        val filesRoot = context.filesDir.canonicalFile
-        require(candidate.path.startsWith(filesRoot.path + File.separator) && candidate.isFile) {
+        val roots = sequenceOf(context.filesDir, AppPaths.ROOT).map { it.canonicalFile.path + File.separator }
+        require(roots.any { candidate.path.startsWith(it) } && candidate.isFile) {
             "Invalid log file path"
         }
         return candidate
@@ -113,7 +114,7 @@ class LogExportService(private val context: Context) {
 
     private fun entryName(kind: LogExportKind, file: File): String = when (kind) {
         LogExportKind.AZURPILOT -> "log/" + file.relativeTo(apLogRoot).invariantSeparatorsPath
-        LogExportKind.LAUNCHER -> file.relativeTo(context.filesDir).invariantSeparatorsPath
+        LogExportKind.LAUNCHER -> file.relativeTo(AppPaths.ROOT).invariantSeparatorsPath
     }
 
     private fun appendDeviceProperties(out: ZipOutputStream) {

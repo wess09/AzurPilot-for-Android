@@ -511,7 +511,7 @@ class Core(
             "cleanLogs" -> {
                 val removed = withContext(Dispatchers.IO) {
                     LogCleaner.clean(
-                        roots = listOf(File(context.filesDir, "log"), File(context.filesDir, "debug"), File(context.filesDir, "azurpilot/log")),
+                        roots = listOf(com.azurpilot.ghio.constant.AppPaths.LOG_DIR, com.azurpilot.ghio.constant.AppPaths.DEBUG_DIR, com.azurpilot.ghio.constant.AppPaths.AP_LOG_DIR),
                         activeLogFile = logWriter.activeFile(),
                     )
                 }
@@ -618,24 +618,24 @@ class Core(
             }
             "setReleaseSource" -> {
                 val old = preferences.state.value
-                val mirrorId = args["mirrorId"]?.jsonPrimitive?.contentOrNull
-                    ?: args["value"]?.jsonPrimitive?.contentOrNull?.let { raw ->
-                        if (raw == "CNB") ReleaseUrls.CNB else if (raw == "GITHUB") ReleaseUrls.DIRECT else raw
-                    }
-                    ?: old.mirrorId
-                val sourceEnum = if (mirrorId == ReleaseUrls.CNB) ReleaseSource.CNB else ReleaseSource.GITHUB
-                preferences.save(
-                    old.copy(
+                preferences.update { current ->
+                    val mirrorId = args["mirrorId"]?.jsonPrimitive?.contentOrNull
+                        ?: args["value"]?.jsonPrimitive?.contentOrNull?.let { raw ->
+                            if (raw == "CNB") ReleaseUrls.CNB else if (raw == "GITHUB") ReleaseUrls.DIRECT else raw
+                        }
+                        ?: current.mirrorId
+                    val sourceEnum = if (mirrorId == ReleaseUrls.CNB) ReleaseSource.CNB else ReleaseSource.GITHUB
+                    current.copy(
                         releaseSource = sourceEnum,
                         mirrorId = mirrorId,
-                        customMirror = args["customMirror"]?.jsonPrimitive?.contentOrNull ?: old.customMirror,
-                        mirrorChyanEnabled = args["mirrorChyanEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.mirrorChyanEnabled,
-                        mirrorChyanCdk = args["mirrorChyanCdk"]?.jsonPrimitive?.contentOrNull ?: old.mirrorChyanCdk,
-                        autoUpdateEnabled = args["autoUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.autoUpdateEnabled,
-                        autoHotUpdateEnabled = args["autoHotUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.autoHotUpdateEnabled,
-                        updateNotifyEnabled = args["updateNotifyEnabled"]?.jsonPrimitive?.booleanOrNull ?: old.updateNotifyEnabled,
-                    ),
-                )
+                        customMirror = args["customMirror"]?.jsonPrimitive?.contentOrNull ?: current.customMirror,
+                        mirrorChyanEnabled = args["mirrorChyanEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.mirrorChyanEnabled,
+                        mirrorChyanCdk = args["mirrorChyanCdk"]?.jsonPrimitive?.contentOrNull ?: current.mirrorChyanCdk,
+                        autoUpdateEnabled = args["autoUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.autoUpdateEnabled,
+                        autoHotUpdateEnabled = args["autoHotUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.autoHotUpdateEnabled,
+                        updateNotifyEnabled = args["updateNotifyEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.updateNotifyEnabled,
+                    )
+                }
                 // 刚打开自动检查时立刻联网一次，否则用户要等到下一个 10 分钟节拍。
                 // Turning the switch on triggers one check instead of waiting for the cadence.
                 if (!old.autoUpdateEnabled && preferences.state.value.autoUpdateEnabled) {

@@ -1083,9 +1083,10 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
     AppLocalizations l10n,
   ) async {
     if (id == 'mirrorchyan') {
-      await host.command('setReleaseSource', {'mirrorChyanEnabled': true});
-      if (host.state['hasMirrorChyanCdk'] != true && context.mounted) {
-        await _openCdkDialog(context, l10n);
+      if (host.state['hasMirrorChyanCdk'] != true) {
+        if (context.mounted) await _openCdkDialog(context, l10n);
+      } else {
+        await host.command('setReleaseSource', {'mirrorChyanEnabled': true});
       }
       return;
     }

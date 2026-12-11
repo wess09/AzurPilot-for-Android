@@ -130,7 +130,11 @@ class HostPreferences(context: Context) {
             textScale = (json["textScale"]?.jsonPrimitive?.floatOrNull ?: 0f).let { if (it > 0f) it.coerceIn(0.8f, 1.4f) else 0f },
             hiddenResources = (json["hiddenResources"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList())
     } }
-    suspend fun save(configuration: HostConfiguration) = mutex.withLock { withContext(Dispatchers.IO) {
+    suspend fun save(configuration: HostConfiguration) = update { configuration }
+
+    /** 在锁内读取最新状态，避免异步保存覆盖刚修改的偏好。 */
+    suspend fun update(transform: (HostConfiguration) -> HostConfiguration) = mutex.withLock { withContext(Dispatchers.IO) {
+        val configuration = transform(_state.value)
         require(configuration.theme in setOf("system", "light", "dark"))
         val value = buildJsonObject {
             put("theme", configuration.theme); put("endpoint", configuration.endpoint)

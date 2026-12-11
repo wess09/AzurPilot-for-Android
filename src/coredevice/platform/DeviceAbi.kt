@@ -40,11 +40,45 @@ object ShellDirs {
     val SCREEN_FLAG = File("/data/local/tmp/azurpilot_screen_flag_${BuildConfig.APPLICATION_ID}")
     val POWER_OFF_FLAG = File("/data/local/tmp/azurpilot_power_off_flag_${BuildConfig.APPLICATION_ID}")
 }
-/** 日志目录属于应用私有空间。 / Logs belong to app-private storage. */
+/** 应用路径注册表：日志统一存放外部应用目录，内部目录仅在外部存储不可用时回退。 */
 object AppPaths {
+    /** 外部日志根目录（getExternalFilesDir），回退值为内部 filesDir。 */
+    lateinit var ROOT: File
+        private set
     lateinit var DEBUG_DIR: File
         private set
-    fun init(context: Context) { DEBUG_DIR = File(context.filesDir, "debug").apply { mkdirs() } }
+    lateinit var LOG_DIR: File
+        private set
+    lateinit var AP_LOG_DIR: File
+        private set
+    fun init(context: Context) {
+        ROOT = context.getExternalFilesDir(null) ?: context.filesDir
+        if (ROOT != context.filesDir) migrateLegacyLogs(context.filesDir)
+        DEBUG_DIR = File(ROOT, "debug").apply { mkdirs() }
+        LOG_DIR = File(ROOT, "log").apply { mkdirs() }
+        AP_LOG_DIR = File(ROOT, "azurpilot/log").apply { mkdirs() }
+    }
+
+    /** 旧版本日志存放在内部目录；外部存储就绪时一次性搬到外部后删除内部残留。 */
+    private fun migrateLegacyLogs(internalRoot: File) {
+        for (name in listOf("log", "debug", "azurpilot/log")) {
+            val from = File(internalRoot, name)
+            if (!from.isDirectory) continue
+            val to = File(ROOT, name)
+            if (to.isDirectory) {
+                // 目标已存在（可能曾部分迁移）：逐文件补齐后清空内部目录。
+                for (file in from.walkTopDown().filter { it.isFile }) {
+                    val target = File(to, file.relativeTo(from).path)
+                    target.parentFile?.mkdirs()
+                    if (!target.isFile) file.copyTo(target)
+                }
+                from.deleteRecursively()
+            } else if (!from.renameTo(to)) {
+                from.copyRecursively(to, overwrite = true)
+                from.deleteRecursively()
+            }
+        }
+    }
 }
 /** 特权进程诊断目录标识。 / Privileged-process diagnostics directory identifier. */
 object AppFiles { const val DEBUG_DIR = "debug" }

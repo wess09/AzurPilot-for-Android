@@ -194,7 +194,7 @@ object BridgeServer {
             return
         }
         val requestedPackage = request.optString("package", "").trim()
-        val activity = request.optString("activity", "").trim()
+        val activity = if (request.isNull("activity")) "" else request.optString("activity", "").trim()
         if (requestedPackage.isEmpty()) {
             reply(JSONObject().put("ok", false).put("error", "missing package"))
             return
