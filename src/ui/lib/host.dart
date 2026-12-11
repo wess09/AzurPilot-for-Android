@@ -13,6 +13,12 @@ class Host extends ChangeNotifier {
   static const events = EventChannel('azurpilot/state');
   Map<String, dynamic> state = {};
   String? failure;
+  /// 会话级缓存：按 `target@localeTag` 缓存完整 schema，按 `target/instance` 缓存配置与自启状态，
+  /// 避免主页与配置页重复拉取大体积 schema，切页重进时立即可用并在后台静默刷新。
+  final Map<String, Map<String, dynamic>> schemaCache = {};
+  final Map<String, Map<String, dynamic>> configCache = {};
+  final Map<String, Map<String, dynamic>> startupCache = {};
+  final Map<String, Map<String, dynamic>> statsCache = {};
   StreamSubscription<dynamic>? _subscription;
   bool _disposed = false;
   bool _attached = false;

@@ -209,7 +209,21 @@ class Core(
 
     /** 命令属于应用协程，不会随着某个 Activity 的销毁中断安装或保存。 / Commands live in application scope, surviving Activity teardown during installation or saves. */
     fun submit(method: String, args: JsonObject = JsonObject(emptyMap())): Deferred<JsonElement> = scope.async {
-        pending++; publish()
+        // 仅对连接/运行环境/调度器/设备/安装更新等独占生命周期命令标记 busy，
+        // 避免普通 api、查询、输入或配置偏好命令把主页标记为忙碌并禁用调度器开关。
+        val tracksBusy = method in setOf(
+            "connectLocal", "connectSaved", "forgetTarget", "pairQr", "reconnect",
+            "selectInstance", "refresh",
+            "installRuntime", "startRuntime", "stopRuntime",
+            "startRunner", "stopRunner",
+            "startDevice", "stopDevice",
+            "updateRuntime", "updateApp", "hotUpdateApply",
+            "activateAdb", "pairAdb",
+        )
+        if (tracksBusy) {
+            pending++
+            publish()
+        }
         try { execute(method, args) }
         catch (failure: Exception) {
             val rpcMethod = args["method"]?.jsonPrimitive?.contentOrNull
@@ -224,7 +238,12 @@ class Core(
             if (!transientStartup && !expectedEmptyReport && args["quiet"]?.jsonPrimitive?.booleanOrNull != true && method != "launchGame") notice = failure.message ?: "操作失败"
             throw failure
         }
-        finally { pending--; publish() }
+        finally {
+            if (tracksBusy) {
+                pending--
+                publish()
+            }
+        }
     }
 
     private suspend fun execute(method: String, args: JsonObject): JsonElement {

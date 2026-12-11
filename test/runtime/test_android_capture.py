@@ -114,6 +114,25 @@ class AdapterTest(unittest.TestCase):
             client.assert_not_called()
         original.assert_called_once()
 
+    def test_missing_frame_recovers_game_without_disabling_shared_channel(self):
+        module, device, original = self.fixture()
+        device.package = 'test.game'
+        device.app_current_azurpilot_android = Mock(return_value='launcher')
+        class GameNotRunningError(Exception):
+            pass
+        exceptions = SimpleNamespace(GameNotRunningError=GameNotRunningError, ScriptError=RuntimeError)
+        with patch.dict(sys.modules, {'module.exception': exceptions}), patch.object(
+            adapter, 'SharedFrameClient'
+        ) as client:
+            client.return_value.capture.side_effect = [adapter.SharedFrameNotReady('no frame available'), 'frame']
+            with self.assertRaises(GameNotRunningError):
+                device.screenshot_azurpilot_android()
+            self.assertFalse(hasattr(device, '_android_capture_retry_at'))
+            self.assertEqual(device.screenshot_azurpilot_android(), 'frame')
+        self.assertEqual(device.android_capture_transport, 'shared_memory')
+        original.assert_not_called()
+        module.logger.warning.assert_not_called()
+
     def test_failed_channel_falls_back_and_retries_after_backoff(self):
         module, device, original = self.fixture()
         with patch.object(adapter, 'SharedFrameClient') as client, patch.object(

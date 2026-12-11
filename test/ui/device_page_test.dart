@@ -92,6 +92,20 @@ class _DeviceTestHost extends Host {
   ]) => call(name, args);
 }
 
+Future<void> _tapNavTab(WidgetTester tester, String label) async {
+  final finder = find.text(label);
+  if (finder.hitTestable().evaluate().isNotEmpty) {
+    await tester.tap(finder.hitTestable().last);
+    return;
+  }
+  final sidebar = find.byType(p.NavigationSidebar);
+  if (sidebar.evaluate().isNotEmpty) {
+    tester.widget<p.NavigationSidebar>(sidebar).onToggle?.call();
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(find.text(label).last);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
@@ -148,7 +162,7 @@ void main() {
         );
 
         // Mode selector now lives in Management -> '虚拟屏与显示' -> '模式'.
-        await tester.tap(find.text('管理').last);
+        await _tapNavTab(tester, '管理');
         await tester.pumpAndSettle();
         await tester.tap(find.text('虚拟屏与显示'));
         await tester.pumpAndSettle();
@@ -274,7 +288,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(host.commandCalls.last.$2, {'primaryLogin': true});
 
-      await tester.tap(find.text('统计').last);
+      await _tapNavTab(tester, '统计');
       await tester.pumpAndSettle();
       expect(orientations.last, ['DeviceOrientation.portraitUp']);
       expect(previewCalls.last, 'device.preview.detach');
@@ -301,7 +315,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('游戏授权正在主屏进行'), findsOneWidget);
-      await tester.tap(find.text('概览').last);
+      await _tapNavTab(tester, '概览');
       await tester.pumpAndSettle();
       await tester.tap(find.text('设备').last);
       await tester.pumpAndSettle();

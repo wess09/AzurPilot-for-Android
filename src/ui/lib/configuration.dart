@@ -67,12 +67,16 @@ class _ConfigurationState extends State<Configuration> {
 
   bool _wasConnected = false;
 
+  String _schemaCacheKey() =>
+      '${host.state['target'] ?? 'local'}@${host.state['localeTag'] ?? ''}';
+
   /// 仅在连接目标或实例切换时清空配置；短暂断线重连只静默刷新，避免已打开的子页面所在行被销毁。
   /// Clears data only when the target/instance changes; reconnects refresh silently so open
   /// sub-page rows are never torn down underneath their routes.
   void changed() {
     if (!mounted) return;
     final next = '${host.state['target']}/${host.state['instance']}';
+    final schemaKey = _schemaCacheKey();
     final previousIdentity = identity;
     final targetChanged = next != identity;
     final reconnected = host.connected && !_wasConnected;
@@ -84,17 +88,19 @@ class _ConfigurationState extends State<Configuration> {
     }
     if (!targetChanged && !reconnected) return;
     identity = next;
-    if (targetChanged && previousIdentity != null) {
-      // 目标切换时先关闭基于旧配置打开的子页面，再清空数据。
-      Navigator.of(context).popUntil((route) => route.isFirst);
+    if (targetChanged) {
+      // 目标切换时先关闭基于旧配置打开的子页面，再从会话缓存回填（有缓存则秒开，无缓存则置空）。
+      if (previousIdentity != null) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
       setState(() {
-        configuration = null;
+        configuration = host.configCache[next];
         settings = null;
-        startup = null;
-        schema = null;
+        startup = host.startupCache[next];
+        schema = host.schemaCache[schemaKey];
         feedback = null;
         // 目标切换会把 searchState 置空并收起搜索栏，同步清空本地过滤词避免新配置仍被旧词过滤。
-        search = '';
+        if (previousIdentity != null) search = '';
       });
     }
     if (host.connected) unawaited(load());
@@ -103,7 +109,10 @@ class _ConfigurationState extends State<Configuration> {
   Future<void> load() async {
     if (!mounted || !host.connected) return;
     final request = ++generation;
-    if (mounted) {
+    final configKey = '${host.state['target']}/${host.state['instance']}';
+    final schemaKey = _schemaCacheKey();
+    final cachedSchema = host.schemaCache[schemaKey];
+    if (mounted && (configuration == null || schema == null)) {
       setState(() {
         loading = true;
         error = null;
@@ -114,8 +123,11 @@ class _ConfigurationState extends State<Configuration> {
         final apiLang = L10n.upstreamApiLanguage(
           host.state['localeTag'] as String?,
         );
+        final schemaFuture = cachedSchema != null
+            ? Future<dynamic>.value(cachedSchema)
+            : host.api('schema.get', {'language': apiLang});
         final result = await Future.wait([
-          host.api('schema.get', {'language': apiLang}),
+          schemaFuture,
           host.api('config.get', {'instance': host.state['instance']}),
           host
               .api('startup.get', {'instance': host.state['instance']})
@@ -123,13 +135,19 @@ class _ConfigurationState extends State<Configuration> {
         ]);
         final nextSchema = requireDataMap(result[0]);
         final nextConfiguration = requireDataMap(result[1]);
+        final nextStartup = result[2] is Map
+            ? Map<String, dynamic>.from(result[2] as Map)
+            : null;
+        host.schemaCache[schemaKey] = nextSchema;
+        host.configCache[configKey] = nextConfiguration;
+        if (nextStartup != null) {
+          host.startupCache[configKey] = nextStartup;
+        }
         if (mounted && request == generation) {
           setState(() {
             schema = nextSchema;
             configuration = nextConfiguration;
-            startup = result[2] is Map
-                ? Map<String, dynamic>.from(result[2] as Map)
-                : null;
+            startup = nextStartup;
           });
         }
       }
@@ -396,7 +414,9 @@ class _ConfigurationState extends State<Configuration> {
             value: startup?['enabled'] == true,
             onChanged: (enabled) async {
               final prev = startup?['enabled'];
-              setState(() => startup = {...?startup, 'enabled': enabled});
+              final nextStartup = <String, dynamic>{...?startup, 'enabled': enabled};
+              setState(() => startup = nextStartup);
+              if (identity != null) host.startupCache[identity!] = nextStartup;
               try {
                 await host.api('startup.set', {
                   'instance': host.state['instance'],
@@ -404,8 +424,10 @@ class _ConfigurationState extends State<Configuration> {
                 });
               } catch (e) {
                 if (mounted) {
+                  final rollback = <String, dynamic>{...?startup, 'enabled': prev};
+                  if (identity != null) host.startupCache[identity!] = rollback;
                   setState(() {
-                    startup = {...?startup, 'enabled': prev};
+                    startup = rollback;
                     error = '$e';
                   });
                 }
@@ -634,6 +656,14 @@ class _ConfigurationState extends State<Configuration> {
                                   labelOf: label,
                                   helpOf: helpOf,
                                   optionLabelOf: optionLabel,
+                                  onConfigurationUpdated: (updated) {
+                                    final key =
+                                        '${host.state['target']}/${updated['instance'] ?? host.state['instance']}';
+                                    host.configCache[key] = updated;
+                                    if (mounted && identity == key) {
+                                      setState(() => configuration = updated);
+                                    }
+                                  },
                                 ),
                         );
                       },
@@ -667,6 +697,7 @@ class _TaskSubPage extends StatefulWidget {
     required this.labelOf,
     required this.helpOf,
     required this.optionLabelOf,
+    this.onConfigurationUpdated,
   });
 
   final Host host;
@@ -679,6 +710,7 @@ class _TaskSubPage extends StatefulWidget {
   final String Function(String group, String field) helpOf;
   final String Function(String group, String field, dynamic rawOption)
   optionLabelOf;
+  final void Function(Map<String, dynamic> updated)? onConfigurationUpdated;
 
   @override
   State<_TaskSubPage> createState() => _TaskSubPageState();
@@ -759,8 +791,9 @@ class _TaskSubPageState extends State<_TaskSubPage> {
             ? FormatException(AppLocalizations.of(context).saveResultError)
             : const FormatException('unexpected save result');
       }
-      if (mounted && widget.host.state['target'] == target) {
+      if (widget.host.state['target'] == target) {
         configuration['revision'] = res['revision'];
+        widget.onConfigurationUpdated?.call(_deepCopy(configuration));
       }
     } catch (e) {
       // 调用方均为 unawaited，失败只回滚并展示错误，不再向上抛出未处理异常。

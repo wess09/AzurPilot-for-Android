@@ -49,6 +49,8 @@ def main() -> None:
         'ScreenshotDedithering': False,
     })
     section['Optimization'].update({
+        'ScreenshotInterval': 0.01,
+        'CombatScreenshotInterval': 0.3,
         'OcrDevice': 'cpu',
         'OcrBackend': 'onnxruntime',
     })

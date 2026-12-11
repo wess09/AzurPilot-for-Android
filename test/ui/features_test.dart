@@ -260,6 +260,12 @@ void main() {
     expect(methodNames, contains('touchUp'));
 
     // 显示模式设置已迁移至「管理 -> 虚拟屏与显示」。
+    final sidebar = find.byType(p.NavigationSidebar);
+    if (sidebar.evaluate().isNotEmpty &&
+        !tester.widget<p.NavigationSidebar>(sidebar).expanded) {
+      tester.widget<p.NavigationSidebar>(sidebar).onToggle?.call();
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.text('管理').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('虚拟屏与显示'));

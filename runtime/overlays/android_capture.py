@@ -25,6 +25,10 @@ class SharedFrameError(Exception):
     """表示共享内存截图通道失败，允许回退 TCP。 / Shared-memory capture failure permitting TCP fallback."""
 
 
+class SharedFrameNotReady(SharedFrameError):
+    """通道可用但虚拟屏尚无帧。 / Healthy channel with no rendered frame yet."""
+
+
 class SharedFrameClient:
     """串行读取独占映射，返回与连接和映射生命周期无关的 RGB ndarray。
 
@@ -81,6 +85,8 @@ class SharedFrameClient:
             if not isinstance(response, dict):
                 raise SharedFrameError('invalid response')
             if not response.get('ok'):
+                if response.get('error') == 'no frame available':
+                    raise SharedFrameNotReady('no frame available')
                 raise SharedFrameError(response.get('error', 'capture failed'))
             if receive_fd:
                 if len(fds) != 1 or response.get('version') != 1:
@@ -137,6 +143,9 @@ class SharedFrameClient:
                         raise SharedFrameError('invalid frame geometry')
                     self.last_metadata = response
                     return np.ndarray((height, width, 3), dtype=np.uint8, buffer=self.mapping)[..., ::-1].copy()
+                except SharedFrameNotReady:
+                    # Server retained the mapping; the next capture may use this connection.
+                    raise
                 except (OSError, ValueError, SharedFrameError):
                     self.close()
                     if attempt:
@@ -165,6 +174,14 @@ def patch_ap_module(module):
                     image = client.capture()
                     self.android_capture_transport = 'shared_memory'
                     return image
+                except SharedFrameNotReady as error:
+                    from module.exception import GameNotRunningError, ScriptError
+
+                    if self.app_current_azurpilot_android() != self.package:
+                        raise GameNotRunningError(
+                            f'Android virtual display has no game frame: {self.package}'
+                        ) from error
+                    raise ScriptError('Android virtual display has no frame available') from error
                 except (OSError, ValueError, SharedFrameError) as error:
                     self._android_capture_retry_at = time.monotonic() + RETRY_SECONDS
                     module.logger.warning(f'Android 共享内存截图暂不可用，回退 TCP: {error}')

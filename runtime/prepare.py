@@ -5,6 +5,7 @@ Integrates a standard inference client at build time; runtime launches AP itself
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 
@@ -33,6 +34,12 @@ def transform(name, text):
     if name == 'rapidocr/main.py':
         return replace_once(text, 'self.text_cls = TextClassifier(cfg.Cls)', 'self.text_cls = TextClassifier(cfg.Cls) if self.use_cls else None')
     if name == 'module/ocr/al_ocr.py':
+        # Production OCR must not synchronously save and prune debug images per recognition.
+        text, defaults = re.subn(
+            r'(\bdef __init__\([^\n]*\bsave_debug_images=)(True|False)', r'\g<1>False', text
+        )
+        if defaults != 1:
+            raise ValueError('AP OCR debug-image default contract changed')
         text = replace_once(text, 'import os\n', 'import os\nfrom module.ocr.inference_client import host_params\n')
         text = text.replace('backend = settings.backend', 'backend = "onnx"')
         for kind in ('RecOnlyOCR', 'RapidOCR', 'DetOnlyOCR'):
@@ -45,6 +52,21 @@ def transform(name, text):
 
 def prepare(ap, site, manifest):
     """将构建材料写进 AP 包和已锁定的依赖。 / Writes build inputs into AP and its locked dependency."""
+    # Keep schema defaults and the new-instance template consistent.
+    for name in ('module/config/argument/args.json', 'config/template.json'):
+        target = ap / name
+        data = json.loads(target.read_text(encoding='utf-8'))
+        groups = [section['Optimization'] for section in data.values()
+                  if isinstance(section, dict) and isinstance(section.get('Optimization'), dict)
+                  and 'ScreenshotInterval' in section['Optimization']]
+        if len(groups) != 1:
+            raise ValueError(f'AP screenshot interval defaults contract changed: {name}')
+        for key, value in (('ScreenshotInterval', 0.01), ('CombatScreenshotInterval', 0.3)):
+            if name.endswith('args.json'):
+                groups[0][key]['value'] = value
+            else:
+                groups[0][key] = value
+        target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     for name in ('utils/typings.py', 'inference_engine/base.py', 'config.yaml', 'main.py'):
         target = site / 'rapidocr' / name
         target.write_text(transform('rapidocr/' + name, target.read_text(encoding='utf-8')), encoding='utf-8')

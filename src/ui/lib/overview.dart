@@ -32,14 +32,12 @@ class Overview extends StatefulWidget {
   State<Overview> createState() => _OverviewState();
 }
 
-/// 跨页面切换缓存上游翻译，避免概览页重建时先回退再闪烁。
-/// Caches upstream translations across page switches to prevent fallback flashing.
-final _schemaTranslationCache = <String, Map<String, dynamic>>{};
-
 class _OverviewState extends State<Overview> {
   Map<String, dynamic>? announcement;
   Map<String, dynamic>? translations;
   bool loadingAnnouncement = false;
+  bool _loadingTranslations = false;
+  bool _wasConnected = false;
   String? lastTargetIdentity;
   String? _lastOverviewSignature;
   final Set<String> _hiddenResources = <String>{};
@@ -107,25 +105,43 @@ class _OverviewState extends State<Overview> {
         ..addAll((host.state['hiddenResources'] as List).map((e) => '$e'));
     }
     final id = _translationCacheKey();
-    if (id == lastTargetIdentity) {
+    final targetChanged = id != lastTargetIdentity;
+    final reconnected = host.connected && !_wasConnected;
+    final disconnected = !host.connected && _wasConnected;
+    _wasConnected = host.connected;
+
+    if (disconnected) {
+      generation++;
+      loadingAnnouncement = false;
+      _loadingTranslations = false;
+    }
+
+    if (targetChanged) {
+      lastTargetIdentity = id;
+      generation++;
+      setState(() {
+        announcement = null;
+        // 有缓存时直接回填，异步刷新只会静默更新；无缓存才允许短暂回退。
+        // Prime from cache when present; only show fallback while the first fetch is in flight.
+        final cachedTranslations = host.schemaCache[id]?['translations'];
+        translations = cachedTranslations is Map
+            ? Map<String, dynamic>.from(cachedTranslations)
+            : null;
+        loadingAnnouncement = false;
+        _loadingTranslations = false;
+      });
+      _lastOverviewSignature = _overviewSignature();
+    } else {
       final signature = _overviewSignature();
-      if (signature == _lastOverviewSignature) return;
+      if (signature == _lastOverviewSignature && !reconnected) return;
       _lastOverviewSignature = signature;
       setState(() {});
-      return;
     }
-    lastTargetIdentity = id;
-    generation++;
-    setState(() {
-      announcement = null;
-      // 有缓存时直接回填，异步刷新只会静默更新；无缓存才允许短暂回退。
-      // Prime from cache when present; only show fallback while the first fetch is in flight.
-      translations = _schemaTranslationCache[id];
-      loadingAnnouncement = false;
-    });
-    _lastOverviewSignature = _overviewSignature();
-    if (host.connected) {
+
+    if (host.connected && (targetChanged || reconnected)) {
       unawaited(_loadAnnouncement());
+      unawaited(_loadTranslations());
+    } else if (host.connected && translations == null && !_loadingTranslations) {
       unawaited(_loadTranslations());
     }
   }
@@ -134,8 +150,10 @@ class _OverviewState extends State<Overview> {
       '${host.state['target'] ?? 'local'}@${host.state['localeTag'] ?? ''}';
 
   Future<void> _loadTranslations() async {
-    if (!host.connected) return;
+    if (!host.connected || _loadingTranslations) return;
     final request = generation;
+    final cacheKey = _translationCacheKey();
+    _loadingTranslations = true;
     try {
       final apiLang = L10n.upstreamApiLanguage(
         host.state['localeTag'] as String?,
@@ -145,12 +163,17 @@ class _OverviewState extends State<Overview> {
           request == generation &&
           res is Map &&
           res['translations'] is Map) {
+        final fullSchema = Map<String, dynamic>.from(res);
+        host.schemaCache[cacheKey] = fullSchema;
         final value = Map<String, dynamic>.from(res['translations'] as Map);
-        _schemaTranslationCache[_translationCacheKey()] = value;
         setState(() => translations = value);
       }
     } catch (_) {
       /* schema translations remain optional fallback */
+    } finally {
+      if (request == generation) {
+        _loadingTranslations = false;
+      }
     }
   }
 
@@ -362,7 +385,7 @@ class _OverviewState extends State<Overview> {
         ? (l10n.statusRunning, DashChipTone.ok)
         : runtimeInstalling
         ? (l10n.statusInstalling, DashChipTone.warn)
-        : (runtimeStarting || busy || connecting)
+        : (runtimeStarting || connecting)
         ? (l10n.statusStarting, DashChipTone.warn)
         : host.connected
         ? (l10n.statusReady, DashChipTone.ok)
@@ -857,9 +880,49 @@ class _OverviewState extends State<Overview> {
   }
 }
 
-class LogLines extends StatelessWidget {
+class LogLines extends StatefulWidget {
   const LogLines({super.key, required this.host});
   final Host host;
+
+  @override
+  State<LogLines> createState() => _LogLinesState();
+}
+
+class _LogLinesState extends State<LogLines> {
+  final ScrollController _scroll = ScrollController();
+
+  /// 跟随新日志自动贴底；用户向上翻阅历史时暂停，回到底部附近后恢复。
+  /// Auto-follow new logs at the bottom; pause while the user reads history
+  /// and resume once they scroll back near the bottom.
+  bool _follow = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_handleScroll);
+  }
+
+  void _handleScroll() {
+    if (!_scroll.hasClients) return;
+    final atBottom =
+        _scroll.position.pixels >= _scroll.position.maxScrollExtent - 24;
+    if (atBottom != _follow && mounted) setState(() => _follow = atBottom);
+  }
+
+  /// 新日志到达后贴底；推迟到帧后再跳，等布局量出最新高度。
+  /// Jump after the frame so the freshly appended entries are laid out.
+  void _scheduleFollow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || !_follow) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   static final _levelPrefix = RegExp(
     r'^(TRACE|DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL)\s+',
@@ -871,7 +934,8 @@ class LogLines extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = p.Theme.of(context).colorScheme;
     final colors = DashColors.of(context);
-    final data = dataMap(host.state['topics'])['logs'];
+    if (_follow) _scheduleFollow();
+    final data = dataMap(widget.host.state['topics'])['logs'];
     final raw = data is Map
         ? dataList(data['entries'])
         : data is List
@@ -895,6 +959,7 @@ class LogLines extends StatelessWidget {
           width: 680,
           height: 240,
           child: ListView.builder(
+            controller: _scroll,
             itemCount: entries.length,
             itemBuilder: (context, index) {
               final entry = entries[index];

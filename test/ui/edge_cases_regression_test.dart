@@ -883,4 +883,256 @@ void main() {
       },
     );
   });
+
+  group('Overview initial translation loading', () {
+    testWidgets(
+      'Overview fetches schema translations when host connects after initial mount',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final host = _RegressionHost(_baseState(connected: false));
+        host.onApi = (method, params) async => switch (method) {
+          'schema.get' => {
+            'translations': {
+              'Gui': {
+                'Overview': {'Oil': '石油', 'Coin': '物资'},
+              },
+              'Task': {
+                'Restart': {'name': '重启'},
+                'Commission': {'name': '委托收菜'},
+              },
+            },
+          },
+          _ => <String, dynamic>{},
+        };
+
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+        await tester.pumpAndSettle();
+
+        expect(
+          host.apiCalls.where((c) => c.$1 == 'schema.get'),
+          isEmpty,
+        );
+
+        final connectedState = _baseState(connected: true);
+        connectedState['topics'] = const {
+          'overview': {
+            'status': 'running',
+            'resources': [
+              {'name': 'Oil', 'label': 'Oil', 'value': '1234'},
+              {'name': 'Coin', 'label': 'Coin', 'value': '5678'},
+            ],
+            'tasks': [
+              {'name': 'Restart', 'title': 'Restart', 'nextRun': '10:00'},
+              {'name': 'Commission', 'title': 'Commission', 'nextRun': '12:00'},
+            ],
+          },
+          'logs': <dynamic>[],
+        };
+        host.update(connectedState);
+        await tester.pumpAndSettle();
+
+        expect(
+          host.apiCalls.where((c) => c.$1 == 'schema.get'),
+          isNotEmpty,
+        );
+        expect(find.text('石油'), findsOneWidget);
+        expect(find.text('物资'), findsOneWidget);
+        expect(find.text('重启'), findsOneWidget);
+        expect(find.text('委托收菜'), findsOneWidget);
+        expect(find.text('Oil'), findsNothing);
+        expect(find.text('Restart'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'Configuration reuses Overview schema cache and renders cached config immediately on tab revisit',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final host = _RegressionHost(_baseState(connected: true));
+        var configDelay = Duration.zero;
+        host.onApi = (method, params) async {
+          if (method == 'config.get' && configDelay > Duration.zero) {
+            await Future<void>.delayed(configDelay);
+          }
+          return switch (method) {
+            'schema.get' => {
+              'translations': {
+                'Task': {
+                  'Alas': {'name': '全局设置'},
+                },
+              },
+            },
+            'config.get' => {
+              'instance': 'Alas',
+              'revision': 'r1',
+              'values': {
+                'Alas': {
+                  'Scheduler': {'Enable': true},
+                },
+              },
+            },
+            'startup.get' => {'enabled': false},
+            _ => <String, dynamic>{},
+          };
+        };
+
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+        await tester.pumpAndSettle();
+
+        expect(host.apiCalls.where((c) => c.$1 == 'schema.get').length, 1);
+
+        // First visit to Configuration: reuses Overview's schema.get without re-fetching schema.
+        await tester.tap(find.text('配置').last);
+        await tester.pumpAndSettle();
+        expect(host.apiCalls.where((c) => c.$1 == 'schema.get').length, 1);
+        expect(find.byKey(const ValueKey('task_open_Alas')), findsOneWidget);
+
+        // Switch away and revisit while config.get is slow: cached config renders immediately.
+        await tester.tap(find.text('概览').last);
+        await tester.pumpAndSettle();
+        configDelay = const Duration(milliseconds: 200);
+        await tester.tap(find.text('配置').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(find.byKey(const ValueKey('task_open_Alas')), findsOneWidget);
+
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'Enabling a task inside _TaskSubPage immediately updates enabled status on Configuration upon pop',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final host = _RegressionHost(_baseState(connected: true));
+        host.onApi = (method, params) async => switch (method) {
+          'schema.get' => {
+            'translations': {
+              'Task': {
+                'Commission': {'name': '委托收菜'},
+              },
+              'Scheduler': {
+                'Enable': {'name': '启用该功能'},
+              },
+            },
+            'args': {
+              'Commission': {
+                'Scheduler': {
+                  'Enable': {'type': 'checkbox', 'value': false},
+                },
+              },
+            },
+          },
+          'config.get' => {
+            'instance': 'Alas',
+            'revision': 'r1',
+            'values': {
+              'Commission': {
+                'Scheduler': {'Enable': false},
+              },
+            },
+          },
+          'config.patch' => {'revision': 'r2'},
+          'startup.get' => {'enabled': false},
+          _ => <String, dynamic>{},
+        };
+
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('配置').last);
+        await tester.pumpAndSettle();
+
+        expect(find.text('未启用'), findsOneWidget);
+        expect(find.text('已启用'), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('task_open_Commission')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(p.Switch).first);
+        await tester.pumpAndSettle();
+        expect(host.apiCalls.where((c) => c.$1 == 'config.patch').length, 1);
+
+        Navigator.of(tester.element(find.byType(p.Switch).first)).pop();
+        await tester.pumpAndSettle();
+
+        expect(find.text('已启用'), findsOneWidget);
+        expect(find.text('未启用'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'Device page in landscape keeps NavigationSidebar collapsed by default',
+      (tester) async {
+        tester.view.physicalSize = const Size(844, 390);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final host = _RegressionHost(_baseState(connected: true));
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('设备').last);
+        await tester.pumpAndSettle();
+
+        final sidebar = tester.widget<p.NavigationSidebar>(
+          find.byType(p.NavigationSidebar),
+        );
+        expect(sidebar.expanded, isFalse);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'Overview status chip does not fall back to statusStarting when host busy is true',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final state = _baseState(connected: true);
+        state['busy'] = true;
+        state['installed'] = true;
+        final host = _RegressionHost(state);
+
+        await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+        await tester.pumpAndSettle();
+
+        expect(find.text('已就绪'), findsOneWidget);
+        expect(find.text('正在启动'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+  });
 }

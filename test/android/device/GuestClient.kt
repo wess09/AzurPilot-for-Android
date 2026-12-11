@@ -12,6 +12,7 @@ internal fun guestClient(context: Context, source: String, models: ModelService?
     val native = File(context.applicationInfo.nativeLibraryDir)
     val command = mutableListOf(native.resolve("libproot.so").path, "--link2symlink", "-r", root.path,
         "-w", "/opt/azurpilot", "-b", "/dev:/dev", "-b", "/proc:/proc", "-b", "/sys:/sys")
+    command += listOf("-b", "${context.filesDir.resolve("azurpilot/overlays").path}:/opt/azurpilot/android_overlays")
     for (name in listOf("config", "log", "screenshots")) {
         command += listOf("-b", "${context.filesDir.resolve("azurpilot/$name").path}:/opt/azurpilot/$name")
     }
@@ -24,6 +25,7 @@ internal fun guestClient(context: Context, source: String, models: ModelService?
             "LD_LIBRARY_PATH" to native.path, "PROOT_LOADER" to native.resolve("libproot-loader.so").path,
             "PROOT_TMP_DIR" to context.cacheDir.resolve("proot").path, "PROOT_NO_SECCOMP" to "1",
             "PYTHONDONTWRITEBYTECODE" to "1", "PYTHONUNBUFFERED" to "1", "AZURPILOT_ANDROID" to "1",
+            "PYTHONPATH" to "/opt/azurpilot/android_overlays:/opt/azurpilot",
         ))
         if (models != null) environment().putAll(mapOf("AZURPILOT_INFERENCE_URL" to models.address, "AZURPILOT_INFERENCE_TOKEN" to models.token))
     }.start()

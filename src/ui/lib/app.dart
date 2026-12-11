@@ -255,6 +255,7 @@ class Workspace extends StatefulWidget {
 class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   int selected = 0;
   bool sidebarExpanded = true;
+  bool deviceSidebarExpanded = false;
   StreamSubscription<String>? shortcutSub;
   bool promptingLock = false;
   bool? _landscapeLocked;
@@ -446,7 +447,10 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   }
 
   void _selectPage(int index) {
-    setState(() => selected = index);
+    setState(() {
+      selected = index;
+      if (index == 3) deviceSidebarExpanded = false;
+    });
     _updateOrientation();
   }
 
@@ -552,11 +556,17 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                               ),
                           ],
                           selectedIndex: selected,
-                          expanded: sidebarExpanded,
+                          expanded: selected == 3
+                              ? deviceSidebarExpanded
+                              : sidebarExpanded,
                           onSelected: _selectPage,
-                          onToggle: () => setState(
-                            () => sidebarExpanded = !sidebarExpanded,
-                          ),
+                          onToggle: () => setState(() {
+                            if (selected == 3) {
+                              deviceSidebarExpanded = !deviceSidebarExpanded;
+                            } else {
+                              sidebarExpanded = !sidebarExpanded;
+                            }
+                          }),
                         ),
                       Expanded(
                         key: const ValueKey('workspace'),

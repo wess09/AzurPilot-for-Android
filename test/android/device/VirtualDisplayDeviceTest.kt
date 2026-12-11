@@ -10,6 +10,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.azurpilot.ghio.RemoteService
 import com.azurpilot.ghio.coredevice.root.RootServiceBootstrapRegistry
+import com.azurpilot.ghio.coredevice.privileged.SharedFrameHost
+import com.azurpilot.ghio.coredevice.privileged.RemoteServiceManager
+import com.azurpilot.ghio.coredevice.privileged.RemoteAccessCoordinator
+import com.azurpilot.ghio.domain.RemoteBackend
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.net.Socket
@@ -43,19 +47,66 @@ class VirtualDisplayDeviceTest {
         }, ContextCompat.RECEIVER_EXPORTED)
         var service: RemoteService? = null
         var heartbeat: Job? = null
+        val production = InstrumentationRegistry.getArguments().getString("productionBackend") == "root"
         try {
+            if (production) {
+                RemoteServiceManager.initialize(context) { RemoteBackend.ROOT }
+                assertTrue(RemoteAccessCoordinator.request(RemoteBackend.ROOT))
+                service = RemoteServiceManager.getInstance()
+            } else {
             shell("${context.applicationInfo.nativeLibraryDir}/liblauncher.so --apk=${context.applicationInfo.sourceDir} " +
                 "--process-name=${context.packageName}:device_test --starter-class=com.azurpilot.ghio.coredevice.root.ShellServiceStarter " +
                 "--token=$token --package=${context.packageName} --class=com.azurpilot.ghio.coredevice.virtualdisplay.RemoteServiceImpl --uid=${Process.myUid()} --daemonize")
             service = RemoteService.Stub.asInterface(withTimeout(20_000) { binder.await() })
+            }
             val remote = service
-            assertEquals(2000, remote.processUid())
+            assertEquals(if (production) 0 else 2000, remote.processUid())
             heartbeat = launch { while (isActive) { remote.heartbeat(Process.myPid()); delay(1000) } }
             assertTrue(remote.setup(context.filesDir.path, context.filesDir.resolve("debug").path, true))
             remote.setVirtualDisplayResolution(1280, 720, 160)
             val display = remote.startVirtualDisplay()
             assertTrue(display > 0)
-            shell("am start -W --display $display -n com.azurpilot.ghio.test/com.azurpilot.ghio.device.DeviceFixtureActivity")
+            if (!production) SharedFrameHost.start(remote)
+            if (InstrumentationRegistry.getArguments().getString("sharedCaptureOnly") == "true") {
+                check(context.filesDir.resolve("runtime/current/.host-installation").isFile)
+                val overlay = context.filesDir.resolve("azurpilot/overlays/android_capture.py")
+                overlay.parentFile!!.mkdirs()
+                context.assets.open("overlays/android_capture.py").use { input ->
+                    overlay.outputStream().use { input.copyTo(it) }
+                }
+                val launchFixture = launch(Dispatchers.Default) {
+                    delay(7000)
+                    request(JSONObject().put("method", "app_start").put("package", "com.azurpilot.ghio.test").put("activity", "com.azurpilot.ghio.device.DeviceFixtureActivity").put("force_stop", false))
+                }
+                val recovery = guestClient(context, """
+                    from android_capture import SharedFrameClient, SharedFrameNotReady
+                    c = SharedFrameClient()
+                    try:
+                        c.capture()
+                        raise AssertionError('empty display unexpectedly had a frame')
+                    except SharedFrameNotReady:
+                        pass
+                    connection = c.sock
+                    assert connection is not None and c.mapping is not None
+                    for attempt in range(5):
+                        try:
+                            frame = c.capture()
+                            break
+                        except SharedFrameNotReady:
+                            pass
+                    else:
+                        raise AssertionError('first frame never arrived')
+                    assert c.sock is connection, 'empty frame disconnected healthy channel'
+                    assert frame.shape == (720,1280,3)
+                    assert c.last_metadata['transport'] == 'shared_memory'
+                    c.close()
+                    print('SHARED_FIRST_FRAME_RECOVERY_VERIFIED')
+                """.trimIndent())
+                assertTrue(recovery.contains("SHARED_FIRST_FRAME_RECOVERY_VERIFIED"))
+                launchFixture.join()
+            } else {
+            request(JSONObject().put("method", "app_start").put("package", "com.azurpilot.ghio.test").put("activity", "com.azurpilot.ghio.device.DeviceFixtureActivity").put("force_stop", false))
+            }
             val point = withTimeout(15_000) { ready.await() }
             delay(1000)
             val (frame, pixels) = request(JSONObject().put("method", "screencap"))
@@ -66,18 +117,31 @@ class VirtualDisplayDeviceTest {
             assertEquals(75, pixels[middle + 1].toInt() and 255)
             assertEquals(35, pixels[middle + 2].toInt() and 255)
             if (context.filesDir.resolve("runtime/current/.host-installation").isFile) {
+                val sharedOutput = guestClient(context, "from android_capture import SharedFrameClient; " +
+                    "client=SharedFrameClient(); frame=client.capture(); " +
+                    "assert frame.shape==(720,1280,3); assert list(frame[360,640])==[35,75,110]; " +
+                    "assert client.last_metadata['transport']=='shared_memory'; " +
+                    "client.close(); print('SHARED_CAPTURE_VERIFIED')")
+                assertTrue(sharedOutput.contains("SHARED_CAPTURE_VERIFIED"))
                 val output = guestClient(context, "from module.device.method.azurpilot_android import AzurPilotAndroid; " +
                     "frame=AzurPilotAndroid().screenshot_azurpilot_android(); assert frame.shape==(720,1280,3); " +
                     "assert list(frame[360,640])==[35,75,110]; print('AP_CAPTURE_VERIFIED')")
                 assertTrue(output.contains("AP_CAPTURE_VERIFIED"))
             }
+            if (InstrumentationRegistry.getArguments().getString("sharedCaptureOnly") == "true") return@runBlocking
             request(JSONObject().put("method", "input_text").put("text", "AzurPilot 虚拟屏 123"))
             val started = SystemClock.elapsedRealtime()
             request(JSONObject().put("method", "swipe").put("x1", 500).put("y1", 500).put("x2", 600).put("y2", 500).put("duration", 400))
             assertTrue(SystemClock.elapsedRealtime() - started >= 300)
+            val clickStarted = SystemClock.elapsedRealtimeNanos()
             request(JSONObject().put("method", "click").put("x", point.first).put("y", point.second))
+            instrumentation.sendStatus(2, android.os.Bundle().apply {
+                putDouble("bridge_click_roundtrip_ms", (SystemClock.elapsedRealtimeNanos() - clickStarted) / 1_000_000.0)
+            })
             assertEquals("AzurPilot 虚拟屏 123", withTimeout(10_000) { result.await() })
         } finally {
+            SharedFrameHost.stop()
+            if (production) RemoteServiceManager.unbind()
             heartbeat?.cancelAndJoin()
             runCatching { service?.stopVirtualDisplay() }; runCatching { service?.destroy() }
             context.unregisterReceiver(receiver)

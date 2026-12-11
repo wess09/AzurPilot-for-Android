@@ -79,7 +79,6 @@ object BridgeServer {
     private const val SHELL_OUT_CAP = 64 * 1024
     private const val SHELL_PATH_PREFIX = "/system/bin:/system_ext/bin:/vendor/bin:"
     private const val DEFAULT_SHELL_TIMEOUT_SEC = 30.0
-    private const val CLICK_HOLD_MS = 50L
     private const val SWIPE_STEP_MS = 16L
 
     /**
@@ -582,7 +581,7 @@ object BridgeServer {
                 reply(err("touch down failed (no touchable window on display $displayId within ${DOWN_RETRY_BUDGET_MS}ms)"))
                 return@withLock
             }
-            Thread.sleep(CLICK_HOLD_MS)
+            // DOWN waits for dispatch completion; release immediately without a fixed hold.
             if (!InputControlUtils.up(x, y, 0, displayId)) {
                 reply(err("touch up failed"))
                 return@withLock

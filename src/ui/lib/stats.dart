@@ -421,24 +421,138 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
     final instance = host.state['instance'];
     if (!mounted || !host.connected || instance == null) return;
     final request = ++generation;
-    setState(() {
-      loading = true;
-      error = null;
-    });
+    String cacheKeyFor(String sec, Map<String, dynamic> params) =>
+        '${host.state['target']}/$instance:$sec:${jsonEncode(params)}';
+
+    // 先计算请求参数并检查会话缓存：命中时立即回填渲染，随后在后台静默刷新。
+    late final String cacheKey;
+    Map<String, dynamic>? cached;
+    Map<String, dynamic>? chartParams;
+    Map<String, dynamic>? reportParams;
+    Map<String, dynamic>? flowParams;
+    Map<String, dynamic>? meowParams;
+    switch (section) {
+      case 'charts':
+        final safeDays = trendDays.clamp(1, 90);
+        final safeResource = _trendResources.contains(resource)
+            ? resource
+            : 'Oil';
+        chartParams = {
+          'instance': instance,
+          'days': safeDays,
+          'resource': safeResource,
+        };
+        cacheKey = cacheKeyFor('charts', chartParams);
+        cached = host.statsCache[cacheKey];
+        if (cached != null) {
+          setState(() {
+            chartData = cached;
+            chartRevision++;
+            loading = false;
+            error = null;
+          });
+        }
+        break;
+      case 'report':
+        final isStorageInventory = category == 'storage';
+        final researchScope =
+            researchSeries == 'consumable' ? 'consumable' : 'series';
+        final researchNum = researchScope == 'series'
+            ? (int.tryParse(researchSeries) ?? 9)
+            : 0;
+        final includeSeries =
+            !isStorageInventory && (_showReportChart || _showReportRawTable);
+        reportParams = <String, dynamic>{
+          'instance': instance,
+          'category': category,
+          'days': isStorageInventory ? 7 : reportDays.clamp(1, 365),
+          'month': isStorageInventory
+              ? null
+              : (month.isEmpty ? null : month),
+          'period': isStorageInventory ? 'day' : period,
+          'series': researchNum,
+          'scope': researchScope,
+          'task': category == 'loot' && lootTask.isNotEmpty ? lootTask : null,
+          'include_series': includeSeries,
+        };
+        cacheKey = cacheKeyFor('report', reportParams);
+        cached = host.statsCache[cacheKey];
+        if (cached != null) {
+          setState(() {
+            reportData = cached;
+            reportChartRevision++;
+            final series = _unpackReportSeries(cached);
+            if (series.isEmpty) {
+              selectedReportSeriesKey = null;
+            } else if (selectedReportSeriesKey == null ||
+                !series.any((s) => s.key == selectedReportSeriesKey)) {
+              selectedReportSeriesKey = series.first.key;
+            }
+            loading = false;
+            error = null;
+          });
+        }
+        break;
+      case 'flows':
+        flowParams = <String, dynamic>{
+          'instance': instance,
+          'days': flowDays,
+          if (flowCustomRange && flowStart.isNotEmpty) 'start': flowStart,
+          if (flowCustomRange && flowEnd.isNotEmpty) 'end': flowEnd,
+          if (flowResource.isNotEmpty) 'resource': flowResource,
+          if (flowTask.isNotEmpty) 'task': flowTask,
+          'offset': flowOffset,
+          'limit': _flowLimit,
+          if (flowOffset > 0 && flowThroughId != null)
+            'through_id': flowThroughId,
+        };
+        cacheKey = cacheKeyFor('flows', flowParams);
+        cached = host.statsCache[cacheKey];
+        if (cached != null) {
+          setState(() {
+            flowData = cached;
+            final tid = cached!['throughId'];
+            if (tid is num) flowThroughId = tid.toInt();
+            final oil = dataMap(cached['oilControl']);
+            if (oil.isNotEmpty && !oilDirty) {
+              oilEnableDraft = oil['enable'] == true;
+              final t = oil['target'];
+              if (t is num) oilTargetDraft = t.toInt();
+            }
+            loading = false;
+            error = null;
+          });
+        }
+        break;
+      case 'meow':
+        meowParams = {
+          'instance': instance,
+          'limit': 100,
+        };
+        cacheKey = cacheKeyFor('meow', meowParams);
+        cached = host.statsCache[cacheKey];
+        if (cached != null) {
+          setState(() {
+            meowData = cached;
+            loading = false;
+            error = null;
+          });
+        }
+        break;
+    }
+
+    if (cached == null) {
+      setState(() {
+        loading = true;
+        error = null;
+      });
+    }
     try {
       switch (section) {
         case 'charts':
-          // 严格对齐 StatisticsParams：days 1..90，resource 仅 12 项枚举
-          final safeDays = trendDays.clamp(1, 90);
-          final safeResource = _trendResources.contains(resource)
-              ? resource
-              : 'Oil';
-          final res = await host.api('statistics.resources', {
-            'instance': instance,
-            'days': safeDays,
-            'resource': safeResource,
-          });
+          final res = await host.api('statistics.resources', chartParams!);
           final data = requireDataMap(res);
+          host.statsCache[cacheKey] = data;
           if (mounted && request == generation) {
             setState(() {
               chartData = data;
@@ -447,29 +561,9 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
           }
           break;
         case 'report':
-          final isStorageInventory = category == 'storage';
-          final researchScope =
-              researchSeries == 'consumable' ? 'consumable' : 'series';
-          final researchNum = researchScope == 'series'
-              ? (int.tryParse(researchSeries) ?? 9)
-              : 0;
-          final includeSeries =
-              !isStorageInventory && (_showReportChart || _showReportRawTable);
-          final params = <String, dynamic>{
-            'instance': instance,
-            'category': category,
-            'days': isStorageInventory ? 7 : reportDays.clamp(1, 365),
-            'month': isStorageInventory
-                ? null
-                : (month.isEmpty ? null : month),
-            'period': isStorageInventory ? 'day' : period,
-            'series': researchNum,
-            'scope': researchScope,
-            'task': category == 'loot' && lootTask.isNotEmpty ? lootTask : null,
-            'include_series': includeSeries,
-          };
-          final res = await host.api('statistics.report', params);
+          final res = await host.api('statistics.report', reportParams!);
           final data = requireDataMap(res);
+          host.statsCache[cacheKey] = data;
           if (mounted && request == generation) {
             setState(() {
               reportData = data;
@@ -485,20 +579,9 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
           }
           break;
         case 'flows':
-          final params = <String, dynamic>{
-            'instance': instance,
-            'days': flowDays,
-            if (flowCustomRange && flowStart.isNotEmpty) 'start': flowStart,
-            if (flowCustomRange && flowEnd.isNotEmpty) 'end': flowEnd,
-            if (flowResource.isNotEmpty) 'resource': flowResource,
-            if (flowTask.isNotEmpty) 'task': flowTask,
-            'offset': flowOffset,
-            'limit': _flowLimit,
-            if (flowOffset > 0 && flowThroughId != null)
-              'through_id': flowThroughId,
-          };
-          final res = await host.api('statistics.resourceFlows', params);
+          final res = await host.api('statistics.resourceFlows', flowParams!);
           final data = requireDataMap(res);
+          host.statsCache[cacheKey] = data;
           if (mounted && request == generation) {
             setState(() {
               flowData = data;
@@ -515,19 +598,22 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
           break;
         case 'meow':
           try {
-            final res = await host.apiQuiet('meowfficer.scoreReport', {
-              'instance': instance,
-              'limit': 100,
-            });
+            final res = await host.apiQuiet(
+              'meowfficer.scoreReport',
+              meowParams!,
+            );
             final data = requireDataMap(res);
+            host.statsCache[cacheKey] = data;
             if (mounted && request == generation) {
               setState(() => meowData = data);
             }
           } catch (e) {
             final msg = '$e';
             if (msg.contains('NOT_FOUND') || msg.contains('尚未生成')) {
+              final empty = <String, dynamic>{'cats': const [], 'count': 0};
+              host.statsCache[cacheKey] = empty;
               if (mounted && request == generation) {
-                setState(() => meowData = {'cats': const [], 'count': 0});
+                setState(() => meowData = empty);
               }
             } else {
               rethrow;
@@ -1100,6 +1186,9 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
     _syncMeowPolling();
     try {
       await host.api('meowfficer.clearReport', {'instance': instance});
+      host.statsCache.removeWhere(
+        (key, _) => key.startsWith('${host.state['target']}/$instance:meow:'),
+      );
       if (!mounted || clearGen != generation) return;
       generation++;
       setState(() {
