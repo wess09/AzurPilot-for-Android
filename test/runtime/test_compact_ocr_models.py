@@ -67,6 +67,27 @@ class CompactOcrAndPrepareTest(unittest.TestCase):
             site = base / 'site'
             (ap / 'module/ocr').mkdir(parents=True)
             (ap / 'bin/ocr_models').mkdir(parents=True)
+            # prepare() 会改写截图间隔默认值（5f8dd09 起的契约校验）：args.json 是
+            # {'value': x} 对象，template.json 是直接值，两处结构不同必须分开造。
+            # prepare() rewrites the screenshot interval defaults (contract check since
+            # 5f8dd09): args.json nests values in {'value': x}, template.json stores them
+            # directly, so the two fixtures must be built separately.
+            (ap / 'module/config/argument').mkdir(parents=True)
+            (ap / 'module/config/argument/args.json').write_text(
+                json.dumps({'Emulator': {'Optimization': {
+                    'ScreenshotInterval': {'value': 0.3},
+                    'CombatScreenshotInterval': {'value': 1.0},
+                }}}),
+                encoding='utf-8',
+            )
+            (ap / 'config').mkdir(parents=True)
+            (ap / 'config/template.json').write_text(
+                json.dumps({'Emulator': {'Optimization': {
+                    'ScreenshotInterval': 0.3,
+                    'CombatScreenshotInterval': 1.0,
+                }}}),
+                encoding='utf-8',
+            )
             for name in ('utils/typings.py', 'inference_engine/base.py', 'config.yaml', 'main.py'):
                 target = site / 'rapidocr' / name
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -82,12 +103,28 @@ class CompactOcrAndPrepareTest(unittest.TestCase):
                 encoding='utf-8',
             )
             (ap / 'module/ocr/al_ocr.py').write_text(
-                'import os\nbackend = settings.backend\nocr = RapidOCR(params=params)\n', encoding='utf-8'
+                # 满足 5f8dd09 的契约：save_debug_images 默认参数必须恰好出现一次，
+                # backend 与 OCR 创建点保持原有接口。Satisfy the contract added in
+                # 5f8dd09: exactly one save_debug_images default, plus the original
+                # backend / OCR creation interfaces.
+                'import os\n'
+                'class AlOcr:\n'
+                '    def __init__(self, *, save_debug_images=True):\n'
+                '        self.save_debug_images = save_debug_images\n'
+                'backend = settings.backend\n'
+                'ocr = RapidOCR(params=params)\n',
+                encoding='utf-8',
             )
             (ap / 'uv.lock').write_text('locked', encoding='utf-8')
             manifest = {'models': [{'asset': 'models/det/a.onnx', 'sha256': 'abc'}]}
             prepare_mod.prepare(ap, site, manifest)
             self.assertTrue((ap / 'module/ocr/inference_client.py').is_file())
+            args = json.loads((ap / 'module/config/argument/args.json').read_text(encoding='utf-8'))
+            self.assertEqual(args['Emulator']['Optimization']['ScreenshotInterval']['value'], 0.01)
+            self.assertEqual(args['Emulator']['Optimization']['CombatScreenshotInterval']['value'], 0.3)
+            template = json.loads((ap / 'config/template.json').read_text(encoding='utf-8'))
+            self.assertEqual(template['Emulator']['Optimization']['ScreenshotInterval'], 0.01)
+            self.assertEqual(template['Emulator']['Optimization']['CombatScreenshotInterval'], 0.3)
             catalogue = json.loads((ap / 'bin/ocr_models/host-models.json').read_text(encoding='utf-8'))
             self.assertEqual(catalogue['protocol'], 'kserve-v2')
             self.assertIn('det/a.onnx', catalogue['models'])
