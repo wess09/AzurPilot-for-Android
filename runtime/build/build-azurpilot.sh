@@ -70,13 +70,13 @@ if [[ ! -s $BASE_ARCHIVE ]] || ! echo "${BASE_LAYER#sha256:}  $BASE_ARCHIVE" | s
             | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])' 2>/dev/null || true)"
         if [[ -n $token ]] && curl -fL --retry 3 --retry-all-errors \
             -H "Authorization: Bearer $token" \
-            "https://registry-1.docker.io/v2/library/debian/blobs/${BASE_LAYER#sha256:}" \
+            "https://registry-1.docker.io/v2/library/debian/blobs/${BASE_LAYER}" \
             -o "$BASE_ARCHIVE.part"; then
             echo 'deb 基座层来自 registry-1.docker.io'
         else
             rm -f "$BASE_ARCHIVE.part"
             curl -fL --retry 3 --retry-all-errors \
-                "https://mirror.gcr.io/v2/library/debian/blobs/${BASE_LAYER#sha256:}" \
+                "https://mirror.gcr.io/v2/library/debian/blobs/${BASE_LAYER}" \
                 -o "$BASE_ARCHIVE.part"
             echo 'deb 基座层来自 mirror.gcr.io'
         fi
