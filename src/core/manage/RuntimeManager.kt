@@ -49,6 +49,9 @@ class RuntimeManager(
             throw failure
         }
         try {
+            // 孤儿 proot 还会占住 25548 端口，探活前再清一次。
+            // Orphaned proot also squats the WS port; sweep again before probing.
+            withContext(Dispatchers.IO) { installer.killOrphansReferencingHome() }
             prepareGuestEnvironment()
             runtime.start(spec(serviceEnvironment))
         }

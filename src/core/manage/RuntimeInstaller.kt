@@ -57,6 +57,7 @@ class RuntimeInstaller(private val home: File) {
             home.mkdirs()
             val staging = File(home, "staging")
             check(!Files.isSymbolicLink(home.toPath()) && !Files.isSymbolicLink(staging.toPath()))
+            killOrphansReferencingHome()
             clearOwnedTree(staging)
             staging.mkdirs()
             try {
@@ -193,19 +194,71 @@ class RuntimeInstaller(private val home: File) {
         }
         return current
     }
+    /**
+     * 覆盖安装时旧版本的 proot/launcher 可能成为孤儿进程，仍把 __pycache__ 写进
+     * 旧安装目录（此刻已是 previous），让「边写边删」永远删不空；还会占住 WS 端口。
+     * 安装前按命令行引用本安装目录扫描并强杀；启动探活前也由 Manager 复用。
+     * An app overwrite-install orphans the previous version's proot/launcher, which
+     * keeps writing pycache into the old install (already moved to previous) and
+     * starves concurrent deletion, besides squatting the WS port; scan /proc for
+     * processes referencing this home and kill them.
+     */
+    fun killOrphansReferencingHome() {
+        val homePath = home.absolutePath
+        val processes = File("/proc").listFiles { file -> file.name.all(Char::isDigit) } ?: return
+        for (entry in processes) {
+            val pid = entry.name.toIntOrNull() ?: continue
+            if (pid == android.os.Process.myPid()) continue
+            runCatching {
+                val cmdline = entry.resolve("cmdline").readBytes().decodeToString()
+                if (cmdline.contains(homePath)) android.os.Process.killProcess(pid)
+            }
+        }
+    }
+
     private fun clearOwnedTree(target: File) {
         val root = home.toPath().toAbsolutePath().normalize()
         val path = target.toPath().toAbsolutePath().normalize()
         require(path.parent == root && path.fileName.toString() in setOf("current", "previous", "staging"))
-        if (!Files.exists(path, NOFOLLOW_LINKS)) return
-        Files.walkFileTree(path, object : java.nio.file.SimpleFileVisitor<Path>() {
-            override fun visitFile(file: Path, attributes: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-                Files.delete(file); return java.nio.file.FileVisitResult.CONTINUE
+        // 孤儿进程的零星写入可能让单次删除撞上「目录非空」；带间隔重试，删不掉的
+        // 文件先放开权限再删，最终仍有残留才把原始异常抛给上层。
+        // Stray orphan writes can race a single deletion pass into "directory not
+        // empty"; retry with backoff, relax permissions on stubborn files, and only
+        // surface the original failure once retries are exhausted.
+        var failure: java.io.IOException? = null
+        for (attempt in 1..5) {
+            if (!Files.exists(path, NOFOLLOW_LINKS)) return
+            try {
+                Files.walkFileTree(path, object : java.nio.file.SimpleFileVisitor<Path>() {
+                    override fun visitFile(file: Path, attributes: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                        deleteRelaxed(file); return java.nio.file.FileVisitResult.CONTINUE
+                    }
+                    override fun visitFileFailed(file: Path, error: java.io.IOException): java.nio.file.FileVisitResult {
+                        deleteRelaxed(file); return java.nio.file.FileVisitResult.CONTINUE
+                    }
+                    override fun postVisitDirectory(directory: Path, error: java.io.IOException?): java.nio.file.FileVisitResult {
+                        if (error != null) throw error
+                        deleteRelaxed(directory); return java.nio.file.FileVisitResult.CONTINUE
+                    }
+                })
+                return
+            } catch (raised: java.io.IOException) {
+                failure = raised
+                Thread.sleep(200L * attempt)
             }
-            override fun postVisitDirectory(directory: Path, error: java.io.IOException?): java.nio.file.FileVisitResult {
-                if (error != null) throw error
-                Files.delete(directory); return java.nio.file.FileVisitResult.CONTINUE
-            }
-        })
+        }
+        throw requireNotNull(failure)
+    }
+
+    private fun deleteRelaxed(file: Path) {
+        try {
+            Files.delete(file)
+        } catch (_: java.nio.file.AccessDeniedException) {
+            // 删除依赖父目录的写权限与自身可写位，逐一放开后再删一次。
+            // Unlink needs the parent's write bit; relax both and retry once.
+            runCatching { file.toFile().setWritable(true, false) }
+            runCatching { file.parent?.toFile()?.setWritable(true, false) }
+            Files.delete(file)
+        }
     }
 }

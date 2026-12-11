@@ -74,15 +74,22 @@ class UpdateManager(
     private fun resolveChannelUrl(url: String, config: HostConfiguration): String =
         ReleaseUrls.selected(url, ReleaseUrls.source(config.mirrorId, config.customMirror))
 
-    /** 单一下载路径：镜像酱能给直链就用，否则回落清单直链；校验交给下载器。 */
+    /** 单一下载路径：镜像酱能给直链就用（多线程分段），否则回落清单直链（单流）；校验交给下载器。 */
     private suspend fun downloadArtifact(artifact: Artifact, resource: MirrorChyanResource, config: HostConfiguration): File {
         _state.value = _state.value.copy(phase = UpdateState.PHASE_DOWNLOADING)
         var url = resolveChannelUrl(artifact.url, config)
+        var accelerated = false
         val cdk = config.mirrorChyanCdk.trim()
         if (config.mirrorChyanEnabled && cdk.isNotEmpty()) {
-            mirrorChyan.resolveUrl(resource, cdk, artifact.version, artifact.size, artifact.sha256)?.let { url = it }
+            mirrorChyan.resolveUrl(resource, cdk, artifact.version, artifact.size, artifact.sha256)?.let {
+                url = it
+                accelerated = true
+            }
         }
-        return downloader.download(url, artifact.sha256, artifact.size)
+        // Mirror 酱 CDN 按连接限速，多线程分段才有意义；CNB/GitHub 维持单流。
+        // The MirrorChyan CDN throttles per connection, so only its direct links go
+        // multi-connection; CNB and GitHub stay single-stream.
+        return downloader.download(url, artifact.sha256, artifact.size, accelerated)
     }
 
     /** 查一次清单并落判断结果；不装任何东西。 */
