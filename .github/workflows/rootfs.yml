@@ -40,10 +40,10 @@ permissions:
 concurrency:
   # 以分支区隔构建组：测试分支构建不应被 main 上长时间运行的发布任务串行阻塞。
   # Per-branch group so a test-branch build is not serialized behind a long main publish.
-  # -v2 后缀用于绕开一次 runner 层卡死且拒不响应取消的僵尸 run（旧组名被其占住）。
-  # The -v2 suffix sidesteps a zombie run wedged at the runner level that ignores
-  # cancellation and holds the previous group name.
-  group: azurpilot-android-update-${{ github.ref_name }}-v2
+  # -v3 后缀：CNB 同步挂死的僵尸 run 占住了 v2 组名，换名绕开（v1 同理）。
+  # The -v3 suffix sidesteps zombie runs wedged in CNB mirroring that hold the
+  # previous group names (v1 had the same fate).
+  group: azurpilot-android-update-${{ github.ref_name }}-v3
   # 运行时构建可能超过一小时；后续计划任务不能取消正在进行的构建。
   cancel-in-progress: false
 
