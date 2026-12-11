@@ -57,30 +57,19 @@ if [[ ! -s $BASE_ARCHIVE ]] || ! echo "${BASE_LAYER#sha256:}  $BASE_ARCHIVE" | s
         curl -fL --retry 3 "$AZURPILOT_BASE_URL" -o "$BASE_ARCHIVE.part"
     else
         # Docker Hub 只做匿名 token 换取与按摘要取 blob，不解析 tag，因此与 registry 排序无关。
-        # Docker Hub is only used for an anonymous token and a digest-addressed blob read,
-        # so no tag resolution is involved.
-        python3 - "$BASE_LAYER" "$BASE_ARCHIVE.part" <<'PY'
-import json
-import sys
-import urllib.request
-
-layer, target = sys.argv[1], sys.argv[2]
-token_url = ('https://auth.docker.io/token?service=registry.docker.io'
-             '&scope=repository:library/debian:pull')
-with urllib.request.urlopen(token_url, timeout=60) as response:
-    token = json.load(response)['token']
-request = urllib.request.Request(f'https://registry-1.docker.io/v2/library/debian/blobs/{layer}')
-request.add_header('Authorization', f'Bearer {token}')
-written = 0
-with urllib.request.urlopen(request, timeout=300) as response, open(target, 'wb') as stream:
-    while True:
-        chunk = response.read(256 * 1024)
-        if not chunk:
-            break
-        stream.write(chunk)
-        written += len(chunk)
-print(f'deb 基座层下载完成：{written} 字节')
-PY
+        # 用 curl 而非 urllib：urllib 跟随跨域 302 到 CDN 时会丢 Authorization 头且无重试，
+        # 偶发 400；curl 原生处理重定向并可重试，内容仍由下方 sha256sum 按摘要校验兜底。
+        # Docker Hub is only used for an anonymous token and a digest-addressed blob
+        # read, so no tag resolution is involved. curl follows the cross-origin
+        # redirect to the CDN and retries (urllib drops the header mid-redirect and
+        # gives spurious 400s); the digest check below stays the source of truth.
+        token="$(curl -fsSL --retry 3 \
+            'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/debian:pull' \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+        curl -fL --retry 3 --retry-all-errors \
+            -H "Authorization: Bearer $token" \
+            "https://registry-1.docker.io/v2/library/debian/blobs/${BASE_LAYER#sha256:}" \
+            -o "$BASE_ARCHIVE.part"
     fi
     echo "${BASE_LAYER#sha256:}  $BASE_ARCHIVE.part" | sha256sum -c -
     mv "$BASE_ARCHIVE.part" "$BASE_ARCHIVE"
