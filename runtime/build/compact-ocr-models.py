@@ -42,7 +42,9 @@ def compact(root, manifest):
 
     folders = [install / 'bin/ocr_models', install / 'bin/cnocr_models']
     for venv in [install / '.venv', root / 'opt/azurpilot-venv']:
-        folders.extend(venv.glob('lib/python*/site-packages/rapidocr/models'))
+        for site in venv.glob('lib/python*/site-packages'):
+            # ONNX Runtime ships sample models that the Android runtime never uses.
+            folders.extend([site / 'rapidocr/models', site / 'onnxruntime/datasets'])
 
     retired = []
     for folder in folders:

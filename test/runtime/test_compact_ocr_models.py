@@ -50,6 +50,19 @@ class CompactOcrAndPrepareTest(unittest.TestCase):
             self.assertEqual(contract['format'], 1)
             self.assertEqual(contract['inference'], 'kserve-v2')
 
+    def test_removes_onnxruntime_examples_in_both_venv_layouts(self):
+        for layout in ('opt/azurpilot/.venv', 'opt/azurpilot-venv'):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                manifest, _ = self.fixture(root)
+                datasets = root / layout / 'lib/python3.14/site-packages/onnxruntime/datasets'
+                datasets.mkdir(parents=True)
+                (datasets / '__init__.py').touch()
+                for name in ('logreg_iris.onnx', 'mul_1.onnx', 'sigmoid.onnx'):
+                    (datasets / name).write_bytes(b'example')
+                compact_ocr.compact(root, manifest)
+                self.assertEqual(list(datasets.iterdir()), [datasets / '__init__.py'])
+
     def test_changed_active_model_fails_before_deletion(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
