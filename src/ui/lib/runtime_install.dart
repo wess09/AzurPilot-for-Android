@@ -106,16 +106,7 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
     try {
       // 先停掉可能卡在启动中的会话，避免新旧进程互相抢占。
       await widget.host.command('stopRuntime');
-      // 后端直接回传刚查完的结果，绕开经 250ms 采样才到 UI 的陈旧状态。
-      // The backend returns the fresh verdict, bypassing the throttled state push.
-      final response = await widget.host.call('checkUpdates');
-      final updates = response is Map
-          ? Map<String, dynamic>.from(response)
-          : dataMap(widget.host.state['updates']);
-      if ('${updates['error'] ?? ''}'.trim().isNotEmpty) return;
-      await widget.host.command(
-        updates['runtime'] != null ? 'updateRuntime' : 'installRuntime',
-      );
+      await widget.host.command('installRuntime');
       if (widget.host.state['installed'] == true) {
         try {
           await widget.host.call('startRuntime');
@@ -125,7 +116,7 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
         }
       }
     } catch (_) {
-      // 检查失败已由 Host.failure 横幅呈现，不升级为全局崩溃弹窗。
+      // 重装失败由 Host.failure 横幅呈现。
     } finally {
       if (mounted) setState(() => _reinstalling = false);
     }

@@ -28,7 +28,11 @@ extensions.configure<ApplicationExtension> {
         aidl.directories.add(repositoryRoot.resolve("src/core/aidl").path)
         jniLibs.directories.add(repositoryRoot.resolve("src/core/runtime/proot-libs").path)
     }
-    sourceSets.getByName("test").kotlin.directories.apply { clear(); add(repositoryRoot.resolve("test/coredevice/unit").path) }
+    sourceSets.getByName("test").kotlin.directories.apply {
+        clear()
+        add(repositoryRoot.resolve("test/coredevice/unit").path)
+        add(repositoryRoot.resolve("test/core/update").path)
+    }
     sourceSets.getByName("androidTest").apply {
         kotlin.directories.apply { clear(); add(repositoryRoot.resolve("test/android/device").path) }
         manifest.srcFile(repositoryRoot.resolve("test/android/AndroidManifest.xml"))

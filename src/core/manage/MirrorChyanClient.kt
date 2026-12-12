@@ -4,7 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.*
-import okhttp3.HttpUrl
+import okhttp3.CacheControl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -31,14 +31,6 @@ enum class MirrorChyanResource(internal val rid: String, internal val os: String
     }
 }
 
-/** 运行环境版本名兼容旧命名与哈希后缀命名；应用包只看去掉 v 前缀后的版本号。 */
-internal fun MirrorChyanResource.matchesVersion(candidate: String?, expected: String, checksum: String): Boolean =
-    if (os == "android") {
-        candidate?.removePrefix("v") == expected.removePrefix("v")
-    } else {
-        candidate == expected || candidate == "$expected-${checksum.take(16).lowercase()}"
-    }
-
 private data class MirrorChyanPayload(
     val version: String? = null,
     private val url: String? = null,
@@ -46,19 +38,20 @@ private data class MirrorChyanPayload(
     private val filesize: Long? = null,
     private val updateType: String? = null,
 ) {
-    /** 链接必须满足：HTTPS、无内嵌凭据、整包、大小与摘要都和清单一致。 */
-    fun matchingUrl(resource: MirrorChyanResource, version: String, size: Long, checksum: String): HttpUrl? =
-        url?.toHttpUrlOrNull()?.takeIf {
-            it.isHttps && it.username.isEmpty() && it.password.isEmpty() &&
-                updateType == "full" && resource.matchesVersion(this.version, version, checksum) &&
-                filesize == size && sha256.equals(checksum, ignoreCase = true)
+    fun fullArtifact(): Artifact {
+        val link = url?.toHttpUrlOrNull()
+        check(link != null && link.isHttps && link.username.isEmpty() && link.password.isEmpty()) {
+            "Mirror酱未返回有效下载链接"
         }
+        check(updateType == "full" && !version.isNullOrBlank() && filesize != null && filesize > 0 &&
+            sha256 != null && sha256.matches(Regex("[a-fA-F0-9]{64}"))) {
+            "Mirror酱未返回完整的安装包校验信息"
+        }
+        return Artifact(version, link.toString(), sha256, filesize)
+    }
 }
 
-/**
- * 镜像酱只当加速直链用：给兑换码换指定版本的高速链接，任何失败都返回空，
- * 由发布清单直链兜底；不参与版本判断，也不对外暴露错误细节。
- */
+/** 检查版本不携带 CDK，下载时用一次带 CDK 的请求取得整包信息。 */
 class MirrorChyanClient(
     private val http: OkHttpClient = OkHttpClient.Builder()
         .callTimeout(5, TimeUnit.SECONDS)
@@ -68,22 +61,11 @@ class MirrorChyanClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** 换取指定版本的加速直链；任何一步失败都返回空。 */
-    suspend fun resolveUrl(
-        resource: MirrorChyanResource,
-        cdk: String,
-        expectedVersion: String,
-        expectedSize: Long,
-        expectedSha256: String,
-    ): String? = withContext(Dispatchers.IO) {
-        if (cdk.isBlank()) return@withContext null
-        val latest = fetch(resource, null)
-        if (latest.code != 0 || !resource.matchesVersion(latest.data?.version, expectedVersion, expectedSha256)) {
-            return@withContext null
-        }
-        val signed = fetch(resource, cdk)
-        if (signed.code != 0) return@withContext null
-        signed.data?.matchingUrl(resource, expectedVersion, expectedSize, expectedSha256)?.toString()
+    suspend fun downloadArtifact(resource: MirrorChyanResource, cdk: String): Artifact = withContext(Dispatchers.IO) {
+        require(cdk.isNotBlank()) { "请先设置 Mirror酱 CDK" }
+        val response = fetch(resource, cdk.trim())
+        check(response.code == 0 && response.data != null) { "Mirror酱获取下载信息失败（${response.code}）" }
+        response.data.fullArtifact()
     }
 
     /** 无兑换码查版本；失败直接报告，不转用其他更新检查渠道。 */
@@ -108,7 +90,7 @@ class MirrorChyanClient(
                 addQueryParameter("user_agent", "AzurPilotAndroid")
             }
             .build()
-        val request = Request.Builder().url(url).header("User-Agent", "AzurPilotAndroid").build()
+        val request = Request.Builder().url(url).cacheControl(CacheControl.FORCE_NETWORK).header("User-Agent", "AzurPilotAndroid").build()
         return try {
             http.newCall(request).execute().use { response ->
                 val body = response.body.string()

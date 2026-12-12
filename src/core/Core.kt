@@ -305,7 +305,7 @@ class Core(
             "installRuntime" -> {
                 operationMutex.withLock {
                     requireLocal()
-                    updates.updateRuntime(serviceEnvironment(), allowCheck = true)
+                    updates.updateRuntime(serviceEnvironment(), reinstall = true)
                 }
                 if (manager.installer.installed) runCatching { startLocalRuntime() }
             }

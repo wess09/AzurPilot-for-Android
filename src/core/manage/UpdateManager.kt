@@ -22,8 +22,22 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.*
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+internal suspend fun resolveDownload(
+    resource: MirrorChyanResource,
+    config: HostConfiguration,
+    mirrorChyan: MirrorChyanClient,
+    readCatalog: suspend () -> ReleaseCatalog,
+): Artifact {
+    if (config.mirrorChyanEnabled) return mirrorChyan.downloadArtifact(resource, config.mirrorChyanCdk)
+    val catalog = readCatalog()
+    val target = if (resource.os == "android") catalog.app else catalog.runtime
+    val source = ReleaseUrls.source(config.mirrorId, config.customMirror)
+    return target.copy(url = ReleaseUrls.selected(target.url, source))
+}
 
 /** 更新流水线的可见状态；阶段由流水线自己汇报，界面不自行推断。 */
 data class UpdateState(
@@ -72,32 +86,17 @@ class UpdateManager(
 
     private suspend fun readCatalog(config: HostConfiguration, abi: String): ReleaseCatalog = withContext(Dispatchers.IO) {
         val url = ReleaseUrls.indexUrl(config.mirrorId, config.customMirror)
-        indexClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+        indexClient.newCall(Request.Builder().url(url).cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { response ->
             check(response.isSuccessful) { "发布清单读取失败：HTTP ${response.code}" }
             ReleaseCatalog.parse(Json.parseToJsonElement(response.body.string()).jsonObject, abi, config.releaseSource)
         }
     }
 
-    private fun resolveChannelUrl(url: String, config: HostConfiguration): String =
-        ReleaseUrls.selected(url, ReleaseUrls.source(config.mirrorId, config.customMirror))
-
-    /** 单一下载路径：Mirror酱能给直链就用，否则回落清单直链；统一单连接下载并校验。 */
-    private suspend fun downloadArtifact(artifact: Artifact, resource: MirrorChyanResource, config: HostConfiguration): File {
+    /** 界面中的检查结果只用于展示，每次下载都重新获取所选源的整包信息。 */
+    private suspend fun downloadTarget(resource: MirrorChyanResource, abi: String): Artifact {
         _state.value = _state.value.copy(phase = UpdateState.PHASE_DOWNLOADING)
-        // Mirror酱的无 CDK 查询仅提供版本；下载时才读取所选下载源的校验材料。
-        val catalog = readCatalog(config, preferredAbi())
-        val verified = if (resource.os == "android") catalog.app else catalog.runtime
-        check(resource.matchesVersion(artifact.version, verified.version, verified.sha256)) {
-            "下载源版本与 Mirror酱不一致，请稍后重试或切换下载源"
-        }
-        var url = resolveChannelUrl(verified.url, config)
-        val cdk = config.mirrorChyanCdk.trim()
-        if (config.mirrorChyanEnabled && cdk.isNotEmpty()) {
-            mirrorChyan.resolveUrl(resource, cdk, verified.version, verified.size, verified.sha256)?.let {
-                url = it
-            }
-        }
-        return downloader.download(url, verified.sha256, verified.size)
+        val config = preferences.state.value
+        return resolveDownload(resource, config, mirrorChyan) { readCatalog(config, abi) }
     }
 
     /** 通过 Mirror酱查询版本并保存判断结果；不装任何东西。 */
@@ -150,16 +149,21 @@ class UpdateManager(
     }
 
     /** 整包更新；首次安装走同一条路径（探活失败回滚，无旧版本时保留新装）。 */
-    suspend fun updateRuntime(serviceEnvironment: Map<String, String>, allowCheck: Boolean = false) = transaction {
-        var artifact = state.value.runtime
-        if (artifact == null && allowCheck) { checkInner(); artifact = state.value.runtime }
-        val target = requireNotNull(artifact) { "没有可用的运行环境更新" }
-        val config = preferences.state.value
-        val archive = downloadArtifact(target, MirrorChyanResource.runtime(preferredAbi()), config)
+    suspend fun updateRuntime(serviceEnvironment: Map<String, String>, reinstall: Boolean = false) = transaction {
+        val abi = preferredAbi()
+        val target = downloadTarget(MirrorChyanResource.runtime(abi), abi)
+        val installed = withContext(Dispatchers.IO) { runtime.installer.installedVersion() }
+        val next = RuntimeVersion.parse(target.version)
+        check(next != null && next.abi == abi) { "下载源的运行环境版本或架构无效" }
+        check(!runtime.installer.installed || runtimeUpdateNeeded(installed, target.version) ||
+            (reinstall && RuntimeVersion.parse(installed) == next)) {
+            "当前下载源暂未提供更新的运行环境"
+        }
+        val archive = downloader.download(target.url, target.sha256, target.size)
         _state.value = _state.value.copy(phase = UpdateState.PHASE_UNPACKING)
         try {
             runtime.update(target.version, archive, serviceEnvironment)
-            _state.value = state.value.copy(runtime = null)
+            _state.value = state.value.copy(runtime = null, runtimeCheck = RuntimeUpdateCheck(installedVersion = target.version))
         } finally { archive.delete() }
     }
 
@@ -170,10 +174,10 @@ class UpdateManager(
             openInstallPermissionSettings()
             error("请先授予「安装未知应用」权限后重试")
         }
-        val artifact = requireNotNull(state.value.app) { "没有可用的应用更新" }
+        val abi = preferredAbi()
+        val target = downloadTarget(MirrorChyanResource.updateApk(abi), abi)
         notifier.cancel()
-        val config = preferences.state.value
-        val archive = downloadArtifact(artifact, MirrorChyanResource.updateApk(Build.SUPPORTED_ABIS.firstOrNull()), config)
+        val archive = downloader.download(target.url, target.sha256, target.size)
         _state.value = _state.value.copy(phase = UpdateState.PHASE_INSTALLING)
         withContext(Dispatchers.IO) {
             val packageInfo = requireNotNull(

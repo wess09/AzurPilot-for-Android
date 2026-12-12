@@ -627,15 +627,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.tap(find.text('下载最新版重装'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(
-      commands,
-      containsAllInOrder([
-        'stopRuntime',
-        'checkUpdates',
-        'installRuntime',
-        'startRuntime',
-      ]),
-    );
+    expect(commands, isNot(contains('checkUpdates')));
+    expect(commands, containsAllInOrder(['stopRuntime', 'installRuntime', 'startRuntime']));
   });
 
   testWidgets('a pressed button can go busy without corrupting the widget tree', (
