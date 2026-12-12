@@ -19,6 +19,20 @@ DATETIME_PATTERN = re.compile(r'^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.
 
 _SCHEMA_CACHE: Optional[dict[str, Any]] = None
 
+ANDROID_BACKEND = 'azurpilot_android'
+ANDROID_BACKEND_FIELDS = frozenset({'Serial', 'ScreenshotMethod', 'ControlMethod'})
+
+
+def normalize_backend_name(value: Any) -> Any:
+    """将旧版 `azurpilot-android`（连字符/大小写/空白）统一为 `azurpilot_android`。
+
+    Upstream compares Serial/ScreenshotMethod/ControlMethod with exact `== 'azurpilot_android'`,
+    so legacy spellings (hyphen, case, whitespace) must be canonicalized or the backend is not matched.
+    """
+    if isinstance(value, str) and value.strip().lower().replace('-', '_') == ANDROID_BACKEND:
+        return ANDROID_BACKEND
+    return value
+
 
 def _load_schema(module) -> Optional[dict[str, Any]]:
     """加载上游 args.json 字典；失败时返回 None。 / Loads upstream args.json or returns None."""
@@ -50,6 +64,8 @@ def _sanitize_value(path: str, value: Any, schema: Optional[dict[str, Any]]) -> 
         return value
 
     parts = path.split('.')
+    if len(parts) == 3 and parts[1] == 'Emulator' and parts[2] in ANDROID_BACKEND_FIELDS:
+        value = normalize_backend_name(value)
     field_def = None
     if schema and len(parts) == 3:
         task, group, arg = parts

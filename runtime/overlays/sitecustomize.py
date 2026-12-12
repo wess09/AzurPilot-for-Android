@@ -33,6 +33,10 @@ if os.environ.get("AZURPILOT_ANDROID") == "1":
 
     install_capture()
 
+    from android_touch import install as install_touch
+
+    install_touch()
+
     try:
         from android_ntp import install as install_ntp
 

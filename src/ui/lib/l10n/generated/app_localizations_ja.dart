@@ -334,9 +334,6 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get runtimeInstallBundled => 'インストールパッケージ同梱の Runtime を展開中（ダウンロード不要）';
-
-  @override
   String get runtimeInstallDone => 'インストール完了';
 
   @override
@@ -474,14 +471,52 @@ class AppLocalizationsJa extends AppLocalizations {
   String get deleteInstance => 'インスタンスを削除';
 
   @override
-  String get importConfig => '設定をインポート/整理';
+  String get importConfig => '設定をインポート';
+
+  @override
+  String get importInvalidJson =>
+      '無効な設定ファイルです。有効な AzurPilot JSON 設定ファイルを選択してください';
+
+  @override
+  String get importDisclaimerTitle => '免責事項';
+
+  @override
+  String get importDisclaimerBody =>
+      '設定をインポートすると一部の項目が自動上書きされ、バージョンや端末の違いにより不具合が生じる場合があります。アプリ内での手動設定を推奨します。続行しますか？';
+
+  @override
+  String get continueImport => 'インポートを続行';
+
+  @override
+  String get resetConfig => '設定をリセット';
+
+  @override
+  String get resetConfigConfirm => '現在の設定をデフォルトに戻しますか？';
+
+  @override
+  String resetConfigDone(int count) {
+    return '$count 件の設定をリセットしました';
+  }
+
+  @override
+  String exportedConfigFile(String name) {
+    return '設定ファイルを書き出しました: $name';
+  }
 
   @override
   String get exportConfig => '設定 JSON を書き出し';
 
   @override
   String get importHint =>
-      'AzurPilot(デスクトップ版を含む)の JSON 設定を貼り付けると、日時・数値レンジ・Android コントローラー設定を自動的に整形します。';
+      'AzurPilot(デスクトップ版を含む)の JSON 設定ファイルを選択すると(ファイルのみ対応、手入力不可)、日時・数値レンジを自動整形し、モバイル非対応の設定を除外します。';
+
+  @override
+  String get importPickFile => '設定ファイルを選択';
+
+  @override
+  String importSelectedFile(String name) {
+    return '選択したファイル: $name';
+  }
 
   @override
   String get importPatchCurrent => '整形して現在のインスタンスに適用';
@@ -577,7 +612,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get manageLicensesAbout => 'ライセンスと情報';
 
   @override
-  String get testSampleOcr => 'サンプル画像でテスト (sample.png)';
+  String get testSampleOcr => 'テスト';
 
   @override
   String get ocrHardwareAcceleration => 'ハードウェア加速度を試す';
@@ -743,6 +778,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get statusNotRunning => '停止中';
 
   @override
+  String get privilegeRequiredChip => '未認証';
+
+  @override
+  String get privilegeRequiredHint => 'Shizuku などの特権が未設定です。タップして設定';
+
+  @override
   String get statusUpdating => '更新中';
 
   @override
@@ -796,10 +837,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get invalidPairState => 'AzurPilot が無効なペアリング状態を返しました';
 
   @override
-  String get saveApPassword => 'AP アクセスパスワードを保存';
+  String get saveApPassword => 'パスワード設定';
 
   @override
-  String get apPasswordHint => 'AzurPilot アクセスパスワード(空欄で現状維持)';
+  String get apPasswordHint => '新しいパスワードを入力';
 
   @override
   String get passwordSavedRestart => 'パスワードを保存しました。この AzurPilot の再起動後に有効になります。';
@@ -814,6 +855,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String cfCurrentState(String state) {
     return '現在の状態:$state';
   }
+
+  @override
+  String get lanAccess => 'LAN アクセス';
+
+  @override
+  String get lanAccessHint =>
+      '同じネットワークの端末からパスワードで WebUI にアクセスできます。実行環境の再起動後に反映されます。';
 
   @override
   String get cfRemoteAccess => 'Cloudflare リモートアクセス';
@@ -874,7 +922,34 @@ class AppLocalizationsJa extends AppLocalizations {
   String get opFailedCheckAdb => '操作に失敗しました。無線デバッグ設定を確認してください。';
 
   @override
-  String get embeddedShizukuTitle => '内蔵 Shizuku';
+  String get embeddedShizukuTitle => '権限管理';
+
+  @override
+  String get privilegeBackendTitle => '特権バックエンド';
+
+  @override
+  String get startLabel => '起動';
+
+  @override
+  String get openDeveloperOptions => '開発者向けオプションを開く';
+
+  @override
+  String get oneTapPair => 'ワンタップペアリング';
+
+  @override
+  String get pcAdbAuthTitle => 'PC ADB 認証';
+
+  @override
+  String get copyAdbCommand => 'コピー';
+
+  @override
+  String get copiedAdbCommand => 'PC 認証コマンドをコピーしました';
+
+  @override
+  String get authorizeRoot => 'Root を認証';
+
+  @override
+  String get rootGrantedLabel => 'Root 認証済み';
 
   @override
   String get connectingShort => '接続中';
@@ -1101,10 +1176,17 @@ class AppLocalizationsJa extends AppLocalizations {
   String get theme => 'テーマ';
 
   @override
-  String get virtualDisplaySection => '仮想ディスプレイと表示';
+  String get virtualDisplaySection => '操作モード';
 
   @override
-  String get keepAliveSection => 'バックグラウンドと常駐';
+  String get keepAliveSection => 'セキュリティと動作';
+
+  @override
+  String get extrasSection => '追加機能';
+
+  @override
+  String get primaryScreen720pHint =>
+      'メイン画面モードを使用するには、メイン画面の解像度を 720P に設定する必要があります';
 
   @override
   String get updatesMirrorsSection => 'ソフトウェア更新';
@@ -1261,6 +1343,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get updateRuntime => 'Runtime を更新';
+
+  @override
+  String get updateNetworkError =>
+      'ネットワーク接続に失敗しました。通信環境を確認するか、ダウンロード元を切り替えて再試行してください。';
 
   @override
   String get runtimeUpdatePrompt => '新しい Runtime があります。今すぐ更新しますか？';
@@ -1505,6 +1591,11 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String sanitizedApplied(int changes, int batches) {
     return '$changes 件の変更を適用しました($batches バッチ)';
+  }
+
+  @override
+  String sanitizedAppliedWithRemoved(int changes, int batches, int removed) {
+    return '$changes 件の変更を適用し($batches バッチ)、非対応の $removed 項目を除外しました';
   }
 
   @override

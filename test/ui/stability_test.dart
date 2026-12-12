@@ -9,7 +9,9 @@ import 'package:azurpilot_ui/press_buttons.dart';
 import 'package:azurpilot_ui/recovery.dart';
 import 'package:azurpilot_ui/runtime_install.dart';
 import 'package:azurpilot_ui/embedded_shizuku.dart';
+import 'package:azurpilot_ui/words.dart';
 import 'package:flutter/services.dart';
+import 'package:azurpilot_ui/safe_prism_app.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart' as p;
@@ -73,10 +75,13 @@ void main() {
     });
     await tester.binding.setSurfaceSize(const Size(800, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(p.PrismApp(
+    await tester.pumpWidget(SafePrismApp(
       theme: lightTheme,
       locale: const Locale('zh'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: [
+        ...AppLocalizations.localizationsDelegates,
+        const WordsDelegate(),
+      ],
       supportedLocales: AppLocalizations.supportedLocales,
       builder: (context, child) => p.ViewScope(
         size: MediaQuery.sizeOf(context), isMobile: true, child: child!,
@@ -84,22 +89,31 @@ void main() {
       home: EmbeddedShizukuPage(host: host),
     ));
     await tester.pumpAndSettle();
-    final fields = find.byType(p.TextFormField);
-    await tester.enterText(fields.at(0), '39001');
-    await tester.enterText(fields.at(1), '123456');
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('配对并启动'));
-    await tester.pumpAndSettle();
-    final pair = calls.singleWhere((call) => call.method == 'pairAdb');
-    expect(jsonDecode(pair.arguments as String)['port'], 39001);
-    expect(jsonDecode(pair.arguments as String)['code'], '123456');
-    expect(tester.widget<p.TextFormField>(fields.at(1)).controller!.text, isEmpty);
-    await tester.tap(find.text('启动 / 离线重连'));
+    expect(find.text('打开开发者选项'), findsOneWidget);
+    expect(
+      find.text(
+        'adb shell sh /storage/emulated/0/Android/data/com.azurpilot.ghio/files/start.sh',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('启动'));
     await tester.pumpAndSettle();
     expect(calls.any((call) => call.method == 'activateAdb'), isTrue);
-    await tester.tap(find.text('通知栏快捷配对'));
+    await tester.tap(find.text('一键配对'));
     await tester.pumpAndSettle();
     expect(calls.any((call) => call.method == 'startAdbPairingNotification'), isTrue);
+    await tester.tap(find.text('特权后端').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Root').last);
+    await tester.pumpAndSettle();
+    expect(
+      calls.any(
+        (call) =>
+            call.method == 'setBackend' &&
+            jsonDecode(call.arguments as String)['backend'] == 'ROOT',
+      ),
+      isTrue,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     host.dispose();
   });
@@ -134,7 +148,10 @@ void main() {
       p.PrismApp(
         theme: lightTheme,
         locale: const Locale('zh'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: [
+        ...AppLocalizations.localizationsDelegates,
+        const WordsDelegate(),
+      ],
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => p.ViewScope(
           size: MediaQuery.sizeOf(context),
@@ -190,7 +207,10 @@ void main() {
       p.PrismApp(
         theme: lightTheme,
         locale: const Locale('zh'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: [
+        ...AppLocalizations.localizationsDelegates,
+        const WordsDelegate(),
+      ],
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => p.ViewScope(
           size: MediaQuery.sizeOf(context),
@@ -240,7 +260,10 @@ void main() {
       p.PrismApp(
         theme: lightTheme,
         locale: const Locale('zh'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: [
+        ...AppLocalizations.localizationsDelegates,
+        const WordsDelegate(),
+      ],
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => p.ViewScope(
           size: MediaQuery.sizeOf(context),
@@ -278,7 +301,10 @@ void main() {
       p.PrismApp(
         theme: lightTheme,
         locale: const Locale('zh'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: [
+        ...AppLocalizations.localizationsDelegates,
+        const WordsDelegate(),
+      ],
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => p.ViewScope(
           size: MediaQuery.sizeOf(context),
@@ -338,7 +364,10 @@ void main() {
       p.PrismApp(
         theme: lightTheme,
         locale: const Locale('zh'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: [
+        ...AppLocalizations.localizationsDelegates,
+        const WordsDelegate(),
+      ],
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => p.ViewScope(
           size: MediaQuery.sizeOf(context),
@@ -384,7 +413,10 @@ void main() {
       p.PrismApp(
         theme: lightTheme,
         locale: const Locale('zh'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: [
+        ...AppLocalizations.localizationsDelegates,
+        const WordsDelegate(),
+      ],
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => p.ViewScope(
           size: MediaQuery.sizeOf(context),
@@ -451,7 +483,7 @@ void main() {
 
     // 已有可用更新时，行内按钮直接更新。
     // Once an update is known, the row itself applies it.
-    await tester.tap(find.text('更新 Runtime'));
+    await tester.tap(find.text('更新运行环境'));
     await tester.pumpAndSettle();
     expect(commands, contains('updateRuntime'));
   });

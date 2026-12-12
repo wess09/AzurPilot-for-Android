@@ -1,30 +1,47 @@
 #!/usr/bin/env python3
-"""校验 APK 的 MNN 模型、桥接库与 Runtime overlay。
+"""校验 APK 与 Runtime 归档的 OCR 模型、桥接库与 Runtime overlay。
 
-Verifies the APK's MNN models, native bridge, and runtime overlays.
+Verifies OCR models, native bridges, and runtime overlays for the APK and runtime archive.
+
+两种形态：默认校验纯净 APK（不得内置权重与 rootfs）；--runtime 校验合并分发的
+Runtime 归档（ocr-models/ 必须与 APK 侧 manifest.json 完全一致）。
+
+Two modes: by default verifies the pure APK (no weights and no rootfs may be bundled);
+--runtime verifies the merged runtime archive (ocr-models/ must match the APK-side
+manifest.json exactly).
 """
 
 import argparse
 import hashlib
 import json
 from pathlib import Path
+import tarfile
 import zipfile
 
+REQUIRED_APK_ASSETS = {
+    "assets/ocr/test/sample.png",
+    "assets/ocr/upstream-LICENSE.txt",
+    "assets/overlays/android_host.py",
+    "assets/overlays/sitecustomize.py",
+}
 
-def verify(archive):
-    """按模型清单检查每个文件，并逐 ABI 核对 JNI 库。 / Checks manifest entries and JNI libraries for every packaged ABI."""
-    names = set(archive.namelist())
-    manifest = json.loads(archive.read("assets/ocr/manifest.json"))
+
+def verify_manifest(manifest):
+    """校验模型清单结构。 / Validates the model manifest structure."""
     if manifest.get("version") != 2 or len(manifest.get("models", [])) != 6:
         raise ValueError("Expected the six model descriptors in OCR manifest format 2")
-    if any(name.startswith("assets/ocr/") and name.endswith(".onnx") for name in names):
-        raise ValueError("Original ONNX weights must not be bundled")
-    for model in manifest["models"]:
-        conversion = model["mnn"]
-        with archive.open("assets/ocr/" + conversion["asset"]) as stream:
-            actual = hashlib.file_digest(stream, "sha256").hexdigest()
-        if actual != conversion["sha256"]:
-            raise ValueError(f"OCR model checksum mismatch: {conversion['asset']}")
+
+
+def verify_apk(archive):
+    """纯净 APK：manifest 在包内、权重与 rootfs 一律不得内置。 / Pure APK: manifest present, weights and rootfs must be absent."""
+    names = set(archive.namelist())
+    manifest = json.loads(archive.read("assets/ocr/manifest.json"))
+    verify_manifest(manifest)
+    bundled = [name for name in names
+               if (name.startswith("assets/ocr/") and name.endswith((".onnx", ".mnn")))
+               or name.startswith("assets/rootfs/")]
+    if bundled:
+        raise ValueError(f"Pure APK must not bundle model weights or runtime archives: {sorted(bundled)}")
 
     abis = {name.split("/")[1] for name in names if name.startswith("lib/") and name.endswith(".so")}
     if not abis or abis - {"arm64-v8a", "x86_64"}:
@@ -35,24 +52,58 @@ def verify(archive):
         if missing:
             raise ValueError(f"Missing native libraries: {sorted(missing)}")
 
-    required_assets = {
-        "assets/ocr/test/sample.png",
-        "assets/ocr/upstream-LICENSE.txt",
-        "assets/overlays/android_host.py",
-        "assets/overlays/sitecustomize.py",
-    }
-    if missing := required_assets - names:
+    if missing := REQUIRED_APK_ASSETS - names:
         raise ValueError(f"Missing runtime assets: {sorted(missing)}")
 
 
+def verify_runtime_archive(archive_path, manifest_path):
+    """合并归档：ocr-models/ 与 APK 侧 manifest.json 的 sha256 逐一对应。 / Merged archive: ocr-models/ entries must match the APK-side manifest.json."""
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    verify_manifest(manifest)
+    expected = {"ocr-models/manifest.json"}
+    with tarfile.open(archive_path) as bundle:
+        names = set(bundle.getnames())
+        for model in manifest["models"]:
+            asset = model["mnn"]["asset"]
+            entry = f"ocr-models/{asset}"
+            expected.add(entry)
+            if entry not in names:
+                raise ValueError(f"Missing merged OCR model: {entry}")
+            digest = hashlib.sha256()
+            with bundle.extractfile(entry) as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            if digest.hexdigest() != model["mnn"]["sha256"]:
+                raise ValueError(f"OCR model checksum mismatch: {entry}")
+        if bundle.extractfile("ocr-models/manifest.json").read() != manifest_path.read_bytes():
+            raise ValueError("Merged manifest copy does not match the APK-side manifest")
+    weights = [name for name in names
+               if name.endswith((".onnx", ".bin", ".param", ".params"))
+               and not name.startswith("ocr-models/")]
+    if weights:
+        raise ValueError(f"Raw OCR weights must stay retired outside ocr-models/: {sorted(weights)[:5]}")
+
+
 def main():
-    """校验命令行指定的 APK。 / Verifies APKs specified on the command line."""
+    """校验命令行指定的 APK 或 Runtime 归档。 / Verifies APKs or a runtime archive given on the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("apks", nargs="+", type=Path)
-    for path in parser.parse_args().apks:
+    parser.add_argument("apks", nargs="*", type=Path)
+    parser.add_argument("--runtime", type=Path, help="merged rootfs archive to verify")
+    parser.add_argument("--manifest", type=Path,
+                        help="APK-side manifest.json used to verify --runtime")
+    args = parser.parse_args()
+    if args.runtime is not None:
+        if args.apks or args.manifest is None:
+            parser.error("--runtime requires --manifest and no APK arguments")
+        verify_runtime_archive(args.runtime, args.manifest)
+        print(f"Merged OCR models verified: {args.runtime.name}")
+        return
+    if not args.apks:
+        parser.error("provide APK paths or --runtime with --manifest")
+    for path in args.apks:
         with zipfile.ZipFile(path) as archive:
-            verify(archive)
-        print(f"OCR assets verified: {path.name}")
+            verify_apk(archive)
+        print(f"Pure APK assets verified: {path.name}")
 
 
 if __name__ == "__main__":

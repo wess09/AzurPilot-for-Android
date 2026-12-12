@@ -144,6 +144,7 @@ for overlay in \
     android_primary_display.py \
     android_ntp.py \
     android_app_launch.py \
+    android_touch.py \
     android_device.py \
     android_config_compat.py; do
     install -m 0644 "$REPO_ROOT/runtime/overlays/$overlay" "$VENV_SITE_PACKAGES/$overlay"
@@ -178,6 +179,16 @@ python3 "$REPO_ROOT/runtime/build/compact-ocr-models.py" "$ROOTFS_DIR" \
     "$REPO_ROOT/src/coreml/assets/ocr/manifest.json"
 rm -f "$ROOTFS_DIR/opt/azurpilot/azurpilot-ocr-gate.py"
 mkdir -p "$ROOTFS_DIR/opt/azurpilot/log"
+
+# OCR 模型与 Runtime 合并分发：APK 不再内置权重，把六个 MNN 转换文件放进归档根部
+# ocr-models/（与 opt/ 平级，避免热更 git reset --hard 触碰）；宿主安装事务内按
+# manifest.json 的 sha256 校验后复制进宿主模型库，推理不读 Runtime 目录。
+# OCR models ship merged with the runtime: the APK no longer bundles weights, so the
+# six MNN conversions go under the archive-root ocr-models/ (sibling of opt/, out of
+# reach of hot-update git resets); the host copies them into its own model store with
+# per-file sha256 verification inside the install transaction.
+python3 "$REPO_ROOT/runtime/build/stage-ocr-models.py" "$ROOTFS_DIR" \
+    "$REPO_ROOT/src/coreml/assets/ocr"
 
 SOURCE_COMMIT="$SOURCE_COMMIT" SOURCE_REPO="$SOURCE_REPO" SOURCE_BRANCH="$SOURCE_BRANCH" \
     NODE_VERSION="$NODE_VERSION" REPO_ROOT="$REPO_ROOT" \

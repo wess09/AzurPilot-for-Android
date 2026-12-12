@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -10,8 +9,10 @@ import 'package:prism_ui/shapes/shapes.dart' show MaterialShapes;
 import 'connections.dart';
 import 'dashboard_kit.dart';
 import 'data.dart';
+import 'embedded_shizuku.dart';
 import 'host.dart';
 import 'l10n.dart';
+import 'overview_labels.dart';
 import 'press_buttons.dart';
 import 'runtime_install.dart';
 import 'widgets.dart';
@@ -39,7 +40,7 @@ class _OverviewState extends State<Overview> {
   bool _loadingTranslations = false;
   bool _wasConnected = false;
   String? lastTargetIdentity;
-  String? _lastOverviewSignature;
+  List<Object?>? _lastOverviewInputs;
   final Set<String> _hiddenResources = <String>{};
   bool _syncedHiddenResources = false;
   int generation = 0;
@@ -78,23 +79,27 @@ class _OverviewState extends State<Overview> {
     super.dispose();
   }
 
-  /// 仅把影响概览渲染的字段纳入签名，避免每次宿主事件都重建整页。
-  /// Hashes only overview inputs so unrelated host events do not rebuild the page.
-  String _overviewSignature() => jsonEncode({
-    'overview': host.overview,
-    'state': {
-      for (final key in const <String>[
-        'target', 'connected', 'connection', 'runtime', 'installation',
-        'installed', 'busy', 'updates', 'runtimeError', 'instance',
-        'instances', 'name', 'localeTag', 'oobeCompleted', 'appLockEnabled',
-        'appLockSupported', 'appLockUnlocked', 'device', 'topics',
-        'hiddenResources',
+  // Host replaces decoded snapshots. Keep only the inputs painted outside
+  // LogLines. Announcement and schema requests already call setState.
+  List<Object?> _overviewInputs() {
+    final state = host.state;
+    final overview = host.overview;
+    final updates = state['updates'];
+    return [
+      host.overviewLoading,
+      host.localPrivilegeConfigured,
+      updates is Map ? updates['phase'] : null,
+      overview['status'],
+      overview['resources'],
+      overview['tasks'],
+      for (final key in const [
+        'local', 'loaded', 'connection', 'runtime', 'installation',
+        'installed', 'busy', 'runtimeError', 'instance', 'instances',
+        'name', 'hiddenResources',
       ])
-        key: host.state[key],
-    },
-    'announcement': announcement,
-    'translations': translations,
-  });
+        state[key],
+    ];
+  }
 
   void _onHostChanged() {
     if (!mounted) return;
@@ -130,11 +135,11 @@ class _OverviewState extends State<Overview> {
         loadingAnnouncement = false;
         _loadingTranslations = false;
       });
-      _lastOverviewSignature = _overviewSignature();
+      _lastOverviewInputs = _overviewInputs();
     } else {
-      final signature = _overviewSignature();
-      if (signature == _lastOverviewSignature && !reconnected) return;
-      _lastOverviewSignature = signature;
+      final inputs = _overviewInputs();
+      if (!reconnected && _sameSnapshot(inputs, _lastOverviewInputs)) return;
+      _lastOverviewInputs = inputs;
       setState(() {});
     }
 
@@ -158,11 +163,12 @@ class _OverviewState extends State<Overview> {
       final apiLang = L10n.upstreamApiLanguage(
         host.state['localeTag'] as String?,
       );
-      final res = await host.api('schema.get', {'language': apiLang});
+      final res = await host.fetchSchema(cacheKey, apiLang);
       if (mounted &&
           request == generation &&
           res is Map &&
-          res['translations'] is Map) {
+          res['translations'] is Map &&
+          (res['translations'] as Map).isNotEmpty) {
         final fullSchema = Map<String, dynamic>.from(res);
         host.schemaCache[cacheKey] = fullSchema;
         final value = Map<String, dynamic>.from(res['translations'] as Map);
@@ -197,15 +203,22 @@ class _OverviewState extends State<Overview> {
   }
 
   String _resourceLabel(Map resource) {
-    final rawName = '${resource['name'] ?? ''}'.trim();
-    final gui = translations?['Gui'];
-    final overviewI18n = gui is Map ? gui['Overview'] : null;
-    if (overviewI18n is Map && overviewI18n[rawName] != null) {
-      return '${overviewI18n[rawName]}';
+    final l10n = AppLocalizations.of(context);
+    final key = '${resource['name'] ?? ''}'.trim();
+    final local = switch (key) {
+      'CognitiveChips' || 'Chip' => l10n.resChip,
+      'Food' => l10n.resFood,
+      'FurnitureCoin' => l10n.resFurnitureCoin,
+      'GachaTicket' => l10n.resGachaTicket,
+      _ => overviewName(overviewResourceNames[key], l10n.localeName),
+    };
+    if (local != null) return local;
+    final gui = dataMap(translations?['Gui']);
+    final label = dataMap(gui['Overview'])[key] ?? resource['label'];
+    if (label is String && label.trim().isNotEmpty && label != 'name') {
+      return label.trim();
     }
-    final rawLabel = '${resource['label'] ?? ''}'.trim();
-    if (rawLabel.isNotEmpty && rawLabel != 'name') return rawLabel;
-    return rawName.isNotEmpty && rawName != 'name' ? rawName : '—';
+    return key.isNotEmpty && key != 'name' ? key : '—';
   }
 
   Future<void> _scanPairQr() async {
@@ -218,10 +231,24 @@ class _OverviewState extends State<Overview> {
 
   /// 打开运行环境下载页，安装过程与进度都在那里展示。
   /// Opens the runtime download page that owns the install progress.
-  void _openRuntimeInstall({bool autoStart = true}) {
+  void _openRuntimeInstall({bool autoStart = false}) {
     Navigator.of(context).push(
       p.CardPageRoute<void>(
         builder: (_) => RuntimeInstallPage(host: host, autoStart: autoStart),
+      ),
+    );
+  }
+
+  /// 未配置特权服务时直接跳转到对应的授权页面（Shizuku/内置 ADB 或系统无障碍设置）。
+  void _openPrivilegeSetup() {
+    final dev = dataMap(host.state['device']);
+    if ('${dev['savedMode'] ?? 'VIRTUAL_DISPLAY'}' == 'ACCESSIBILITY') {
+      unawaited(host.command('system.accessibility'));
+      return;
+    }
+    Navigator.of(context).push(
+      p.CardPageRoute<void>(
+        builder: (_) => EmbeddedShizukuPage(host: host),
       ),
     );
   }
@@ -330,20 +357,34 @@ class _OverviewState extends State<Overview> {
   }
 
   String _taskLabel(Map task) {
-    final rawName = '${task['name'] ?? ''}'.trim();
-    final taskSection = translations?['Task'];
-    if (taskSection is Map && taskSection[rawName] is Map) {
-      final name = (taskSection[rawName] as Map)['name'];
-      if (name != null && '$name'.trim().isNotEmpty) return '$name';
+    final key = '${task['name'] ?? ''}'.trim();
+    final locale = AppLocalizations.of(context).localeName;
+    final local = overviewName(overviewTaskNames[key], locale);
+    // The shared schema is requested in zh-CN. Prefer fresh Chinese task names
+    // when available, but never replace a localized name with an English ID.
+    if (locale != 'zh' && local != null) return local;
+    final section = translations?['Task'];
+    final entry = section is Map ? section[key] : null;
+    final top = translations?[key];
+    for (final name in [
+      if (entry is Map) entry['name'],
+      if (top is Map && top['_info'] is Map) top['_info']['name'],
+      task['title'],
+    ]) {
+      if (name is! String || name.trim().isEmpty || name == key) continue;
+      if (local == null || RegExp(r'[一-鿿]').hasMatch(name)) return name.trim();
     }
-    final top = translations?[rawName];
-    if (top is Map && top['_info'] is Map) {
-      final name = (top['_info'] as Map)['name'];
-      if (name != null && '$name'.trim().isNotEmpty) return '$name';
-    }
-    final rawTitle = '${task['title'] ?? ''}'.trim();
-    if (rawTitle.isNotEmpty) return rawTitle;
-    return rawName.isNotEmpty ? rawName : '—';
+    return local ?? (key.isEmpty ? '—' : key);
+  }
+
+  String _taskTime(Map task) {
+    final next = '${task['nextRun'] ?? ''}'.trim();
+    if (next.isNotEmpty) return next;
+    final state = '${task['state'] ?? ''}'.trim();
+    return overviewName(
+      overviewTaskStates[state.toLowerCase()],
+      AppLocalizations.of(context).localeName,
+    ) ?? state;
   }
 
   @override
@@ -352,7 +393,10 @@ class _OverviewState extends State<Overview> {
     final cs = p.Theme.of(context).colorScheme;
     final colors = DashColors.of(context);
     final overviewStatus = '${host.overview['status'] ?? ''}';
-    final running = overviewStatus == 'running';
+    final loaded = host.state['loaded'] == true;
+    final remote = loaded && !host.local;
+    final loading = host.overviewLoading;
+    final running = host.connected && !loading && overviewStatus == 'running';
     final runtimeState = '${host.state['runtime'] ?? ''}';
     final installation = '${host.state['installation'] ?? ''}';
     final updatePhase = '${dataMap(host.state['updates'])['phase'] ?? ''}';
@@ -360,24 +404,36 @@ class _OverviewState extends State<Overview> {
     final busy = host.state['busy'] == true;
     // APK 更新也复用 updates.phase；只有尚未安装时才算运行环境安装。
     // APK updates share updates.phase; only count it as runtime install before first install.
-    final runtimeInstalling = installation == 'Extracting' ||
+    final runtimeInstalling = host.local && (installation == 'Extracting' ||
         (!installed &&
             const {'preparing', 'downloading', 'unpacking', 'installing'}
-                .contains(updatePhase));
+                .contains(updatePhase)));
     final connecting = host.state['connection'] == 'connecting';
-    final runtimeStarting =
-        runtimeState == 'starting' || overviewStatus == 'starting';
-    final resources = dataList(host.overview['resources']);
-    final tasks = dataList(host.overview['tasks']);
+    final runtimeStarting = !loaded ||
+        (host.local && runtimeState == 'starting') ||
+        (host.connected && !loading && overviewStatus == 'starting');
+    final canReconnect = remote && !host.connected && !connecting;
+    final resources = loading || !host.connected ? const [] : dataList(host.overview['resources']);
+    final tasks = loading || !host.connected ? const [] : dataList(host.overview['tasks']);
     final remoteInstances = dataList(host.state['instances']);
 
     final active = running;
+    final privilegeMissing =
+        host.local && !running && !host.localPrivilegeConfigured;
     VoidCallback? heroAction;
-    if (host.local && runtimeInstalling) {
+    if (canReconnect && !busy) {
+      heroAction = () => host.command('reconnect');
+    } else if (runtimeInstalling) {
       heroAction = () => _openRuntimeInstall(autoStart: false);
     } else if (host.local && !installed) {
       heroAction = _openRuntimeInstall;
-    } else if (!busy && !runtimeStarting && host.connected && host.state['instance'] != null) {
+    } else if (privilegeMissing) {
+      heroAction = _openPrivilegeSetup;
+    } else if (!busy &&
+        !loading &&
+        !runtimeStarting &&
+        host.connected &&
+        host.state['instance'] != null) {
       heroAction = () => host.command(running ? 'stopRunner' : 'startRunner');
     }
 
@@ -385,17 +441,27 @@ class _OverviewState extends State<Overview> {
         ? (l10n.statusRunning, DashChipTone.ok)
         : runtimeInstalling
         ? (l10n.statusInstalling, DashChipTone.warn)
-        : (runtimeStarting || connecting)
+        : remote && (!host.connected || loading)
+        ? switch (host.state['connection']) {
+            'connected' => (l10n.overviewConnected, DashChipTone.ok),
+            'connecting' => (l10n.connectingShort, DashChipTone.warn),
+            'failed' => (l10n.connectionFailed, DashChipTone.warn),
+            'authenticationRequired' => (l10n.connectionAuthRequired, DashChipTone.warn),
+            _ => (l10n.notConnectedShort, DashChipTone.idle),
+          }
+        : (runtimeStarting || connecting || loading)
         ? (l10n.statusStarting, DashChipTone.warn)
+        : privilegeMissing
+        ? (l10n.privilegeRequiredChip, DashChipTone.warn)
         : host.connected
         ? (l10n.statusReady, DashChipTone.ok)
         : (l10n.statusNotRunning, DashChipTone.idle);
 
     return Sheet(
       title: l10n.navOverview,
-      subtitle: host.local
-          ? ''
-          : '${l10n.remotePrefix} · ${host.state['name']}',
+      subtitle: remote
+          ? '${l10n.remotePrefix} · ${host.state['name'] ?? 'AzurPilot'}'
+          : '',
       // 扫码入口放页面顶栏右上角，避免在窄屏状态卡内挤占标题/状态。
       // Keep the QR shortcut in the page toolbar so narrow status cards stay uncluttered.
       trailing: CircleAction(
@@ -404,7 +470,7 @@ class _OverviewState extends State<Overview> {
         size: 30,
       ),
       children: [
-        // 1. 状态 Hero 卡
+        // Connection status is available before overview data, even for remote APs.
         DashCard(
           padding: EdgeInsets.zero,
           clipBehavior: Clip.antiAlias,
@@ -475,7 +541,7 @@ class _OverviewState extends State<Overview> {
                                 color: colors.tone,
                                 size: 46,
                                 child: Text(
-                                  host.local ? 'AP' : 'CF',
+                                  remote ? 'CF' : 'AP',
                                   style: p.AppTextStyle.caption1.of(
                                     context,
                                     emphasized: true,
@@ -502,16 +568,16 @@ class _OverviewState extends State<Overview> {
                                           ? l10n.tapToPause
                                           : runtimeInstalling
                                           ? l10n.statusInstalling
+                                          : canReconnect
+                                          ? l10n.reconnect
+                                          : remote && loading
+                                          ? '${host.state['name'] ?? l10n.remotePrefix}'
+                                          : loading || runtimeStarting
+                                          ? l10n.connectingLocalService
                                           : host.connected
                                           ? (tasks.isEmpty
                                                 ? l10n.tapToStart
                                                 : l10n.readyWithTasks(tasks.length))
-                                          : connecting
-                                          ? (host.local
-                                              ? l10n.connectingLocalService
-                                              : l10n.connectingShort)
-                                          : runtimeStarting
-                                          ? l10n.connectingLocalService
                                           : l10n.waitingService,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -524,7 +590,7 @@ class _OverviewState extends State<Overview> {
                               ),
                             ],
                           ),
-                          if (host.state['runtimeError'] != null) ...[
+                          if (host.local && host.state['runtimeError'] != null) ...[
                             const SizedBox(height: 8),
                             Text(
                               '${host.state['runtimeError']}',
@@ -542,8 +608,12 @@ class _OverviewState extends State<Overview> {
                           active: active,
                           size: 82,
                           onTap: heroAction,
-                          icon: active
+                          icon: canReconnect
+                              ? Icons.refresh_rounded
+                              : active
                               ? Icons.pause_rounded
+                              : privilegeMissing
+                              ? Icons.shield_outlined
                               : Icons.play_arrow_rounded,
                         ),
                       ),
@@ -556,7 +626,7 @@ class _OverviewState extends State<Overview> {
         ),
 
         // 2. 仅远程且存在多实例时显示实例切换（本机严格单实例）
-        if (!host.local && remoteInstances.length > 1)
+        if (remote && host.connected && remoteInstances.length > 1)
           DashCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -591,8 +661,8 @@ class _OverviewState extends State<Overview> {
             ),
           ),
 
-        // 4. 资源概览（WebUI i18n + 官方资源图标 + 可自定义显示；未连接时展示占位骨架）
-        if (resources.isNotEmpty || !host.connected)
+        // 4. 资源概览（WebUI i18n + 官方资源图标 + 可自定义显示；加载时展示占位骨架）
+        if (resources.isNotEmpty || loading)
           DashCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -628,27 +698,9 @@ class _OverviewState extends State<Overview> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Container(
-                                      width: 52,
-                                      height: 12,
-                                      decoration: ShapeDecoration(
-                                        color: cs.onSurfaceVariant.withValues(
-                                          alpha: 0.14,
-                                        ),
-                                        shape: p.AppShape.full,
-                                      ),
-                                    ),
+                                    const _PlaceholderBar(width: 52, height: 12),
                                     const SizedBox(height: 10),
-                                    Container(
-                                      width: 76,
-                                      height: 20,
-                                      decoration: ShapeDecoration(
-                                        color: cs.onSurfaceVariant.withValues(
-                                          alpha: 0.10,
-                                        ),
-                                        shape: p.AppShape.full,
-                                      ),
-                                    ),
+                                    const _PlaceholderBar(width: 76, height: 20),
                                   ],
                                 ),
                               ),
@@ -745,7 +797,7 @@ class _OverviewState extends State<Overview> {
           ),
 
         // 5. 系统公告
-        if (announcement != null &&
+        if (!loading && announcement != null &&
             '${announcement!['content'] ?? ''}'.isNotEmpty)
           DashCard(
             child: Column(
@@ -769,8 +821,8 @@ class _OverviewState extends State<Overview> {
             ),
           ),
 
-        // 6. 任务计划（中文任务名 + > 跳转设置，未连接时展示占位骨架）
-        if (tasks.isNotEmpty || !host.connected)
+        // 6. 任务计划（中文任务名 + > 跳转设置，加载时展示占位骨架）
+        if (tasks.isNotEmpty || loading)
           DashCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -791,28 +843,11 @@ class _OverviewState extends State<Overview> {
                       child: DashBlock(
                         child: Row(
                           children: [
-                            Expanded(
-                              child: Container(
-                                height: 14,
-                                decoration: ShapeDecoration(
-                                  color: cs.onSurfaceVariant.withValues(
-                                    alpha: 0.14,
-                                  ),
-                                  shape: p.AppShape.full,
-                                ),
-                              ),
+                            const Expanded(
+                              child: _PlaceholderBar(width: double.infinity, height: 14),
                             ),
                             const SizedBox(width: 48),
-                            Container(
-                              width: 18,
-                              height: 18,
-                              decoration: ShapeDecoration(
-                                color: cs.onSurfaceVariant.withValues(
-                                  alpha: 0.10,
-                                ),
-                                shape: p.AppShape.full,
-                              ),
-                            ),
+                            const _PlaceholderBar(width: 18, height: 18),
                           ],
                         ),
                       ),
@@ -837,9 +872,7 @@ class _OverviewState extends State<Overview> {
                               emphasized: true,
                             ),
                           ),
-                          subtitle: Text(
-                            '${task['nextRun'] ?? task['state'] ?? ''}',
-                          ),
+                          subtitle: Text(_taskTime(task)),
                           trailing: Icon(
                             Icons.chevron_right_rounded,
                             size: 20,
@@ -859,11 +892,26 @@ class _OverviewState extends State<Overview> {
               DashHeader(
                 icon: Icons.terminal_rounded,
                 title: l10n.liveLogs,
+                trailing: [
+                  if (loading)
+                    DashChip(label: l10n.loading, tone: DashChipTone.idle),
+                ],
               ),
               const SizedBox(height: 10),
               DashBlock(
                 padding: const EdgeInsets.all(12),
-                child: host.connected
+                child: loading
+                    ? const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _PlaceholderBar(width: 260, height: 12),
+                          SizedBox(height: 10),
+                          _PlaceholderBar(width: 180, height: 12),
+                          SizedBox(height: 10),
+                          _PlaceholderBar(width: 220, height: 12),
+                        ],
+                      )
+                    : host.connected
                     ? LogLines(host: host)
                     : Text(
                         l10n.waitingScheduler,
@@ -878,6 +926,43 @@ class _OverviewState extends State<Overview> {
       ],
     );
   }
+}
+
+class _PlaceholderBar extends StatelessWidget {
+  const _PlaceholderBar({required this.width, required this.height});
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: width,
+    height: height,
+    decoration: ShapeDecoration(
+      color: p.Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.12),
+      shape: p.AppShape.full,
+    ),
+  );
+}
+
+// Compare decoded values without serializing them. Check the tail first
+// because a new log line usually changes the last entry.
+bool _sameSnapshot(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = a.length - 1; i >= 0; i--) {
+      if (!_sameSnapshot(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final key in a.keys) {
+      if (!b.containsKey(key) || !_sameSnapshot(a[key], b[key])) return false;
+    }
+    return true;
+  }
+  return a.runtimeType == b.runtimeType && a == b;
 }
 
 class LogLines extends StatefulWidget {
@@ -900,6 +985,32 @@ class _LogLinesState extends State<LogLines> {
   void initState() {
     super.initState();
     _scroll.addListener(_handleScroll);
+    _entries = _readEntries();
+    widget.host.addListener(_onLogsChanged);
+  }
+
+  late List<dynamic> _entries;
+
+  List<dynamic> _readEntries() {
+    final topics = widget.host.state['topics'];
+    final logs = topics is Map ? topics['logs'] : null;
+    final raw = dataList(logs is Map ? logs['entries'] : logs);
+    return raw.length > 100 ? raw.sublist(raw.length - 100) : raw;
+  }
+
+  void _onLogsChanged() {
+    final next = _readEntries();
+    if (!_sameSnapshot(next, _entries)) setState(() => _entries = next);
+  }
+
+  @override
+  void didUpdateWidget(LogLines oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.host != widget.host) {
+      oldWidget.host.removeListener(_onLogsChanged);
+      widget.host.addListener(_onLogsChanged);
+      _entries = _readEntries();
+    }
   }
 
   void _handleScroll() {
@@ -920,6 +1031,7 @@ class _LogLinesState extends State<LogLines> {
 
   @override
   void dispose() {
+    widget.host.removeListener(_onLogsChanged);
     _scroll.dispose();
     super.dispose();
   }
@@ -935,13 +1047,7 @@ class _LogLinesState extends State<LogLines> {
     final cs = p.Theme.of(context).colorScheme;
     final colors = DashColors.of(context);
     if (_follow) _scheduleFollow();
-    final data = dataMap(widget.host.state['topics'])['logs'];
-    final raw = data is Map
-        ? dataList(data['entries'])
-        : data is List
-        ? data
-        : [];
-    final entries = raw.length > 100 ? raw.sublist(raw.length - 100) : raw;
+    final entries = _entries;
     if (entries.isEmpty) {
       return Text(
         AppLocalizations.of(context).noLogs,

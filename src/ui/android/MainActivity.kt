@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.SpannableString
 import android.text.Spanned
@@ -65,6 +66,81 @@ class MainActivity : FlutterFragmentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notificationPermissionResult?.success(if (granted) "true" else "false")
         notificationPermissionResult = null
+    }
+    private var pickConfigFileResult: MethodChannel.Result? = null
+    private val pickConfigFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val pending = pickConfigFileResult
+        pickConfigFileResult = null
+        if (pending == null) return@registerForActivityResult
+        if (uri == null) {
+            pending.success(null)
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val maxBytes = 4 * 1024 * 1024
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > maxBytes) throw IllegalArgumentException("配置文件过大（超过 4 MB）")
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                } ?: throw IllegalStateException("无法读取所选文件")
+                val fileName = queryDisplayName(uri) ?: uri.lastPathSegment ?: "config.json"
+                if (!fileName.endsWith(".json", ignoreCase = true)) {
+                    throw IllegalArgumentException("仅支持选择 .json 配置文件")
+                }
+                if (bytes.any { it == 0.toByte() }) {
+                    throw IllegalArgumentException("配置文件无效：非文本 JSON 文件")
+                }
+                val text = bytes.toString(Charsets.UTF_8)
+                val parsed = runCatching { Json.parseToJsonElement(text) }.getOrNull()
+                if (parsed !is JsonObject || parsed.isEmpty()) {
+                    throw IllegalArgumentException("配置文件不是合法的 JSON 对象")
+                }
+                val payload = buildJsonObject {
+                    put("name", fileName)
+                    put("content", text)
+                }.toString()
+                withContext(Dispatchers.Main) { pending.success(payload) }
+            } catch (failure: Exception) {
+                withContext(Dispatchers.Main) {
+                    pending.error("FILE_READ_ERROR", failure.message ?: "读取配置文件失败", null)
+                }
+            }
+        }
+    }
+    private var exportConfigFileResult: MethodChannel.Result? = null
+    private var exportConfigFileContent: String? = null
+    private val exportConfigFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val pending = exportConfigFileResult
+        val content = exportConfigFileContent
+        exportConfigFileResult = null
+        exportConfigFileContent = null
+        if (pending == null) return@registerForActivityResult
+        if (uri == null || content == null) {
+            pending.success(false)
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                } ?: throw IllegalStateException("无法写入目标文件")
+                withContext(Dispatchers.Main) { pending.success(true) }
+            } catch (failure: Exception) {
+                withContext(Dispatchers.Main) {
+                    pending.error("FILE_WRITE_ERROR", failure.message ?: "导出配置文件失败", null)
+                }
+            }
+        }
     }
 
     /** CPU 写入的预览纹理及其 Surface。 / Preview texture and its CPU-writable Surface. */
@@ -234,6 +310,28 @@ class MainActivity : FlutterFragmentActivity() {
                 else result.error("BUSY", "正在申请相机权限", null)
                 return
             }
+            "config.pickFile" -> {
+                if (pickConfigFileResult != null) {
+                    result.error("BUSY", "正在选择配置文件", null)
+                } else {
+                    pickConfigFileResult = result
+                    pickConfigFile.launch(arrayOf("application/json"))
+                }
+                return
+            }
+            "config.exportFile" -> {
+                if (exportConfigFileResult != null) {
+                    result.error("BUSY", "正在导出配置文件", null)
+                } else {
+                    val payload = Json.parseToJsonElement(call.arguments as String).jsonObject
+                    val fileName = payload["fileName"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "ap.json"
+                    val content = payload["content"]?.jsonPrimitive?.contentOrNull ?: ""
+                    exportConfigFileResult = result
+                    exportConfigFileContent = content
+                    exportConfigFile.launch(fileName)
+                }
+                return
+            }
         }
         lifecycleScope.launch {
             try {
@@ -281,6 +379,11 @@ class MainActivity : FlutterFragmentActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         notificationPermissionResult?.error("CANCELLED", "界面已关闭", null)
         notificationPermissionResult = null
+        pickConfigFileResult?.error("CANCELLED", "界面已关闭", null)
+        pickConfigFileResult = null
+        exportConfigFileResult?.error("CANCELLED", "界面已关闭", null)
+        exportConfigFileResult = null
+        exportConfigFileContent = null
         stream?.cancel(); channel?.setMethodCallHandler(null); events?.setStreamHandler(null)
         uiErrorDialog?.dismiss(); uiErrorDialog = null
         releasePreview(); engine = null
@@ -324,6 +427,13 @@ class MainActivity : FlutterFragmentActivity() {
         uiErrorDialog = dialog
         return true
     }
+
+    private fun queryDisplayName(uri: Uri): String? = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+        }
+    }.getOrNull()
 
     private fun releasePreview() {
         val current = preview ?: return

@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""让 Android App 成为 WebUI 进程树的生命周期属主，并强制纯回环绑定。
-
-由宿主进程经 PRoot 拉起，切到安装根目录（AZURPILOT_ROOT，默认 /opt/azurpilot）后先执行
-热更自愈恢复，再以 venv Python 启动上游 gui.py（仅允许监听 127.0.0.1 / localhost / ::1，
-禁止任何 0.0.0.0 局域网暴露）。stdin 管道 EOF 或信号到达时关闭整棵子进程组。
-
-Makes the Android app the lifecycle owner of the WebUI process tree while enforcing loopback-only
-binding (`127.0.0.1` / `localhost` / `::1`, rejecting `0.0.0.0`).
-"""
+"""Android supervises the WebUI. LAN binding requires explicit host opt-in and a password."""
 
 import json
 import os
@@ -52,12 +44,13 @@ def read_password(root):
 
 
 def connection_config(root):
-    """读取部署配置对应的本机回环连接地址，拒绝 0.0.0.0 等非回环暴露。
-
-    Reads the local loopback endpoint from deploy.yaml, rejecting non-loopback hosts like 0.0.0.0.
-    """
+    """The host always connects over loopback, including in LAN mode."""
     webui = read_webui_config(root)
     host = webui.get('WebuiHost') or '127.0.0.1'
+    if host == '0.0.0.0' and os.environ.get('AZURPILOT_ANDROID_LAN') == '1':
+        if not str(webui.get('Password') or '').strip():
+            raise ValueError('LAN access requires a WebUI password')
+        host = '127.0.0.1'
     if host not in LOOPBACK_HOSTS:
         raise ValueError(f'Android WebUI must bind loopback only, got: {host}')
     port = int(webui.get('WebuiPort') if webui.get('WebuiPort') is not None else 25548)

@@ -5,8 +5,8 @@ import kotlinx.serialization.json.*
 /**
  * 规整外部（尤其桌面端）导出的 AzurPilot JSON 配置，并生成分批 `config.patch` 列表。
  *
- * Sanitizes external AzurPilot JSON configurations against `schema.get` rules and chunks valid
- * changes into bounded `config.patch` batches.
+ * Sanitizes external AzurPilot JSON configurations against `schema.get` rules, strips options
+ * unsupported on mobile Android, and chunks valid changes into bounded `config.patch` batches.
  */
 object AzurPilotConfigImport {
     private const val MAX_CHANGES = 200
@@ -14,49 +14,93 @@ object AzurPilotConfigImport {
     private val READ_ONLY_DISPLAY = setOf("hide", "disabled", "readonly")
     private val READ_ONLY_TYPES = setOf("storage", "stored", "state", "lock")
 
-    /** 对导入配置全量规整：规范日期、钳位数字区间、修正类型与多选项，并按需保留 Android 控制后端。 */
+    /** 手机端（本机 Android 运行时）不支持的配置组（位于 Alas 任务下）。 */
+    private val MOBILE_UNSUPPORTED_ALAS_GROUPS = setOf("EmulatorInfo")
+
+    /** 手机端（本机 Android 运行时）不支持的模拟器字段（位于 Alas.Emulator 下）。 */
+    private val MOBILE_UNSUPPORTED_EMULATOR_FIELDS = setOf(
+        "Serial",
+        "ScreenshotMethod",
+        "ControlMethod",
+        "AdbRestart",
+    )
+
+    data class SanitizeResult(
+        val content: String,
+        val removedUnsupportedCount: Int,
+    )
+
+    data class PatchPlan(
+        val batches: List<JsonArray>,
+        val removedUnsupportedCount: Int,
+    )
+
+    /** 对导入配置全量规整：规范日期、钳位数字区间、修正类型与多选项，并移除未知或手机端不支持的配置。 */
     fun sanitizeContent(
         content: String,
         schemaArgs: JsonObject,
-        preserveAndroidEmulator: Boolean = true,
-    ): String {
-        val root = Json.parseToJsonElement(content).jsonObject
-        require(root["Alas"] is JsonObject) { "配置文件缺少 Alas 段" }
+        stripMobileUnsupported: Boolean = true,
+    ): String = sanitizeWithReport(content, schemaArgs, stripMobileUnsupported).content
+
+    /** 对导入配置全量规整并返回被移除的不支持配置项数量。 */
+    fun sanitizeWithReport(
+        content: String,
+        schemaArgs: JsonObject,
+        stripMobileUnsupported: Boolean = true,
+    ): SanitizeResult {
+        val root = extractRootConfig(content)
+        var removedCount = 0
+
         val sanitized = buildJsonObject {
             root.forEach { (taskName, taskNode) ->
                 val schemaTask = schemaArgs[taskName] as? JsonObject
                 if (taskNode !is JsonObject || schemaTask == null) {
-                    put(taskName, taskNode)
+                    removedCount += countLeafEntries(taskNode)
                     return@forEach
                 }
-                put(taskName, buildJsonObject {
+                val cleanedTask = buildJsonObject {
                     taskNode.forEach { (groupName, groupNode) ->
-                        val schemaGroup = schemaTask[groupName] as? JsonObject
-                        if (groupNode !is JsonObject || schemaGroup == null) {
-                            put(groupName, groupNode)
+                        if (stripMobileUnsupported && taskName == "Alas" && groupName in MOBILE_UNSUPPORTED_ALAS_GROUPS) {
+                            removedCount += countLeafEntries(groupNode)
                             return@forEach
                         }
-                        put(groupName, buildJsonObject {
+                        val schemaGroup = schemaTask[groupName] as? JsonObject
+                        if (groupNode !is JsonObject || schemaGroup == null) {
+                            removedCount += countLeafEntries(groupNode)
+                            return@forEach
+                        }
+                        val cleanedGroup = buildJsonObject {
                             groupNode.forEach { (argName, rawValue) ->
-                                if (preserveAndroidEmulator && taskName == "Alas" && groupName == "Emulator") {
-                                    if (argName == "ControlMethod") {
-                                        put(argName, JsonPrimitive("azurpilot_android"))
-                                        return@forEach
-                                    }
-                                    if (argName == "Serial") {
-                                        put(argName, JsonPrimitive("azurpilot-android"))
-                                        return@forEach
-                                    }
+                                if (stripMobileUnsupported &&
+                                    taskName == "Alas" &&
+                                    groupName == "Emulator" &&
+                                    argName in MOBILE_UNSUPPORTED_EMULATOR_FIELDS
+                                ) {
+                                    removedCount += 1
+                                    return@forEach
                                 }
                                 val field = schemaGroup[argName] as? JsonObject
-                                put(argName, if (field != null) sanitize(rawValue, field) else rawValue)
+                                if (field == null) {
+                                    removedCount += 1
+                                    return@forEach
+                                }
+                                put(argName, sanitize(rawValue, field))
                             }
-                        })
+                        }
+                        if (cleanedGroup.isNotEmpty()) {
+                            put(groupName, cleanedGroup)
+                        }
                     }
-                })
+                }
+                if (cleanedTask.isNotEmpty() || taskName == "Alas") {
+                    put(taskName, cleanedTask)
+                }
             }
         }
-        return sanitized.toString()
+        return SanitizeResult(
+            content = sanitized.toString(),
+            removedUnsupportedCount = removedCount,
+        )
     }
 
     /** 按 schema 字段契约规整单个配置值。 / Sanitizes a single argument value against a schema field spec. */
@@ -79,12 +123,15 @@ object AzurPilotConfigImport {
                 val (date, time) = match.destructured
                 JsonPrimitive("$date $time")
             } else {
-                JsonPrimitive(str)
+                defaultVal ?: JsonPrimitive(str)
             }
         }
 
         // 2. Multiselect option filtering & deduplication
-        val options = (field["option"] as? JsonArray)?.toList()
+        // 选项可能是 {"value":..,"label":..} 对象，统一取其 value 参与匹配，避免被误重置为默认值。
+        val options = (field["option"] as? JsonArray)?.map { opt ->
+            (opt as? JsonObject)?.get("value") ?: opt
+        }
         if (type == "multiselect" && options != null) {
             val list = (raw as? JsonArray) ?: return (defaultVal ?: JsonArray(emptyList()))
             val allowed = LinkedHashSet<JsonElement>()
@@ -96,7 +143,8 @@ object AzurPilotConfigImport {
         }
 
         // 3. Discrete option matching
-        if (options != null && !isNull) {
+        if (options != null) {
+            if (isNull) return defaultVal ?: options.firstOrNull() ?: raw
             options.firstOrNull { sameJsonValue(it, raw) }?.let { return it }
             val rawStr = (raw as? JsonPrimitive)?.contentOrNull
             if (rawStr != null) {
@@ -147,9 +195,23 @@ object AzurPilotConfigImport {
         importedContent: String,
         schemaArgs: JsonObject,
         currentValues: JsonObject? = null,
-        preserveAndroidEmulator: Boolean = true,
-    ): List<JsonArray> {
-        val cleaned = Json.parseToJsonElement(sanitizeContent(importedContent, schemaArgs, preserveAndroidEmulator)).jsonObject
+        stripMobileUnsupported: Boolean = true,
+    ): List<JsonArray> = buildPatchPlan(
+        importedContent = importedContent,
+        schemaArgs = schemaArgs,
+        currentValues = currentValues,
+        stripMobileUnsupported = stripMobileUnsupported,
+    ).batches
+
+    /** 生成分批 `config.patch` 计划，并统计被移除的不支持字段数量。 */
+    fun buildPatchPlan(
+        importedContent: String,
+        schemaArgs: JsonObject,
+        currentValues: JsonObject? = null,
+        stripMobileUnsupported: Boolean = true,
+    ): PatchPlan {
+        val report = sanitizeWithReport(importedContent, schemaArgs, stripMobileUnsupported)
+        val cleaned = Json.parseToJsonElement(report.content).jsonObject
         val batches = mutableListOf<JsonArray>()
         val currentBatch = mutableListOf<JsonObject>()
 
@@ -192,7 +254,23 @@ object AzurPilotConfigImport {
             }
         }
         flush()
-        return batches
+        return PatchPlan(
+            batches = batches,
+            removedUnsupportedCount = report.removedUnsupportedCount,
+        )
+    }
+
+    private fun extractRootConfig(content: String): JsonObject {
+        val parsed = Json.parseToJsonElement(content)
+        val rawObj = parsed as? JsonObject ?: throw IllegalArgumentException("配置文件根节点必须是 JSON 对象")
+        val root = (rawObj["values"] as? JsonObject)?.takeIf { it["Alas"] is JsonObject } ?: rawObj
+        require(root["Alas"] is JsonObject) { "配置文件缺少 Alas 段" }
+        return root
+    }
+
+    private fun countLeafEntries(element: JsonElement): Int = when (element) {
+        is JsonObject -> if (element.isEmpty()) 1 else element.values.sumOf { countLeafEntries(it) }
+        else -> 1
     }
 
     private fun numericBounds(field: JsonObject): Pair<Double?, Double?> {

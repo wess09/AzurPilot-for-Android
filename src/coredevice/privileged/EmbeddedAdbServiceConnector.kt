@@ -41,6 +41,9 @@ object EmbeddedAdbServiceConnector : RemoteServiceConnectorBackend {
     private lateinit var context: Context
     private val lock = Any()
     private var active: Launch? = null
+    @Volatile private var pcBinder: IBinder? = null
+    private var pcPrepJob: Job? = null
+    private var pcPrepToken: String? = null
 
     /**
      * 在 App 启动主线程保存 Context。
@@ -55,6 +58,13 @@ object EmbeddedAdbServiceConnector : RemoteServiceConnectorBackend {
      * Starts on main and awaits the Binder on IO for at most 15 seconds.
      */
     override fun connect(callbacks: RemoteServiceConnectorBackend.Callbacks) {
+        val cachedPcBinder = pcBinder?.takeIf { it.isBinderAlive }
+        if (cachedPcBinder != null) {
+            scope.launch(Dispatchers.Main) {
+                callbacks.onConnected(backend, cachedPcBinder)
+            }
+            return
+        }
         synchronized(lock) {
             disconnect(null)
             val token = UUID.randomUUID().toString()
@@ -129,6 +139,71 @@ object EmbeddedAdbServiceConnector : RemoteServiceConnectorBackend {
                 Timber.d(error, "Late embedded shell cleanup completed")
             }
         }
+    }
+
+    /**
+     * 生成或刷新电脑端 `start.sh` 授权脚本到外部存储应用目录，并在后台等待其回传 Binder。
+     *
+     * Writes `start.sh` to app external files dir and awaits Binder handoff from PC `adb shell sh`.
+     */
+    fun preparePcStartScript(): String {
+        val dir = context.getExternalFilesDir(null) ?: context.filesDir
+        dir.mkdirs()
+        val scriptFile = File(dir, "start.sh")
+        val existingToken = synchronized(lock) {
+            if (pcPrepJob?.isActive == true && pcPrepToken != null) pcPrepToken else null
+        }
+        val token = existingToken ?: UUID.randomUUID().toString().also { newToken ->
+            val pending = RootServiceBootstrapRegistry.register(newToken)
+            val job = scope.launch {
+                try {
+                    val binder = pending.await()
+                    binder.linkToDeath({
+                        if (pcBinder === binder) {
+                            pcBinder = null
+                            EmbeddedAdbManager.markPcShellReady(false)
+                        }
+                    }, 0)
+                    pcBinder = binder
+                    EmbeddedAdbManager.markPcShellReady(true)
+                    withContext(Dispatchers.Main) {
+                        if (RemoteAccessCoordinator.configuredBackend() == RemoteBackend.SHIZUKU) {
+                            RemoteServiceManager.bind()
+                        }
+                    }
+                } catch (_: CancellationException) {
+                } catch (error: Exception) {
+                    Timber.w(error, "PC ADB start.sh handoff failed")
+                } finally {
+                    RootServiceBootstrapRegistry.unregister(newToken)
+                }
+            }
+            synchronized(lock) {
+                pcPrepJob?.cancel()
+                pcPrepToken = newToken
+                pcPrepJob = job
+            }
+        }
+        val launcher = File(context.applicationInfo.nativeLibraryDir, "liblauncher.so")
+        val log = File(AppPaths.DEBUG_DIR.apply { mkdirs() }, "pc_adb_launch.log")
+        val cmdArgs = listOf(
+            launcher.absolutePath,
+            "--apk=${context.applicationInfo.sourceDir}",
+            "--process-name=${context.packageName}:adb_service",
+            "--starter-class=${ShellServiceStarter::class.java.name}",
+            "--token=$token",
+            "--package=${context.packageName}",
+            "--class=${RemoteServiceImpl::class.java.name}",
+            "--uid=${Process.myUid()}",
+            "--log-file=${log.absolutePath}",
+            "--daemonize",
+        ).joinToString(" ") { "'${it.replace("'", "'\"'\"'")}'" }
+        val script = """
+            |#!/system/bin/sh
+            |$cmdArgs && echo "AzurPilot started"
+            |""".trimMargin()
+        scriptFile.writeText(script)
+        return "adb shell sh ${scriptFile.absolutePath}"
     }
 
     private fun startCommand(token: String): String {

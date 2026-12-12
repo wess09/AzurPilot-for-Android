@@ -35,12 +35,13 @@ Deploy:
   Misc:
     DiscordRichPresence: false
   RemoteAccess:
-    # 远端访问仅支持 Cloudflare + 扫码配对，不开放局域网直连或 SSH/WebRTC。
+    # 远程访问使用 Cloudflare，局域网开关独立控制 WebUI 监听地址。
     EnableRemoteAccess: false
     RemoteAccessMode: cloudflare
     CloudflareRegistry: https://remote.azurpilot.com
+    CloudflareDeviceId: ""
   Webui:
-    # 始终仅监听回环地址，确保控制通道与前端只通过宿主/Cloudflare 访问。
+    # 默认仅监听回环地址，用户明确开启局域网访问后由宿主切换。
     WebuiHost: 127.0.0.1
     WebuiPort: 25548
     Language: zh-CN

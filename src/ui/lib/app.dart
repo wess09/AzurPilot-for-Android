@@ -18,9 +18,11 @@ import 'package:prism_ui/icons/icons.dart'
         GlyphRole,
         GlyphVertex;
 import 'package:prism_ui/prism_ui.dart' as p;
+import 'package:prism_ui/shapes/shapes.dart' show MaterialShapes;
 
 import 'app_font.dart';
 import 'configuration.dart';
+import 'dashboard_kit.dart' show ShapeBadge;
 import 'data.dart';
 import 'device.dart';
 import 'host.dart';
@@ -30,8 +32,8 @@ import 'management.dart';
 import 'oobe.dart';
 import 'overview.dart';
 import 'recovery.dart';
+import 'runtime_install.dart' show localizeUpdateError;
 import 'stats.dart';
-import 'widgets.dart';
 import 'words.dart';
 import 'press_buttons.dart';
 
@@ -283,7 +285,10 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     final failure = host.failure;
     if (failure != null && failure != _lastFailureShown && mounted) {
       _lastFailureShown = failure;
-      p.BannerHost.maybeOf(context)?.show(failure, level: p.BannerLevel.error);
+      p.BannerHost.maybeOf(context)?.show(
+        localizeUpdateError(AppLocalizations.of(context), failure),
+        level: p.BannerLevel.error,
+      );
       host.dismissFailure();
     } else if (failure == null) {
       _lastFailureShown = null;
@@ -305,6 +310,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   }
 
   void _showStartupNotice() {
+    if (selected == 0 && host.overviewLoading) return;
     if (!widget.showStartupNotice || _startupNoticeShown || !mounted) return;
     // 引导与锁屏期间不弹窗，等状态就绪后再由 _onHostChanged 触发。
     // Keep OOBE and app lock unobstructed; retry once host state is ready.
@@ -346,6 +352,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   /// The release prompt shows once per session; the recommended action sits last so
   /// AlertDialog renders it as the filled primary button.
   void _showUpdateAvailable() {
+    if (selected == 0 && host.overviewLoading) return;
     if (!widget.showStartupNotice || !mounted || _startupNoticeOpen) return;
     // 引导、锁屏与安装过程中不打扰，状态就绪后由 _onHostChanged 再次触发。
     // Stay out of OOBE, the lock screen, and an update already in flight.
@@ -508,7 +515,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       (l10n.navManage, _glyphManage),
     ];
 
-    final rawPage = host.state['loaded'] != true
+    final rawPage = selected != 0 && host.state['loaded'] != true
         ? Center(child: Text(l10n.initCore))
         : switch (selected) {
             0 => Overview(
@@ -524,7 +531,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
     // 切页时让旧页面的搜索浮层先卸载，避免旋转和切换导航时重挂同一个浮层。
     final page = TweenAnimationBuilder<double>(
-      key: ValueKey((host.state['loaded'] == true, selected)),
+      key: ValueKey((selected == 0 || host.state['loaded'] == true, selected)),
       tween: Tween(begin: 0, end: 1),
       duration: const Duration(milliseconds: 180),
       builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
@@ -612,19 +619,61 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                 color: p.Theme.of(context).scaffoldBackgroundColor,
                 child: SafeArea(
                   child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 32,
+                        vertical: 24,
+                      ),
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 360),
-                        child: Panel(
-                          icon: Icons.lock_rounded,
-                          title: l10n.lockedTitle,
+                        constraints: const BoxConstraints(maxWidth: 340),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            Text(l10n.lockedSubtitle),
-                            const SizedBox(height: 18),
-                            AppFilledButton(
-                              onPressed: () => _unlockApp(l10n),
-                              child: Text(l10n.lockedButton),
+                            ShapeBadge(
+                              shape: MaterialShapes.clover4Leaf,
+                              color: cs.primaryContainer,
+                              size: 80,
+                              child: Icon(
+                                Icons.lock_outline_rounded,
+                                size: 34,
+                                color: cs.onPrimaryContainer,
+                              ),
+                            ),
+                            const SizedBox(height: 22),
+                            Text(
+                              l10n.lockedTitle,
+                              textAlign: TextAlign.center,
+                              style: p.AppTextStyle.title1.of(
+                                context,
+                                emphasized: true,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              l10n.lockedSubtitle,
+                              textAlign: TextAlign.center,
+                              style: p.AppTextStyle.body
+                                  .of(context)
+                                  .copyWith(color: cs.onSurfaceVariant),
+                            ),
+                            const SizedBox(height: 28),
+                            SizedBox(
+                              width: double.infinity,
+                              child: AppFilledButton(
+                                onPressed: () => _unlockApp(l10n),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.fingerprint_rounded,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(l10n.lockedButton),
+                                  ],
+                                ),
+                              ),
                             ),
                           ],
                         ),

@@ -152,6 +152,157 @@ void main() {
     return find.byTooltip(tooltip);
   }
 
+  testWidgets('long mobile sections mount rows on demand and search offscreen fields', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = _TestHost();
+    host.respond = (method, _) async => switch (method) {
+      'schema.get' => _sampleSchema(),
+      'config.get' => {
+        'instance': 'Alas',
+        'revision': 'r1',
+        'values': {
+          for (var i = 0; i < 100; i++)
+            'Task$i': {
+              'Group': {for (var j = 0; j < 100; j++) 'Field$j': j},
+            },
+        },
+      },
+      _ => <String, dynamic>{},
+    };
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('配置').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('task_open_Task99')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('task_open_Task0')));
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('field_Field0'));
+    final last = find.byKey(const ValueKey('field_Field99'));
+    expect(first, findsOneWidget);
+    expect(last, findsNothing);
+    await tester.drag(first, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    final page = tester.widget<fl.Scaffold>(find.byType(fl.Scaffold).last);
+    page.searchState!.onSearch('Field99');
+    await tester.pumpAndSettle();
+    expect(last, findsOneWidget);
+    page.searchState!.onSearch('');
+    await tester.pumpAndSettle();
+    expect(first, findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('large configuration responses preserve nested values', () async {
+    final host = Host();
+    addTearDown(host.dispose);
+    final config = {..._sampleConfig(), 'description': '设置' * 40000};
+    messenger.setMockMethodCallHandler(
+      Host.channel,
+      (call) async => jsonEncode(config),
+    );
+    expect(await host.api('config.get'), config);
+  });
+
+  test('concurrent schema loads share the request and allow retry', () async {
+    final host = _TestHost();
+    addTearDown(host.dispose);
+    var calls = 0;
+    host.respond = (method, params) async {
+      if (++calls == 1) throw StateError('offline');
+      return _sampleSchema();
+    };
+    final first = host.fetchSchema('local@zh-CN', 'zh-CN');
+    expect(host.fetchSchema('local@zh-CN', 'zh-CN'), same(first));
+    await expectLater(first, throwsStateError);
+    expect(await host.fetchSchema('local@zh-CN', 'zh-CN'), _sampleSchema());
+    expect(calls, 2);
+  });
+
+  testWidgets('pending and rejected patches leave cached snapshots intact', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = _TestHost();
+    final pending = Completer<String>();
+    final patches = <Map>[];
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      if (call.method != 'api') return 'null';
+      final args = jsonDecode(call.arguments as String) as Map;
+      if (args['method'] != 'config.patch') return 'null';
+      patches.add(args['params'] as Map);
+      return patches.length == 1 ? pending.future : '{"revision":"r2"}';
+    });
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('配置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('task_open_Alas')));
+    await tester.pumpAndSettle();
+    final original = host.configCache['local/Alas']!;
+    final toggle = find.byKey(const ValueKey('field_Enable'));
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(original, _sampleConfig());
+    pending.complete('{}');
+    await tester.pumpAndSettle();
+    expect(host.configCache['local/Alas'], same(original));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(patches, hasLength(2));
+    expect(patches.last, patches.first);
+    final saved = host.configCache['local/Alas']!;
+    expect(saved['revision'], 'r2');
+    expect(saved['values']['Alas']['Scheduler']['Enable'], isFalse);
+    expect(saved['values']['Research'], same(original['values']['Research']));
+    expect(original, _sampleConfig());
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('startup switch verifies the persisted value before caching', (tester) async {
+    final host = _TestHost();
+    var reads = 0;
+    var writes = 0;
+    host.respond = (method, params) async {
+      if (method == 'startup.get') {
+        reads++;
+        return {'enabled': false};
+      }
+      if (method == 'startup.set') {
+        writes++;
+        expect(params, {'instance': 'Alas', 'enabled': true});
+        return {'enabled': true};
+      }
+      if (method == 'schema.get') return _sampleSchema();
+      if (method == 'config.get') return _sampleConfig();
+      return <String, dynamic>{};
+    };
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('配置').last);
+    await tester.pumpAndSettle();
+    final before = reads;
+    final toggle = find.text('随运行环境自启动');
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(writes, 1);
+    expect(reads, before + 1);
+    expect(host.startupCache['local/Alas']?['enabled'], false);
+    expect(find.text('操作失败，请重试'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'Configuration uses native AppBarSearchState morphing open, filter, clear, and close',
     (tester) async {
@@ -497,6 +648,120 @@ void main() {
     await tester.pumpAndSettle();
     expect(patches, hasLength(1));
     expect(jsonEncode(patches.single), contains('0.3'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('import config dialog picks JSON file and shows removed unsupported count', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = _TestHost();
+    String? patchedContent;
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      if (call.method == 'config.pickFile') {
+        return jsonEncode({
+          'name': 'desktop_alas.json',
+          'content': '{"Alas":{"Emulator":{"ControlMethod":"adb"},"EmulatorInfo":{"Emulator":"MuMu"}},"Main":{"Scheduler":{"Enable":true}}}',
+        });
+      }
+      if (call.method == 'patchSanitizedConfig') {
+        final args = jsonDecode(call.arguments as String) as Map<String, dynamic>;
+        patchedContent = args['content'] as String?;
+        return jsonEncode({
+          'appliedChanges': 2,
+          'batches': 1,
+          'removedUnsupported': 2,
+        });
+      }
+      return 'null';
+    });
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('配置').last);
+    await tester.pumpAndSettle();
+
+    final menuButton = find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == '_OverflowMenuButton',
+    );
+    await tester.tap(menuButton.last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入配置').last);
+    await tester.pumpAndSettle();
+    expect(find.text('免责声明'), findsOneWidget);
+    await tester.tap(find.text('继续导入'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('选择配置文件'), findsOneWidget);
+    // 仅允许文件导入：不应出现手动粘贴/填写输入框。
+    expect(find.text('{ "Alas": { ... } }'), findsNothing);
+    await tester.tap(find.text('选择配置文件'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已选择文件：desktop_alas.json'), findsOneWidget);
+    await tester.tap(find.text('规整并应用到当前实例'));
+    await tester.pumpAndSettle();
+
+    expect(patchedContent, contains('"ControlMethod":"adb"'));
+    expect(find.text('已规整并应用 2 项改动（1 批），已移除 2 项不支持的配置'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('local overview blocks start until Shizuku or privilege is configured', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = _TestHost();
+    host.state = {
+      ..._baseState(),
+      'installed': true,
+      'device': {
+        'ready': false,
+        'savedMode': 'VIRTUAL_DISPLAY',
+        'shizukuGranted': false,
+        'embeddedAdbReady': false,
+        'rootGranted': false,
+        'privilegeConfigured': false,
+      },
+    };
+    final commands = <String>[];
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      commands.add(call.method);
+      return 'null';
+    });
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+
+    expect(find.text('未授权'), findsOneWidget);
+    final startButton = find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == 'MorphToggleButton',
+    );
+    await tester.tap(startButton);
+    await tester.pumpAndSettle();
+    expect(commands, isNot(contains('startRunner')));
+    // Tapping start when unauthorized navigates directly to the Permissions page
+    expect(find.text('权限管理'), findsAtLeastNWidgets(1));
+    Navigator.of(tester.element(find.text('权限管理').first)).pop();
+    await tester.pumpAndSettle();
+
+    host.update({
+      ...host.state,
+      'device': {
+        'ready': false,
+        'savedMode': 'VIRTUAL_DISPLAY',
+        'shizukuGranted': true,
+        'embeddedAdbReady': false,
+        'rootGranted': false,
+        'privilegeConfigured': true,
+      },
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(startButton);
+    await tester.pumpAndSettle();
+    expect(commands, contains('startRunner'));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

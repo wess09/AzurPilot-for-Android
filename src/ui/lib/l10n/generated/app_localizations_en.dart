@@ -345,10 +345,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get runtimeInstallBundled =>
-      'Unpacking the runtime bundled in this package; no download needed';
-
-  @override
   String get runtimeInstallDone => 'Installation finished';
 
   @override
@@ -492,14 +488,53 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deleteInstance => 'Delete Instance';
 
   @override
-  String get importConfig => 'Import / Sanitize JSON';
+  String get importConfig => 'Import Config';
+
+  @override
+  String get importInvalidJson =>
+      'Invalid config file: please select a valid AzurPilot JSON config file';
+
+  @override
+  String get importDisclaimerTitle => 'Disclaimer';
+
+  @override
+  String get importDisclaimerBody =>
+      'Importing a config will automatically overwrite some settings and may cause issues due to version or device differences. Manual configuration is recommended. Continue anyway?';
+
+  @override
+  String get continueImport => 'Continue';
+
+  @override
+  String get resetConfig => 'Reset Config';
+
+  @override
+  String get resetConfigConfirm =>
+      'Reset the current configuration back to defaults?';
+
+  @override
+  String resetConfigDone(int count) {
+    return 'Reset $count settings';
+  }
+
+  @override
+  String exportedConfigFile(String name) {
+    return 'Exported config file: $name';
+  }
 
   @override
   String get exportConfig => 'Export Config JSON';
 
   @override
   String get importHint =>
-      'Paste desktop/mobile JSON config; datetimes, ranges, and Android ControlMethod will be normalized safely.';
+      'Choose a desktop/mobile JSON config file (file import only; manual entry is not supported). Datetimes, ranges, and unsupported mobile options will be automatically sanitized and removed.';
+
+  @override
+  String get importPickFile => 'Choose JSON File';
+
+  @override
+  String importSelectedFile(String name) {
+    return 'Selected file: $name';
+  }
 
   @override
   String get importPatchCurrent => 'Sanitize & Patch Current';
@@ -598,7 +633,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get manageLicensesAbout => 'Licenses & About';
 
   @override
-  String get testSampleOcr => 'Test Real Sample Image';
+  String get testSampleOcr => 'Test';
 
   @override
   String get ocrHardwareAcceleration => 'Try hardware acceleration';
@@ -769,6 +804,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusNotRunning => 'Not running';
 
   @override
+  String get privilegeRequiredChip => 'Auth required';
+
+  @override
+  String get privilegeRequiredHint =>
+      'Privilege required — tap to configure Shizuku or permissions';
+
+  @override
   String get statusUpdating => 'Updating';
 
   @override
@@ -826,11 +868,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get invalidPairState => 'AzurPilot returned invalid pairing state';
 
   @override
-  String get saveApPassword => 'Save AzurPilot Password';
+  String get saveApPassword => 'Set Password';
 
   @override
-  String get apPasswordHint =>
-      'AzurPilot password (leave empty to keep current)';
+  String get apPasswordHint => 'Enter new password';
 
   @override
   String get passwordSavedRestart =>
@@ -847,6 +888,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String cfCurrentState(String state) {
     return 'Current state: $state';
   }
+
+  @override
+  String get lanAccess => 'LAN access';
+
+  @override
+  String get lanAccessHint =>
+      'Allow devices on your network to open the WebUI with the access password. Restart the runtime to apply.';
 
   @override
   String get cfRemoteAccess => 'Cloudflare Remote Access';
@@ -910,7 +958,34 @@ class AppLocalizationsEn extends AppLocalizations {
       'Operation failed. Check wireless debugging settings.';
 
   @override
-  String get embeddedShizukuTitle => 'Embedded Shizuku';
+  String get embeddedShizukuTitle => 'Permissions';
+
+  @override
+  String get privilegeBackendTitle => 'Privilege Backend';
+
+  @override
+  String get startLabel => 'Start';
+
+  @override
+  String get openDeveloperOptions => 'Open Developer Options';
+
+  @override
+  String get oneTapPair => 'One-Tap Pair';
+
+  @override
+  String get pcAdbAuthTitle => 'PC ADB Authorization';
+
+  @override
+  String get copyAdbCommand => 'Copy';
+
+  @override
+  String get copiedAdbCommand => 'Copied PC authorization command';
+
+  @override
+  String get authorizeRoot => 'Authorize Root';
+
+  @override
+  String get rootGrantedLabel => 'Root Granted';
 
   @override
   String get connectingShort => 'Connecting';
@@ -1150,10 +1225,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get theme => 'Theme';
 
   @override
-  String get virtualDisplaySection => 'Virtual display & visuals';
+  String get virtualDisplaySection => 'Control Mode';
 
   @override
-  String get keepAliveSection => 'Background & keep-alive';
+  String get keepAliveSection => 'Security & Runtime';
+
+  @override
+  String get extrasSection => 'Extras';
+
+  @override
+  String get primaryScreen720pHint =>
+      'Primary display resolution must be set to 720P to use Primary Screen mode';
 
   @override
   String get updatesMirrorsSection => 'Software updates';
@@ -1314,6 +1396,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateRuntime => 'Update Runtime';
+
+  @override
+  String get updateNetworkError =>
+      'Network connection failed. Please check your network or switch download mirror and try again.';
 
   @override
   String get runtimeUpdatePrompt =>
@@ -1563,6 +1649,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String sanitizedApplied(int changes, int batches) {
     return 'Sanitized and applied $changes changes ($batches batches)';
+  }
+
+  @override
+  String sanitizedAppliedWithRemoved(int changes, int batches, int removed) {
+    return 'Sanitized and applied $changes changes ($batches batches); removed $removed unsupported items';
   }
 
   @override

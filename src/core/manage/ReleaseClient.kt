@@ -5,9 +5,9 @@ import kotlinx.serialization.json.*
 /** 发布包的版本与校验材料。 */
 data class Artifact(val version: String, val url: String, val sha256: String, val size: Long)
 
-/** 两个正式发布源使用相同清单与校验值。 / Both release sources share manifests and verification values. */
+/** 正式发布源清单与校验值。 / Release source manifest and verification values. */
 enum class ReleaseSource(val base: String) {
-    CNB("https://cnb.cool/azurpilot/AzurPilot-for-Android/-/releases/download/azurpilot-android-latest/"),
+
     GITHUB("https://github.com/wess09/AzurPilot-for-Android/releases/download/azurpilot-android-latest/");
 
     fun artifactUrl(url: String): String {

@@ -7,9 +7,18 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.azurpilot.ghio.core.communication.ApiException
 import java.io.File
+import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.PortUnreachableException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -190,7 +199,79 @@ class UpdateManager(
     private suspend fun transaction(block: suspend () -> Unit) {
         _state.value = state.value.copy(busy = true, error = null, phase = UpdateState.PHASE_PREPARING)
         try { block() }
-        catch (failure: Exception) { _state.value = state.value.copy(error = failure.message ?: "更新失败"); throw failure }
+        catch (failure: Exception) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            val normalized = normalizeUpdateException(failure)
+            val stored = if (normalized is ApiException && normalized.code == NETWORK_ERROR_CODE) {
+                NETWORK_ERROR_CODE
+            } else {
+                normalized.message ?: "更新失败"
+            }
+            _state.value = state.value.copy(error = stored)
+            throw normalized
+        }
         finally { _state.value = _state.value.copy(busy = false, phase = null) }
+    }
+
+    companion object {
+        const val NETWORK_ERROR_CODE = "UPDATE_NETWORK_ERROR"
+
+        fun isNetworkFailure(failure: Throwable): Boolean {
+            var cur: Throwable? = failure
+            while (cur != null) {
+                if (cur is UnknownHostException ||
+                    cur is SocketTimeoutException ||
+                    cur is ConnectException ||
+                    cur is NoRouteToHostException ||
+                    cur is PortUnreachableException ||
+                    cur is SocketException ||
+                    cur is SSLException
+                ) {
+                    return true
+                }
+                val msg = cur.message?.lowercase().orEmpty()
+                if (cur is IOException && (
+                        msg.contains("timeout") ||
+                            msg.contains("timed out") ||
+                            msg.contains("unable to resolve host") ||
+                            msg.contains("failed to connect") ||
+                            msg.contains("connection") ||
+                            msg.contains("network") ||
+                            msg.contains("ssl") ||
+                            msg.contains("handshake") ||
+                            msg.contains("unexpected end of stream") ||
+                            msg.contains("canceled") ||
+                            msg.contains("reset") ||
+                            msg.contains("http ") ||
+                            msg.contains("发布清单读取失败")
+                        )
+                ) {
+                    return true
+                }
+                if (msg.contains("unable to resolve host") ||
+                    msg.contains("timed out") ||
+                    msg.contains("sockettimeout") ||
+                    msg.contains("sslhandshake") ||
+                    msg.contains("failed to connect") ||
+                    msg.contains("connection refused") ||
+                    msg.contains("connection reset") ||
+                    msg.contains("network is unreachable") ||
+                    msg.contains("发布清单读取失败") ||
+                    msg.contains("mirror酱请求失败") ||
+                    msg.contains("下载失败：http")
+                ) {
+                    return true
+                }
+                cur = cur.cause
+            }
+            return false
+        }
+
+        fun normalizeUpdateException(failure: Exception): Exception =
+            if (isNetworkFailure(failure)) {
+                ApiException(NETWORK_ERROR_CODE, "网络连接失败，请检查网络或切换下载源后重试")
+            } else {
+                failure
+            }
     }
 }

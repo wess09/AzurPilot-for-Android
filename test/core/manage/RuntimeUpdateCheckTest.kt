@@ -40,12 +40,10 @@ class RuntimeUpdateCheckTest {
             latestVersion = "garbage").available)
     }
 
-    @Test fun `release urls resolve cnb, direct, built-in mirrors, and custom mirror`() {
+    @Test fun `release urls resolve cdn, direct, and custom mirror`() {
         val githubUrl = "${ReleaseUrls.BASE}arm64.tar.xz"
-        assertEquals("${ReleaseUrls.CNB_BASE}arm64.tar.xz", ReleaseUrls.selected(githubUrl, ReleaseUrls.CNB))
+        assertEquals(githubUrl, ReleaseUrls.selected(githubUrl, ReleaseUrls.CDN))
         assertEquals(githubUrl, ReleaseUrls.selected(githubUrl, ReleaseUrls.mirrorPrefix(ReleaseUrls.DIRECT, "")))
-        val mirror = ReleaseUrls.MIRRORS.first()
-        assertEquals("${mirror}$githubUrl", ReleaseUrls.selected(githubUrl, ReleaseUrls.mirrorPrefix(mirror, "")))
         val custom = ReleaseUrls.mirrorPrefix(ReleaseUrls.CUSTOM, "https://proxy.example.com")
         assertEquals("https://proxy.example.com/$githubUrl", ReleaseUrls.selected(githubUrl, custom))
         assertEquals("", ReleaseUrls.normalizeCustom("ftp://invalid"))

@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 try:
     import yaml  # noqa: F401
@@ -61,6 +62,17 @@ class ConnectionConfigTest(unittest.TestCase):
                 self.write_config(forbidden)
                 with self.assertRaises(ValueError):
                     host.connection_config(self.root)
+
+    @patch.dict('os.environ', {'AZURPILOT_ANDROID_LAN': '1'})
+    def test_lan_requires_password_and_host_still_uses_loopback(self):
+        self.write_config('0.0.0.0')
+        self.assertEqual(host.connection_config(self.root), {
+            'host': '127.0.0.1', 'port': 25560, 'tls': False,
+        })
+        path = self.root / 'config/deploy.yaml'
+        path.write_text('Deploy:\n  Webui:\n    WebuiHost: 0.0.0.0\n    Password: null\n')
+        with self.assertRaises(ValueError):
+            host.connection_config(self.root)
 
     def test_password_comes_from_yaml(self):
         self.write_config()

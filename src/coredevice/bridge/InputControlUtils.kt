@@ -69,6 +69,28 @@ object InputControlUtils {
     /** 本次手势的按下时间（uptime ms）；0 表示无进行中手势 / Down time of the current gesture (uptime ms); 0 means no gesture in progress. */
     private var gestureDownTime = 0L
 
+    // BridgeTouch holds this object's monitor across ownership checks and injection.
+    internal var bridgePressed = false
+    internal fun legacyPressed() = slots.isNotEmpty()
+
+    internal fun supportsBridgeTouch() = runCatching {
+        getManager()
+        InputManager.supportsDisplayInjection()
+    }.getOrDefault(false)
+
+    internal fun bridgeEvent(displayId: Int, downTime: Long, action: Int, x: Int, y: Int): Boolean {
+        check(Thread.holdsLock(this) && displayId > 0 && slots.isEmpty())
+        slots.add(TouchPointerSequence.Pointer(0, x.toFloat(), y.toFloat()))
+        try {
+            return injectInputEvent(
+                obtainFromSlots(downTime, SystemClock.uptimeMillis(), action),
+                displayId, InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH
+            )
+        } finally {
+            slots.clear()
+        }
+    }
+
     /**
      * 按当前触点集合构造多指 MotionEvent
      *
@@ -224,7 +246,7 @@ object InputControlUtils {
      * and UP/POINTER_UP shrink the pointer set afterwards.
      */
     private fun injectStep(step: TouchPointerSequence.Step, displayId: Int): Boolean {
-        if (!step.ok) {
+        if (bridgePressed || !step.ok) {
             return false
         }
         if (step.cancelFirst) {
@@ -345,7 +367,7 @@ object InputControlUtils {
      */
     @Synchronized
     fun requestFocus(displayId: Int): Boolean {
-        if (displayId <= 0 || slots.isNotEmpty()) return false
+        if (displayId <= 0 || bridgePressed || slots.isNotEmpty()) return false
         val downTime = SystemClock.uptimeMillis()
         fun event(action: Int): MotionEvent =
             MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1f, 1f, 0).apply {

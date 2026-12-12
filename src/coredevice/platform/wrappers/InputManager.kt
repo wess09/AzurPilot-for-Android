@@ -214,6 +214,11 @@ class InputManager private constructor(private val manager: SystemInputManager) 
             return method
         }
 
+        fun supportsDisplayInjection(): Boolean = runCatching {
+            getSetDisplayIdMethod()
+            getInjectInputEventMethod()
+        }.isSuccess
+
         /**
          * 把事件路由到指定显示器（隐藏 `InputEvent.setDisplayId`）
          *

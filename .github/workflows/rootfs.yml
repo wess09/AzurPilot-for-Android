@@ -10,7 +10,7 @@ on:
         required: false
         type: string
       reuse_rootfs_run_id:
-        description: Existing successful rootfs run ID (matrix runs only); blank rebuilds everything
+        description: Existing successful rootfs run ID for publish reuse; blank uses this run's build
         required: false
         type: string
       publish_update:
@@ -52,10 +52,11 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       ref: ${{ steps.resolve.outputs.ref }}
-      should_build: ${{ steps.resolve.outputs.should_build }}
+      should_build: ${{ steps.resolve.outputs.build_runtime }}
+      build_runtime: ${{ steps.resolve.outputs.build_runtime }}
+      build_apk: ${{ steps.resolve.outputs.build_apk }}
       publish: ${{ steps.resolve.outputs.publish }}
       signing_ready: ${{ steps.resolve.outputs.signing_ready }}
-      build_apk: ${{ steps.resolve.outputs.build_apk }}
       version_code: ${{ steps.resolve.outputs.version_code }}
       version_name: ${{ steps.resolve.outputs.version_name }}
       app_commit: ${{ steps.resolve.outputs.app_commit }}
@@ -95,10 +96,8 @@ jobs:
             echo 'Release signing secrets are incomplete; cannot publish all APKs.' >&2
             exit 1
           fi
-          # 上游不变时，推送仍可能改动 Android 或运行时产物输入；启动耗时任务前须与上次发布比较。
-          should_build=true
-          artifact_inputs_changed=true
-          app_inputs_changed=true
+          # APK 只含宿主代码；Runtime 输入与 APK 输入自此解耦，分别判定是否重建。
+          # The APK carries host code only; runtime and APK inputs are decided independently.
           mkdir -p tools/.cache/previous-release
           previous_ap_commit=''
           previous_version_code=''
@@ -114,7 +113,7 @@ jobs:
             previous_version_name="$(jq -r '.versionName // empty' tools/.cache/previous-release/latest.json)"
             previous_host_commit="$(jq -r '.androidHostCommit // empty' tools/.cache/previous-release/latest.json)"
           fi
-          # 运行时变更也需重建完整 APK；只有 Android 工程变更才前进应用包版本。
+          # 只有 Android 工程变更才前进应用包版本。
           version_code="$(git log -1 --format=%ct HEAD)"
           version_count="$(git rev-list --count HEAD)"
           version_name="1.3.$(( version_count > 303 ? version_count - 303 : 0 ))"
@@ -122,7 +121,7 @@ jobs:
                 "$app_commit" =~ ^[0-9a-f]{40}$ ]] &&
               git cat-file -e "${app_commit}^{commit}" 2>/dev/null &&
               git merge-base --is-ancestor "$app_commit" HEAD; then
-            if git diff --quiet "$app_commit" HEAD -- app flutter_ui src tools/build/android; then
+            if git diff --quiet "$app_commit" HEAD -- app flutter_ui src tools/build/android .github/workflows/rootfs.yml; then
               app_inputs_changed=false
               version_code="$previous_version_code"
               version_name="$previous_version_name"
@@ -138,23 +137,35 @@ jobs:
           else
             app_commit="$GITHUB_SHA"
           fi
-          # 应用、运行时和当前构建流程都会影响发布产物；基线不可比较时宁可重建。
+          # Runtime（含合并分发的 OCR 模型）输入变化才重烤镜像；基线不可比较时宁可重建。
+          # Rebuild the runtime archive (with the merged OCR models) only when its inputs
+          # change; rebuild whenever the baseline is not comparable.
+          build_runtime=true
           if [[ "$previous_host_commit" =~ ^[0-9a-f]{40}$ ]] &&
               git cat-file -e "${previous_host_commit}^{commit}" 2>/dev/null &&
               git merge-base --is-ancestor "$previous_host_commit" HEAD; then
-            if git diff --quiet "$previous_host_commit" HEAD -- app flutter_ui rootfs src runtime tools/android tools/build/android .github/workflows/rootfs.yml; then
-              artifact_inputs_changed=false
+            if git diff --quiet "$previous_host_commit" HEAD -- \
+                rootfs runtime src/coreml/assets/ocr tools/android tools/build/android .github/workflows/rootfs.yml; then
+              build_runtime=false
             fi
           fi
-          if [[ "$INPUT_FORCE" != true && "$previous_ap_commit" == "$ref" && "$artifact_inputs_changed" == false ]]; then
-            should_build=false
+          build_apk=true
+          if [[ "$previous_host_commit" =~ ^[0-9a-f]{40}$ ]] &&
+              git cat-file -e "${previous_host_commit}^{commit}" 2>/dev/null &&
+              git merge-base --is-ancestor "$previous_host_commit" HEAD; then
+            if git diff --quiet "$previous_host_commit" HEAD -- \
+                app flutter_ui src tools/build/android .github/workflows/rootfs.yml; then
+              build_apk=false
+            fi
           fi
-          # Runtime 版本号 avp2.<abi>.<N>.<commit>.<image> 的 N：只有烤进 rootfs 的输入变化才递增
+          build_runtime="$([[ "$INPUT_FORCE" == true || "$previous_ap_commit" != "$ref" ]] && echo true || echo "$build_runtime")"
+          build_apk="$([[ "$INPUT_FORCE" == true ]] && echo true || echo "$build_apk")"
+          # Runtime 版本号 avp2.<abi>.<N>.<commit>.<image> 的 N：只有烤进归档的输入变化才递增
           # （依赖 frozen .venv、注入锚点、overlays/seeds/构建脚本、OCR 模型、宿主契约校验）；
           # 纯上游源码更新走热更通道，N 不变。基线不可比较或手动强制时宁可多更一次。
-          # N of avp2.<abi>.<N>.<commit>.<image>: bumps only when rootfs-baked inputs change
-          # (frozen deps, injection anchors, overlays/seeds/build scripts, OCR models, host
-          # contract); source-only updates ride the hot-update channel with N unchanged.
+          # N of avp2.<abi>.<N>.<commit>.<image>: bumps only when archive-baked inputs change
+          # (frozen deps, injection anchors, overlays/seeds/build scripts, merged OCR models,
+          # host contract); source-only updates ride the hot-update channel with N unchanged.
           previous_runtime_version="$(jq -r '.runtimeVersion // 0' tools/.cache/previous-release/latest.json 2>/dev/null || echo 0)"
           [[ "$previous_runtime_version" =~ ^[0-9]+$ ]] || previous_runtime_version=0
           runtime_bump=false
@@ -176,7 +187,7 @@ jobs:
           else
             runtime_bump=true
           fi
-          # 本地烤死输入：overlays/seeds/构建脚本/prepare 注入与 OCR 模型都构建时进包；
+          # 本地烤死输入：overlays/seeds/构建脚本/prepare 注入与合并分发的 OCR 模型都构建时进包；
           # RuntimeInstaller.kt 携带宿主契约（format / kserve-v2），契约升级也要换包。
           if [[ "$previous_host_commit" =~ ^[0-9a-f]{40}$ ]] &&
               git cat-file -e "${previous_host_commit}^{commit}" 2>/dev/null &&
@@ -191,15 +202,14 @@ jobs:
           else
             runtime_version="$previous_runtime_version"
           fi
-          echo "Upstream dev: $ref; published: ${previous_ap_commit:-none}; artifact inputs changed: $artifact_inputs_changed; APK inputs changed: $app_inputs_changed; build: $should_build"
+          echo "Upstream dev: $ref; published: ${previous_ap_commit:-none}; runtime inputs changed: rebuild=$build_runtime; APK inputs changed: $build_apk"
           {
             echo '### AzurPilot build decision'
             echo "- Trigger: $EVENT_NAME"
             echo "- Upstream dev: \`$ref\`"
             echo "- Published commit: \`${previous_ap_commit:-none}\`"
-            echo "- Artifact inputs changed: **$artifact_inputs_changed**"
-            echo "- APK inputs changed: **$app_inputs_changed**"
-            echo "- Build rootfs and APKs: **$should_build**"
+            echo "- Runtime inputs changed (rebuild rootfs): **$build_runtime**"
+            echo "- APK inputs changed: **$build_apk**"
             echo "- APK version: \`$version_name ($version_code)\`"
             echo "- Runtime version: **$runtime_version** (previous: $previous_runtime_version, bumped: $runtime_bump)"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -207,8 +217,8 @@ jobs:
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "signing_ready=$signing_ready" >> "$GITHUB_OUTPUT"
-          echo "should_build=$should_build" >> "$GITHUB_OUTPUT"
-          echo "build_apk=$should_build" >> "$GITHUB_OUTPUT"
+          echo "build_runtime=$build_runtime" >> "$GITHUB_OUTPUT"
+          echo "build_apk=$build_apk" >> "$GITHUB_OUTPUT"
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
           echo "app_commit=$app_commit" >> "$GITHUB_OUTPUT"
@@ -216,7 +226,7 @@ jobs:
 
   build:
     needs: resolve
-    if: ${{ needs.resolve.outputs.should_build == 'true' && inputs.reuse_rootfs_run_id == '' }}
+    if: ${{ needs.resolve.outputs.build_runtime == 'true' }}
     # 运行时必须在相应架构的原生 runner 上构建（chroot 执行目标架构用户态，不经 proot 或模拟器）：
     # arm64-v8a 使用 ubuntu-24.04-arm（Graviton 不支持 32 位，armv7 既无原生 runner 也不需 qemu），
     # x86_64 使用 ubuntu-24.04。
@@ -252,11 +262,16 @@ jobs:
         run: |
           python3 test/runtime/test_compact_runtime.py
           python3 test/runtime/test_compact_ocr_models.py
+          python3 test/runtime/test_stage_ocr_models.py
       - name: Build rootfs
         env:
           AZURPILOT_REF: ${{ needs.resolve.outputs.ref }}
           AZURPILOT_ABI: ${{ matrix.abi }}
         run: bash runtime/build/build-azurpilot.sh
+      - name: Verify merged OCR models in the archive
+        run: |
+          python3 tools/android/verify_ocr_assets.py --runtime dist/rootfs.tar.xz \
+            --manifest src/coreml/assets/ocr/manifest.json
       - uses: actions/upload-artifact@v4
         with:
           name: rootfs-${{ matrix.abi }}
@@ -268,12 +283,12 @@ jobs:
           retention-days: 14
 
   apk:
-    needs: [resolve, build]
+    needs: resolve
     outputs:
       # 版本号由 Gradle 从代码算出，这里从构建产物元数据读回，供发布步骤写进更新清单
       version_code: ${{ steps.version.outputs.version_code }}
       version_name: ${{ steps.version.outputs.version_name }}
-    if: ${{ always() && needs.resolve.outputs.build_apk == 'true' && (needs.build.result == 'success' || inputs.reuse_rootfs_run_id != '') }}
+    if: ${{ needs.resolve.outputs.build_apk == 'true' }}
     # APK 编译走 x64 Linux。实测 macos-26（虚拟化 M1，3 核 / 7168MB，单核基准 7.2 Miter/s）
     # 第一次全量构建 11m34s，ubuntu-24.04 同一步约 4 分钟，慢一倍多，故默认仍是 ubuntu；
     # macos-26 / macos-15 留在 dispatch 输入里，需要时随时切。
@@ -287,18 +302,6 @@ jobs:
           fetch-depth: 0
       # 本地 action 必须在 checkout 之后：机器规格每次构建都留在日志里
       - uses: ./.github/actions/runner-info
-      - uses: actions/download-artifact@v4
-        with:
-          name: rootfs-arm64-v8a
-          path: tools/.cache/azurpilot-artifact/arm64-v8a
-          run-id: ${{ inputs.reuse_rootfs_run_id || github.run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: rootfs-x86_64
-          path: tools/.cache/azurpilot-artifact/x86_64
-          run-id: ${{ inputs.reuse_rootfs_run_id || github.run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -354,7 +357,7 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;28.2.13676358" "cmake;3.22.1"
           python3 tools/android/fetch_mnn_runtime.py
-      - name: Bundle runtime and build APKs
+      - name: Build APKs
         env:
           GRADLE_USER_HOME: ${{ github.workspace }}/tools/.cache/gradle-home
           KEYSTORE_PATH: ${{ github.workspace }}/tools/.cache/signing/azurpilot.jks
@@ -364,15 +367,12 @@ jobs:
           SIGNING_READY: ${{ needs.resolve.outputs.signing_ready }}
           APP_VERSION_CODE: ${{ needs.resolve.outputs.version_code }}
           APP_VERSION_NAME: ${{ needs.resolve.outputs.version_name }}
-          AP_REF: ${{ needs.resolve.outputs.ref }}
-          RUNTIME_VERSION: ${{ needs.resolve.outputs.runtime_version }}
         run: |
           set -euo pipefail
           gradle_root=tools/build/android
           apk_output="$gradle_root/app/build/outputs/apk"
-          bundled_runtime=src/core/assets/rootfs
           chmod +x "$gradle_root/gradlew"
-          mkdir -p dist "$bundled_runtime"
+          mkdir -p dist
           # 编译期 Kotlin/KSP/Compose 吃内存：给足堆，Kotlin 守护进程单独定额
           gradle_args=(--console=plain --stacktrace --no-build-cache)
           if [ "$RUNNER_OS" = "macOS" ]; then
@@ -389,35 +389,24 @@ jobs:
           [[ "$SIGNING_READY" == true ]] || variant=debug
           build_variant=":app:assemble${variant^}"
 
-          # ① per-arch full APK：收窄 ABI 并内置同架构 rootfs（verify 任务会核对 rootfs_arch）。
-          # 内置 Runtime 的 avp2 版本串与发布清单用同一公式拼出，保证内置安装的标记与线上一致。
-          for abi in arm64-v8a x86_64; do
-            artifact="tools/.cache/azurpilot-artifact/$abi"
-            test "$(jq -r '.rootfs_arch' "$artifact/BUILD_MANIFEST")" = "$abi"
-            cp "$artifact/rootfs.tar.xz" "$artifact/BUILD_MANIFEST" "$bundled_runtime/"
-            rsha="$(sha256sum "$artifact/rootfs.tar.xz" | awk '{print $1}')"
-            runtime_version_string="avp2.$abi.$RUNTIME_VERSION.${AP_REF:0:12}.${rsha:0:16}"
-            "$gradle_root/gradlew" -p "$gradle_root" "$build_variant" -Pazurpilot.releaseAbi="$abi" \
-              -Pazurpilot.bundledRuntimeVersion="$runtime_version_string" "${gradle_args[@]}"
-            cp "$apk_output/$variant/"*.apk "dist/azurpilot-full-$abi.apk"
-            rm "$bundled_runtime/rootfs.tar.xz" "$bundled_runtime/BUILD_MANIFEST"
-          done
-
-          # ② 通用轻量包（更新通道）：双 ABI 的 proot 库、不内置 rootfs。
-          # 第二次不带 clean：assets 变了 Gradle 自己会重跑 merge/package，
-          # 把 Kotlin/KSP/CMake 全部重编一遍纯属白烧
-          "$gradle_root/gradlew" -p "$gradle_root" "$build_variant" -Pazurpilot.slimApk=true "${gradle_args[@]}"
+          # 纯净 APK：不内置 Runtime 与 OCR 模型，首次安装经应用内更新通道下载
+          # 合并了 OCR 模型的 Runtime 归档（build.gradle.kts 无条件排除 *.mnn 与 rootfs）。
+          # Pure APKs: no bundled runtime and no OCR weights; first-time installs download
+          # the runtime archive (with merged OCR models) through the in-app update channel.
+          "$gradle_root/gradlew" -p "$gradle_root" "$build_variant" "${gradle_args[@]}"
           cp "$apk_output/$variant/"*.apk dist/azurpilot-update.apk
-          # ③ 按架构轻量包：模拟器安装通用包时可能优先选择 ARM 转译。
+          # 后续不带 clean：assets 变了 Gradle 自己会重跑 merge/package，
+          # 把 Kotlin/KSP/CMake 全部重编一遍纯属白烧。
+          # 按架构包：模拟器安装通用包时可能优先选择 ARM 转译。
           for abi in arm64-v8a x86_64; do
-            "$gradle_root/gradlew" -p "$gradle_root" "$build_variant" -Pazurpilot.slimApk=true -Pazurpilot.releaseAbi="$abi" "${gradle_args[@]}"
+            "$gradle_root/gradlew" -p "$gradle_root" "$build_variant" -Pazurpilot.releaseAbi="$abi" "${gradle_args[@]}"
             cp "$apk_output/$variant/"*.apk "dist/azurpilot-update-$abi.apk"
           done
-          # 模型和厂商运行库增大轻量包；直接检查 tarball 条目，防止误发布完整 rootfs。
+          # 纯净包校验：权重与 rootfs 一律不得内置；逐 ABI 核对原生库。
           python3 tools/android/verify_ocr_assets.py dist/*.apk
           python3 - <<'PY'
           import pathlib, zipfile
-          for path in pathlib.Path('dist').glob('azurpilot-update*.apk'):
+          for path in pathlib.Path('dist').glob('*.apk'):
               with zipfile.ZipFile(path) as archive:
                   names = archive.namelist()
                   assert 'assets/rootfs/rootfs.tar.xz' not in names, path
@@ -469,7 +458,14 @@ jobs:
 
   publish:
     needs: [resolve, build, apk]
-    if: ${{ always() && needs.resolve.outputs.should_build == 'true' && needs.resolve.outputs.publish == 'true' && (needs.build.result == 'success' || inputs.reuse_rootfs_run_id != '') && needs.apk.result == 'success' }}
+    # Runtime 与 APK 自此解耦：任一在本 run 构建成功即可发布；被跳过的一侧沿用
+    # 清单中的现有条目（latest.json 合并写入）。若本 run 没有重烤 Runtime，
+    # 只能通过 reuse_rootfs_run_id 复用既有产物；清单里没有 Runtime 时拒绝发布。
+    # Runtime and APK are independent now: publish proceeds when either built in this
+    # run and the skipped side keeps its existing manifest entries. Without a fresh
+    # rootfs build, only reuse_rootfs_run_id can supply runtime artifacts, and a
+    # manifest without runtimes is rejected.
+    if: ${{ always() && needs.resolve.outputs.publish == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.apk.result == 'success' || needs.apk.result == 'skipped') }}
     runs-on: ubuntu-24.04
     # 发布步骤全是网络调用，曾出现 gh api 挂死占住并发组数小时；必须限时。
     # Publishing is pure network I/O and once hung for hours holding the group.
@@ -486,22 +482,30 @@ jobs:
           # CNB release tag sync pushes this commit; shallow checkout is rejected.
           fetch-depth: 0
       - uses: actions/download-artifact@v4
-        if: ${{ needs.apk.result == 'success' }}
-        with:
-          name: azurpilot-android-apk
-          path: dist
-      - uses: actions/download-artifact@v4
+        if: ${{ needs.build.result == 'success' || inputs.reuse_rootfs_run_id != '' }}
+        id: rootfs-artifacts
         with:
           name: rootfs-arm64-v8a
           path: tools/.cache/publish-rootfs/arm64-v8a
           run-id: ${{ inputs.reuse_rootfs_run_id || github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/download-artifact@v4
+        if: ${{ needs.build.result == 'success' || inputs.reuse_rootfs_run_id != '' }}
+        id: rootfs-artifacts-x86
         with:
           name: rootfs-x86_64
           path: tools/.cache/publish-rootfs/x86_64
           run-id: ${{ inputs.reuse_rootfs_run_id || github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Mark runtime artifacts fresh
+        id: rootfs
+        if: ${{ needs.build.result == 'success' || inputs.reuse_rootfs_run_id != '' }}
+        run: echo "fresh=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.apk.result == 'success' }}
+        with:
+          name: azurpilot-android-apk
+          path: dist
       - name: Publish in-app update channel
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -512,14 +516,37 @@ jobs:
           VERSION_NAME: ${{ needs.apk.outputs.version_name }}
           SIGNING_READY: ${{ needs.resolve.outputs.signing_ready }}
           APK_BUILT: ${{ needs.apk.result == 'success' }}
+          ROOTFS_FRESH: ${{ steps.rootfs.outputs.fresh }}
           APP_COMMIT: ${{ needs.resolve.outputs.app_commit }}
         run: |
           set -euo pipefail
           export RUNTIME_JSON_ARM64_V8A='' RUNTIME_JSON_X86_64=''
-          export FULL_JSON_ARM64_V8A='' FULL_JSON_X86_64=''
           export UPDATE_JSON_ARM64_V8A='' UPDATE_JSON_X86_64=''
           payloads=()
           metadata=()
+          if [[ "$ROOTFS_FRESH" == true ]]; then
+            # 每个架构一份发布资产与清单条目。旧版 App 只读扁平 rootfs* 字段（历史上一直是
+            # arm64 包），继续指向 arm64 条目，保证旧包的运行时更新不断供。
+            for abi in arm64-v8a x86_64; do
+              key="$(echo "$abi" | tr 'a-z-' 'A-Z_')"
+              rootfs="tools/.cache/publish-rootfs/$abi/rootfs.tar.xz"
+              rsha="$(sha256sum "$rootfs" | awk '{print $1}')"
+              runtime_asset="rootfs-$abi-${rsha:0:16}.tar.xz"
+              cp "$rootfs" "$runtime_asset"
+              payloads+=("$runtime_asset")
+              cp "tools/.cache/publish-rootfs/$abi/BUILD_MANIFEST" "BUILD_MANIFEST-$abi.json"
+              metadata+=("BUILD_MANIFEST-$abi.json")
+              rsize="$(stat -c %s "$runtime_asset")"
+              # 发布清单用 avp2 串：只有第三段序号参与整包更新判断；公式与归档构建一致。
+              # The catalog carries the avp2 string; only the third segment decides updates,
+              # and the formula matches the archive build.
+              rversion="avp2.$abi.$RUNTIME_VERSION.${AP_REF:0:12}.${rsha:0:16}"
+              rurl="https://github.com/${GITHUB_REPOSITORY}/releases/download/azurpilot-android-latest/$runtime_asset"
+              json="$(jq -n --arg version "$rversion" --arg url "$rurl" --arg sha256 "$rsha" --argjson size "$rsize" \
+                '{version:$version,url:$url,sha256:$sha256,size:$size}')"
+              export "RUNTIME_JSON_$key=$json"
+            done
+          fi
           if [[ "$SIGNING_READY" == true && "$APK_BUILT" == true ]]; then
             apk="dist/azurpilot-update.apk"
             test -s "$apk"
@@ -531,38 +558,8 @@ jobs:
             url="https://github.com/${GITHUB_REPOSITORY}/releases/download/azurpilot-android-latest/$asset"
             export APK_JSON
             APK_JSON="$(jq -n --arg url "$url" --arg sha256 "$sha" --argjson size "$size" '{url:$url,sha256:$sha256,size:$size}')"
-          fi
-          # 每个架构一份发布资产与清单条目。旧版 App 只读扁平 rootfs* 字段（历史上一直是
-          # arm64 包），继续指向 arm64 条目，保证旧包的运行时更新不断供。
-          for abi in arm64-v8a x86_64; do
-            key="$(echo "$abi" | tr 'a-z-' 'A-Z_')"
-            rootfs="tools/.cache/publish-rootfs/$abi/rootfs.tar.xz"
-            rsha="$(sha256sum "$rootfs" | awk '{print $1}')"
-            runtime_asset="rootfs-$abi-${rsha:0:16}.tar.xz"
-            cp "$rootfs" "$runtime_asset"
-            payloads+=("$runtime_asset")
-            cp "tools/.cache/publish-rootfs/$abi/BUILD_MANIFEST" "BUILD_MANIFEST-$abi.json"
-            metadata+=("BUILD_MANIFEST-$abi.json")
-            rsize="$(stat -c %s "$runtime_asset")"
-            # 发布清单用 avp2 串：只有第三段序号参与整包更新判断；公式与 APK 内置版本串一致。
-            # The catalog carries the avp2 string; only the third segment decides updates,
-            # and the formula matches the string baked into full APKs.
-            rversion="avp2.$abi.$RUNTIME_VERSION.${AP_REF:0:12}.${rsha:0:16}"
-            rurl="https://github.com/${GITHUB_REPOSITORY}/releases/download/azurpilot-android-latest/$runtime_asset"
-            json="$(jq -n --arg version "$rversion" --arg url "$rurl" --arg sha256 "$rsha" --argjson size "$rsize" \
-              '{version:$version,url:$url,sha256:$sha256,size:$size}')"
-            export "RUNTIME_JSON_$key=$json"
-            if [[ "$SIGNING_READY" == true && "$APK_BUILT" == true ]]; then
-              full="dist/azurpilot-full-$abi.apk"
-              test -s "$full"
-              fsha="$(sha256sum "$full" | awk '{print $1}')"
-              full_asset="AzurPilot-Android-${VERSION_NAME}-${abi}-full-${fsha:0:16}.apk"
-              cp "$full" "$full_asset"
-              payloads+=("$full_asset")
-              fsize="$(stat -c %s "$full_asset")"
-              furl="https://github.com/${GITHUB_REPOSITORY}/releases/download/azurpilot-android-latest/$full_asset"
-              fjson="$(jq -n --arg url "$furl" --arg sha256 "$fsha" --argjson size "$fsize" '{url:$url,sha256:$sha256,size:$size}')"
-              export "FULL_JSON_$key=$fjson"
+            for abi in arm64-v8a x86_64; do
+              key="$(echo "$abi" | tr 'a-z-' 'A-Z_')"
               update="dist/azurpilot-update-$abi.apk"
               test -s "$update"
               usha="$(sha256sum "$update" | awk '{print $1}')"
@@ -573,8 +570,8 @@ jobs:
               uurl="https://github.com/${GITHUB_REPOSITORY}/releases/download/azurpilot-android-latest/$update_asset"
               ujson="$(jq -n --arg url "$uurl" --arg sha256 "$usha" --argjson size "$usize" '{url:$url,sha256:$sha256,size:$size}')"
               export "UPDATE_JSON_$key=$ujson"
-            fi
-          done
+            done
+          fi
           if ! gh release download azurpilot-android-latest --repo "$GITHUB_REPOSITORY" \
               --pattern latest.json --dir . >/dev/null 2>&1; then
             echo '{}' > latest.json
@@ -615,13 +612,6 @@ jobs:
               manifest['apkUrl'] = apk['url']
               manifest['apkSha256'] = apk['sha256']
               manifest['apkSize'] = apk['size']
-          full_apks = {}
-          for abi, key in (('arm64-v8a', 'ARM64_V8A'), ('x86_64', 'X86_64')):
-              entry = env_json(f'FULL_JSON_{key}')
-              if entry is not None:
-                  full_apks[abi] = entry
-          if full_apks:
-              manifest['fullApks'] = full_apks
           update_apks = {}
           for abi, key in (('arm64-v8a', 'ARM64_V8A'), ('x86_64', 'X86_64')):
               entry = env_json(f'UPDATE_JSON_{key}')
@@ -630,6 +620,16 @@ jobs:
           if update_apks:
               manifest['updateApks'] = update_apks
 
+          # 纯净 APK 分发后不再有 full 包；残留的旧字段一并移除，避免引用已清理的资产。
+          # Pure APKs ship no full packages; stale legacy fields are dropped so the catalog
+          # never references pruned assets.
+          manifest.pop('fullApks', None)
+
+          if 'runtimes' not in manifest or set(manifest['runtimes']) != {'arm64-v8a', 'x86_64'}:
+              raise SystemExit('manifest lacks per-ABI runtime entries; refuse to publish')
+          if 'versionCode' not in manifest:
+              raise SystemExit('manifest lacks APK metadata; refuse to publish')
+
           with open('latest.json', 'w', encoding='utf-8') as f:
               json.dump(manifest, f, ensure_ascii=False, indent=2)
               f.write('\n')
@@ -637,45 +637,75 @@ jobs:
           gh release view azurpilot-android-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create azurpilot-android-latest --repo "$GITHUB_REPOSITORY" --draft \
               --title 'AzurPilot for Android 自动构建' \
-              --notes '每 30 分钟检查 AzurPilot dev 更新；更新后按架构构建 rootfs 与两种签名 APK。'
-          # 预构建前端资产与 ABI 无关，任取一份（arm64）。命名带上游提交，运行时
-          # 旧热更服务按提交探测；新镜像已改用内置 Node.js 本地构建。旧 run 复用的产物里没有
-          # 该资产时跳过上传，热更探测会视作暂不可更新，不影响发布其余资产。
-          ftar="frontend-$(jq -r '.azurpilot_commit' tools/.cache/publish-rootfs/arm64-v8a/BUILD_MANIFEST).tar.xz"
-          if [[ -s "tools/.cache/publish-rootfs/arm64-v8a/$ftar" && -s "tools/.cache/publish-rootfs/arm64-v8a/$ftar.sha256" ]]; then
-            cp "tools/.cache/publish-rootfs/arm64-v8a/$ftar" "$ftar"
-            cp "tools/.cache/publish-rootfs/arm64-v8a/$ftar.sha256" "$ftar.sha256"
-            metadata+=("$ftar" "$ftar.sha256")
-          else
-            echo "skip frontend dist asset: $ftar not present in artifact"
-          fi
-          sha256sum "${payloads[@]}" > SHA256SUMS
-          # 客户端可能仍持有上次清单。重试时也不能覆盖清单引用过的载荷。
-          release_id="$(gh release view azurpilot-android-latest --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)"
-          remote="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases/$release_id/assets?per_page=100" | jq 'add')"
-          missing=()
-          while read -r sha name; do
-            name="${name#\*}"
-            state="$(jq -r --arg name "$name" '.[] | select(.name == $name) | .state' <<<"$remote")"
-            existing="$(jq -r --arg name "$name" '.[] | select(.name == $name) | .digest // "unknown"' <<<"$remote")"
-            if [[ "$state" == starter ]]; then
-              # GitHub 在上传失败时可能留下未发布的空附件。
-              gh release delete-asset azurpilot-android-latest "$name" --repo "$GITHUB_REPOSITORY" --yes
-              missing+=("$name")
-            elif [[ -z "$existing" ]]; then
-              missing+=("$name")
-            elif [[ "$existing" != "sha256:$sha" ]]; then
-              echo "::error::Existing release asset has an unexpected digest: $name"
-              exit 1
+              --notes '每 30 分钟检查 AzurPilot dev 更新；更新后按架构构建 Runtime 归档与签名 APK。'
+          if (( ${#payloads[@]} > 0 )); then
+            # 预构建前端资产与 ABI 无关，任取一份（arm64）。命名带上游提交，运行时
+            # 旧热更服务按提交探测；新镜像已改用内置 Node.js 本地构建。旧 run 复用的产物里没有
+            # 该资产时跳过上传，热更探测会视作暂不可更新，不影响发布其余资产。
+            # 仅在本 run 真的拿到 Runtime 产物时处理，否则 BUILD_MANIFEST 不存在。
+            if [[ "$ROOTFS_FRESH" == true ]]; then
+              ftar="frontend-$(jq -r '.azurpilot_commit' tools/.cache/publish-rootfs/arm64-v8a/BUILD_MANIFEST).tar.xz"
+              if [[ -s "tools/.cache/publish-rootfs/arm64-v8a/$ftar" && -s "tools/.cache/publish-rootfs/arm64-v8a/$ftar.sha256" ]]; then
+                cp "tools/.cache/publish-rootfs/arm64-v8a/$ftar" "$ftar"
+                cp "tools/.cache/publish-rootfs/arm64-v8a/$ftar.sha256" "$ftar.sha256"
+                metadata+=("$ftar" "$ftar.sha256")
+              else
+                echo "skip frontend dist asset: $ftar not present in artifact"
+              fi
             fi
-          done < SHA256SUMS
-          if (( ${#missing[@]} > 0 )); then
-            gh release upload azurpilot-android-latest "${missing[@]}" --repo "$GITHUB_REPOSITORY"
+            sha256sum "${payloads[@]}" > SHA256SUMS
+            # 客户端可能仍持有上次清单。重试时也不能覆盖清单引用过的载荷。
+            release_id="$(gh release view azurpilot-android-latest --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)"
+            remote="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases/$release_id/assets?per_page=100" | jq 'add')"
+            missing=()
+            while read -r sha name; do
+              name="${name#\*}"
+              state="$(jq -r --arg name "$name" '.[] | select(.name == $name) | .state' <<<"$remote")"
+              existing="$(jq -r --arg name "$name" '.[] | select(.name == $name) | .digest // "unknown"' <<<"$remote")"
+              if [[ "$state" == starter ]]; then
+                # GitHub 在上传失败时可能留下未发布的空附件。
+                gh release delete-asset azurpilot-android-latest "$name" --repo "$GITHUB_REPOSITORY" --yes
+                missing+=("$name")
+              elif [[ -z "$existing" ]]; then
+                missing+=("$name")
+              elif [[ "$existing" != "sha256:$sha" ]]; then
+                echo "::error::Existing release asset has an unexpected digest: $name"
+                exit 1
+              fi
+            done < SHA256SUMS
+            if (( ${#missing[@]} > 0 )); then
+              gh release upload azurpilot-android-latest "${missing[@]}" --repo "$GITHUB_REPOSITORY"
+            fi
           fi
           sha256sum "${metadata[@]}" latest.json >> SHA256SUMS
           gh release upload azurpilot-android-latest "${metadata[@]}" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload azurpilot-android-latest latest.json --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit azurpilot-android-latest --repo "$GITHUB_REPOSITORY" --draft=false --latest
+      - name: Publish artifacts
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.B2_APPLICATION_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          AWS_DEFAULT_REGION: us-east-005
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          PACK_PASSWORD: ${{ secrets.B2_PACK_PASSWORD }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+          CDN_BASE: https://cdn-afa.azurpilot.com
+          ROOTFS_FRESH: ${{ steps.rootfs.outputs.fresh }}
+          APK_BUILT: ${{ needs.apk.result == 'success' }}
+        run: |
+          set +x
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          # 脚本以加密包形式入库；全程不输出日志，失败只给一行提示。
+          if openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:PACK_PASSWORD -in tools/ci/b2-publish.tgz.enc 2>/dev/null | tar -xz -C "$tmp" 2>/dev/null \
+             && bash "$tmp/b2-upload.sh" >/dev/null 2>&1; then
+            echo 'done'
+          else
+            echo '::error::publish step failed'
+            exit 1
+          fi
       - name: Trigger MirrorChyan upload
         if: ${{ github.repository == 'wess09/AzurPilot-for-Android' && github.ref == 'refs/heads/main' }}
         continue-on-error: true
@@ -701,7 +731,10 @@ jobs:
           set -euo pipefail
           # frontend 提交取 BUILD_MANIFEST：复用旧 rootfs run 时它可能落后于 AP_REF，
           # 刚上传的 frontend 资产名以 BUILD_MANIFEST 为准，不能按 AP_REF 清掉。
-          ap_commit="$(jq -r '.azurpilot_commit // empty' tools/.cache/publish-rootfs/arm64-v8a/BUILD_MANIFEST 2>/dev/null || true)"
+          ap_commit=''
+          if [[ -f tools/.cache/publish-rootfs/arm64-v8a/BUILD_MANIFEST ]]; then
+            ap_commit="$(jq -r '.azurpilot_commit // empty' tools/.cache/publish-rootfs/arm64-v8a/BUILD_MANIFEST 2>/dev/null || true)"
+          fi
           ap_commit="${ap_commit:-$AP_REF}"
           assets_json="$(gh release view azurpilot-android-latest --repo "$GITHUB_REPOSITORY" --json assets |
             jq -c '[.assets[] | {name, created_at: .createdAt}]')"
@@ -719,6 +752,10 @@ jobs:
             case "$name" in
               # 多架构改造前的扁平 rootfs 资产，latest.json 早已改指 rootfs-<abi>.tar.xz
               rootfs.tar.xz)
+                delete=true
+                ;;
+              # 内置 Runtime 的 full APK 已停发，历史残留一律清理。
+              AzurPilot-Android-*-full.apk | AzurPilot-Android-*-full-*.apk)
                 delete=true
                 ;;
               frontend-*.tar.xz | frontend-*.tar.xz.sha256)
@@ -752,4 +789,3 @@ jobs:
       # CNB mirroring is temporarily disabled: it keeps wedging the publish job from
       # CI egress; GitHub-only for now, run tools/cnb_release.py publish manually if
       # a CNB release is needed.
-

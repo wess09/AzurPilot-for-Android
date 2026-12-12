@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -28,7 +27,7 @@ class Management extends StatefulWidget {
 
 const _mirrors = [
   ('direct', 'GitHub'),
-  ('cnb', 'Cloud Native Build'),
+  ('cdn', 'Cloudflare CDN'),
 ];
 
 /// 连接状态显示名；后端原始枚举不直接暴露给用户。
@@ -69,18 +68,27 @@ String _mirrorDisplayLabel(String id, {bool mirrorChyan = false, String? chyanLa
 
 class _ManagementState extends State<Management> {
   Host get host => widget.host;
-  String? _lastSignature;
+  Record? _lastSignature;
 
-  /// 管理页根节点只依赖这些字段；子页面各自监听宿主状态。
-  /// Only these fields affect the root; child pages listen on their own.
-  String _signature() => jsonEncode({
-    for (final key in const <String>[
-      'connection', 'connectionError', 'installed', 'installation', 'updates',
-      'runtime', 'busy', 'mirrorId', 'mirrorChyanEnabled', 'localeTag',
-      'name', 'target', 'keepalive', 'ocrConfig', 'topics',
-    ])
-      key: host.state[key],
-  });
+  // Subpages listen independently. Log traffic and download byte counts
+  // do not affect any of the labels on this page.
+  Record _signature() {
+    final state = host.state;
+    final updates = state['updates'];
+    return (
+      host.local,
+      state['connection'],
+      state['installed'],
+      state['installation'],
+      updates is Map ? updates['phase'] : null,
+      updates is Map && updates['busy'] == true,
+      state['runtime'],
+      state['mirrorId'],
+      state['mirrorChyanEnabled'],
+      state['localeTag'],
+      state['name'],
+    );
+  }
 
   void _onHostChanged() {
     if (!mounted) return;
@@ -93,6 +101,7 @@ class _ManagementState extends State<Management> {
   @override
   void initState() {
     super.initState();
+    _lastSignature = _signature();
     host.addListener(_onHostChanged);
   }
 
@@ -101,6 +110,7 @@ class _ManagementState extends State<Management> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.host != widget.host) {
       oldWidget.host.removeListener(_onHostChanged);
+      _lastSignature = _signature();
       widget.host.addListener(_onHostChanged);
     }
   }
@@ -172,10 +182,7 @@ class _ManagementState extends State<Management> {
                   ),
                   builder: (_) => RuntimeInstallPage(
                     host: host,
-                    autoStart:
-                        host.state['installed'] != true &&
-                        host.state['installation'] != 'Extracting' &&
-                        dataMap(host.state['updates'])['busy'] != true,
+                    autoStart: false,
                   ),
                 ),
               fl.ListItem<String>.options(
@@ -196,19 +203,25 @@ class _ManagementState extends State<Management> {
                 builder: (_) => _ThemeSubPage(host: host),
               ),
               fl.ListItem.open(
-                leading: const Icon(Icons.smartphone_rounded, size: 20),
+                leading: const Icon(Icons.touch_app_outlined, size: 20),
                 title: Text(AppLocalizations.of(context).virtualDisplaySection),
                 builder: (_) => _DisplaySubPage(host: host),
               ),
               if (host.local)
                 fl.ListItem.open(
+                  leading: const Icon(Icons.shield_outlined, size: 20),
                   title: Text(AppLocalizations.of(context).embeddedShizukuTitle),
                   builder: (_) => EmbeddedShizukuPage(host: host),
                 ),
               fl.ListItem.open(
-                leading: const Icon(Icons.shield_outlined, size: 20),
+                leading: const Icon(Icons.health_and_safety_outlined, size: 20),
                 title: Text(AppLocalizations.of(context).keepAliveSection),
                 builder: (_) => _KeepAliveSubPage(host: host),
+              ),
+              fl.ListItem.open(
+                leading: const Icon(Icons.extension_outlined, size: 20),
+                title: Text(AppLocalizations.of(context).extrasSection),
+                builder: (_) => _ExtrasSubPage(host: host),
               ),
               fl.ListItem.open(
                 leading: const Icon(Icons.system_update_rounded, size: 20),
@@ -264,18 +277,16 @@ class _ConnectionsSubPage extends StatelessWidget {
       message = l10n.clipboardUnavailable;
     }
     if (!context.mounted) return;
-    p.BannerHost.maybeOf(context)?.show(
-      message,
-      level: ok ? p.BannerLevel.info : p.BannerLevel.error,
-    );
+    p.BannerHost.maybeOf(context)
+        ?.show(message, level: ok ? p.BannerLevel.info : p.BannerLevel.error);
   }
 
   Future<void> _scan(BuildContext context) async {
     final granted = await Host.channel.invokeMethod<bool>('camera.permission');
     if (!context.mounted || granted != true) return;
-    await Navigator.of(context).push(
-      p.CardPageRoute<void>(builder: (_) => PairingScanner(host: host)),
-    );
+    await Navigator.of(
+      context,
+    ).push(p.CardPageRoute<void>(builder: (_) => PairingScanner(host: host)));
   }
 
   @override
@@ -287,137 +298,136 @@ class _ConnectionsSubPage extends StatelessWidget {
         final targets = dataRecords(host.state['targets'])
             .where((item) => item['id'] is String)
             .toList();
-        return fl.Scaffold(
-          title: AppLocalizations.of(context).connectionsAndPairing,
-          body: ListView(
-            padding: fl.pageListPadding(context),
-            children: [
-              p.generateSection(
-                title: AppLocalizations.of(context).connectedNow,
-                footer: host.state['connectionError'] != null
-                    ? '${host.state['connectionError']}'
-                    : null,
-                items: [
+        final sections = <Widget>[
+          p.generateSection(
+            title: AppLocalizations.of(context).connectedNow,
+            footer: host.state['connectionError'] != null
+                ? '${host.state['connectionError']}'
+                : null,
+            items: [
+              fl.ListItem(
+                  leading: Icon(
+                    host.local
+                        ? Icons.smartphone_rounded
+                        : Icons.cloud_done_rounded,
+                    size: 20,
+                    color: host.connected ? cs.primary : cs.outline,
+                  ),
+                  title: Text(
+                    host.local
+                        ? AppLocalizations.of(context).localDevice
+                        : '${host.state['name'] ?? AppLocalizations.of(context).localDevice}',
+                  ),
+                  subtitle: Text(
+                    _connectionLabel(
+                      AppLocalizations.of(context),
+                      '${host.state['connection'] ?? 'disconnected'}',
+                    ),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: DashChip(
+                          label: host.connected
+                              ? AppLocalizations.of(context).overviewConnected
+                              : AppLocalizations.of(context).notConnectedShort,
+                          tone: host.connected
+                              ? DashChipTone.ok
+                              : DashChipTone.idle,
+                          dot: true,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      AppIconButton(
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        tooltip: AppLocalizations.of(context).copy,
+                        onPressed: () => unawaited(
+                          _copyInfo(context, '${host.state['target'] ?? ''}'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              fl.ListItem(
+                leading: const Icon(Icons.qr_code_scanner_rounded, size: 20),
+                title: Text(AppLocalizations.of(context).scanPairQr),
+                onTap: host.state['busy'] == true
+                    ? null
+                    : () => unawaited(_scan(context)),
+              ),
+              if (!host.local)
+                fl.ListItem(
+                  leading: const Icon(Icons.phone_android_rounded, size: 20),
+                  title: Text(AppLocalizations.of(context).backToLocal),
+                  onTap: host.state['busy'] == true
+                      ? null
+                      : () => unawaited(host.command('connectLocal')),
+                ),
+              fl.ListItem(
+                  leading: const Icon(Icons.refresh_rounded, size: 20),
+                  title: Text(AppLocalizations.of(context).reconnect),
+                  onTap: host.state['busy'] == true
+                      ? null
+                      : () => unawaited(host.command('reconnect')),
+                ),
+            ],
+          ),
+          if (targets.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            p.generateSection(
+              title: AppLocalizations.of(context).savedDevices,
+              items: [
+                for (final target in targets)
                   fl.ListItem(
                     leading: Icon(
-                      host.local
-                          ? Icons.smartphone_rounded
-                          : Icons.cloud_done_rounded,
+                      Icons.devices_rounded,
                       size: 20,
-                      color: host.connected ? cs.primary : cs.outline,
+                      color: target['active'] == true ? cs.primary : null,
                     ),
-                    title: Text(
-                      host.local
-                          ? AppLocalizations.of(context).localDevice
-                          : '${host.state['name'] ?? AppLocalizations.of(context).localDevice}',
-                    ),
+                    title: Text('${target['name']}'),
                     subtitle: Text(
-                      _connectionLabel(
-                        AppLocalizations.of(context),
-                        '${host.state['connection'] ?? 'disconnected'}',
-                      ),
+                      target['active'] == true
+                          ? AppLocalizations.of(context).connectedNow
+                          : AppLocalizations.of(context).tapToConnect,
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Flexible(
-                          child: DashChip(
-                            label: host.connected ? AppLocalizations.of(context).overviewConnected : AppLocalizations.of(context).notConnectedShort,
-                            tone: host.connected ? DashChipTone.ok : DashChipTone.idle,
-                            dot: true,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
                         AppIconButton(
                           icon: const Icon(Icons.copy_rounded, size: 18),
                           tooltip: AppLocalizations.of(context).copy,
                           onPressed: () => unawaited(
-                            _copyInfo(
-                              context,
-                              '${host.state['target'] ?? ''}',
-                            ),
+                            _copyInfo(context, '${target['entry'] ?? ''}'),
                           ),
+                        ),
+                        AppTextButton(
+                          onPressed: host.state['busy'] == true
+                              ? null
+                              : () => unawaited(
+                                  host.command('forgetTarget', {
+                                    'id': target['id'],
+                                  }),
+                                ),
+                          child: Text(AppLocalizations.of(context).remove),
                         ),
                       ],
                     ),
-                  ),
-                  fl.ListItem(
-                    leading: const Icon(Icons.qr_code_scanner_rounded, size: 20),
-                    title: Text(AppLocalizations.of(context).scanPairQr),
                     onTap: host.state['busy'] == true
                         ? null
-                        : () => unawaited(_scan(context)),
+                        : () => unawaited(
+                            host.command('connectSaved', {'id': target['id']}),
+                          ),
                   ),
-                  if (!host.local)
-                    fl.ListItem(
-                      leading: const Icon(Icons.phone_android_rounded, size: 20),
-                      title: Text(AppLocalizations.of(context).backToLocal),
-                      onTap: host.state['busy'] == true
-                          ? null
-                          : () => unawaited(host.command('connectLocal')),
-                    ),
-                  fl.ListItem(
-                    leading: const Icon(Icons.refresh_rounded, size: 20),
-                    title: Text(AppLocalizations.of(context).reconnect),
-                    onTap: host.state['busy'] == true
-                        ? null
-                        : () => unawaited(host.command('reconnect')),
-                  ),
-                ],
-              ),
-              if (targets.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                p.generateSection(
-                  title: AppLocalizations.of(context).savedDevices,
-                  items: [
-                    for (final target in targets)
-                      fl.ListItem(
-                        leading: Icon(
-                          Icons.devices_rounded,
-                          size: 20,
-                          color: target['active'] == true ? cs.primary : null,
-                        ),
-                        title: Text('${target['name']}'),
-                        subtitle: Text(
-                          target['active'] == true ? AppLocalizations.of(context).connectedNow : AppLocalizations.of(context).tapToConnect,
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AppIconButton(
-                              icon: const Icon(Icons.copy_rounded, size: 18),
-                              tooltip: AppLocalizations.of(context).copy,
-                              onPressed: () => unawaited(
-                                _copyInfo(
-                                  context,
-                                  '${target['entry'] ?? ''}',
-                                ),
-                              ),
-                            ),
-                            AppTextButton(
-                              onPressed: host.state['busy'] == true
-                                  ? null
-                                  : () => unawaited(
-                                      host.command('forgetTarget', {
-                                        'id': target['id'],
-                                      }),
-                                    ),
-                              child: Text(AppLocalizations.of(context).remove),
-                            ),
-                          ],
-                        ),
-                        onTap: host.state['busy'] == true
-                            ? null
-                            : () => unawaited(
-                                host.command('connectSaved', {
-                                  'id': target['id'],
-                                }),
-                              ),
-                      ),
-                  ],
-                ),
               ],
-            ],
+            ),
+          ],
+        ];
+        return fl.Scaffold(
+          title: AppLocalizations.of(context).connectionsAndPairing,
+          body: ListView(
+            padding: fl.pageListPadding(context),
+            children: sections,
           ),
         );
       },
@@ -1080,7 +1090,6 @@ class _DisplaySubPage extends StatefulWidget {
 
 class _DisplaySubPageState extends State<_DisplaySubPage> {
   double? _fpsDraft;
-  double? _brightnessDraft;
 
   Host get host => widget.host;
 
@@ -1094,42 +1103,134 @@ class _DisplaySubPageState extends State<_DisplaySubPage> {
             '${dev['mode'] ?? dev['savedMode'] ?? 'VIRTUAL_DISPLAY'}';
         final isVd = currentMode == 'VIRTUAL_DISPLAY';
         final rawFps = dataNumber(
-          dev['refreshRate'],
-          dataNumber(dev['vdFps']),
+          dev['vdFps'],
+          dataNumber(dev['refreshRate']),
         ).toDouble().clamp(0.0, 120.0);
         final sliderFps = _fpsDraft ?? rawFps;
         final displayFps = sliderFps < 15 ? 0 : sliderFps.round();
 
+        final l10n = AppLocalizations.of(context);
+        return fl.Scaffold(
+          title: l10n.virtualDisplaySection,
+          body: Builder(
+            builder: (innerContext) => ListView(
+              padding: fl
+                  .pageListPadding(innerContext)
+                  .add(const EdgeInsets.only(top: 18)),
+              children: [
+                p.generateSection(
+                  title: l10n.displayMode,
+                  footer: l10n.primaryScreen720pHint,
+                  items: [
+                    fl.ListItem<String>.options(
+                      title: Text(l10n.modeLabel),
+                      options: const ['VIRTUAL_DISPLAY', 'ACCESSIBILITY'],
+                      value: isVd ? 'VIRTUAL_DISPLAY' : 'ACCESSIBILITY',
+                      textBuilder: (m) => m == 'VIRTUAL_DISPLAY'
+                          ? l10n.vdMode
+                          : l10n.primaryA11yMode,
+                      onChanged: (mode) =>
+                          unawaited(host.command('startDevice', {'mode': mode})),
+                    ),
+                    if (isVd)
+                      fl.ListItem(
+                        title: Row(
+                          children: [
+                            Expanded(child: Text(l10n.refreshRate)),
+                            Text(
+                              displayFps == 0
+                                  ? l10n.defaultLabel
+                                  : '$displayFps FPS',
+                              style: TextStyle(
+                                color: p.Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        subtitle: p.Slider(
+                          value: sliderFps,
+                          min: 0,
+                          max: 120,
+                          onChanged: (v) => setState(() => _fpsDraft = v),
+                          onChangeEnd: (v) {
+                            final nextFps = v < 15 ? 0 : v.round();
+                            setState(() => _fpsDraft = null);
+                            unawaited(
+                              host.command('setDisplayConfig', {
+                                'width': 1280,
+                                'height': 720,
+                                'dpi': 0,
+                                'fps': nextFps,
+                              }),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ExtrasSubPage extends StatefulWidget {
+  const _ExtrasSubPage({required this.host});
+  final Host host;
+
+  @override
+  State<_ExtrasSubPage> createState() => _ExtrasSubPageState();
+}
+
+class _ExtrasSubPageState extends State<_ExtrasSubPage> {
+  double? _brightnessDraft;
+
+  Host get host => widget.host;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: host,
+      builder: (context, _) {
+        final l10n = AppLocalizations.of(context);
         final rawBrightness = dataNumber(
           host.state['screenSaverBrightness'],
           0.08,
         ).toDouble().clamp(0.01, 0.5);
         final brightness = (_brightnessDraft ?? rawBrightness).clamp(0.01, 0.5);
 
-        final l10n = AppLocalizations.of(context);
         return fl.Scaffold(
-          title: AppLocalizations.of(context).virtualDisplaySection,
-          body: ListView(
-            padding: fl.pageListPadding(context),
-            children: [
-              p.generateSection(
-                title: AppLocalizations.of(context).displayMode,
-                items: [
-                  fl.ListItem<String>.options(
-                    title: Text(AppLocalizations.of(context).modeLabel),
-                    options: const ['VIRTUAL_DISPLAY', 'ACCESSIBILITY'],
-                    value: isVd ? 'VIRTUAL_DISPLAY' : 'ACCESSIBILITY',
-                    textBuilder: (m) => m == 'VIRTUAL_DISPLAY' ? AppLocalizations.of(context).vdMode : AppLocalizations.of(context).primaryA11yMode,
-                    onChanged: (mode) =>
-                        unawaited(host.command('startDevice', {'mode': mode})),
-                  ),
-                  if (isVd)
+          title: l10n.extrasSection,
+          body: Builder(
+            builder: (innerContext) => ListView(
+              padding: fl
+                  .pageListPadding(innerContext)
+                  .add(const EdgeInsets.only(top: 18)),
+              children: [
+                p.generateSection(
+                  title: l10n.screensaverWidgetsSection,
+                  items: [
+                    fl.ListItem(
+                      leading: const Icon(Icons.bedtime_outlined, size: 20),
+                      title: Text(l10n.screenSaverNow),
+                      onTap: () => unawaited(host.showScreenSaver()),
+                    ),
+                    fl.ListItem.toggle(
+                      title: Text(l10n.autoScreensaver),
+                      value: host.state['screenSaverAuto'] == true,
+                      onChanged: (v) => unawaited(
+                        host.command('setUiPrefs', {'screenSaverAuto': v}),
+                      ),
+                    ),
                     fl.ListItem(
                       title: Row(
                         children: [
-                          Expanded(child: Text(AppLocalizations.of(context).refreshRate)),
+                          Expanded(child: Text(l10n.screensaverBrightness)),
                           Text(
-                            displayFps == 0 ? AppLocalizations.of(context).defaultLabel : '$displayFps FPS',
+                            '${(brightness * 100).round()}%',
                             style: TextStyle(
                               color: p.Theme.of(context).colorScheme.primary,
                             ),
@@ -1137,97 +1238,58 @@ class _DisplaySubPageState extends State<_DisplaySubPage> {
                         ],
                       ),
                       subtitle: p.Slider(
-                        value: sliderFps,
-                        min: 0,
-                        max: 120,
-                        onChanged: (v) => setState(() => _fpsDraft = v),
+                        value: brightness,
+                        min: 0.01,
+                        max: 0.5,
+                        onChanged: (v) => setState(() => _brightnessDraft = v),
                         onChangeEnd: (v) {
-                          final nextFps = v < 15 ? 0 : v.round();
-                          setState(() => _fpsDraft = null);
+                          setState(() => _brightnessDraft = null);
                           unawaited(
-                            host.command('setDisplayConfig', {
-                              'width': 1280,
-                              'height': 720,
-                              'dpi': 0,
-                              'fps': nextFps,
+                            host.command('setUiPrefs', {
+                              'screenSaverBrightness': v,
                             }),
                           );
                         },
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              p.generateSection(
-                title: AppLocalizations.of(context).screensaverWidgetsSection,
-                items: [
-                  fl.ListItem.toggle(
-                    title: Text(AppLocalizations.of(context).autoScreensaver),
-                    value: host.state['screenSaverAuto'] == true,
-                    onChanged: (v) => unawaited(
-                      host.command('setUiPrefs', {'screenSaverAuto': v}),
-                    ),
-                  ),
-                  fl.ListItem(
-                    title: Row(
-                      children: [
-                        Expanded(child: Text(AppLocalizations.of(context).screensaverBrightness)),
-                        Text(
-                          '${(brightness * 100).round()}%',
-                          style: TextStyle(
-                            color: p.Theme.of(context).colorScheme.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    subtitle: p.Slider(
-                      value: brightness,
-                      min: 0.01,
-                      max: 0.5,
-                      onChanged: (v) => setState(() => _brightnessDraft = v),
-                      onChangeEnd: (v) {
-                        setState(() => _brightnessDraft = null);
-                        unawaited(
-                          host.command('setUiPrefs', {
-                            'screenSaverBrightness': v,
-                          }),
-                        );
+                    fl.ListItem(
+                      leading: const Icon(Icons.widgets_outlined, size: 20),
+                      title: Text(l10n.pinWidgetControl),
+                      onTap: () async {
+                        final ok = await host.pinWidget(control: true);
+                        if (context.mounted) {
+                          p.BannerHost.maybeOf(context)?.show(
+                            ok
+                                ? l10n.pinControlRequested
+                                : l10n.pinUnsupported,
+                            level: ok
+                                ? p.BannerLevel.info
+                                : p.BannerLevel.error,
+                          );
+                        }
                       },
                     ),
-                  ),
-                  fl.ListItem(
-                    leading: const Icon(Icons.widgets_outlined, size: 20),
-                    title: Text(l10n.pinWidgetControl),
-                    onTap: () async {
-                      final ok = await host.pinWidget(control: true);
-                      if (context.mounted) {
-                        p.BannerHost.maybeOf(context)?.show(
-                          ok
-                              ? AppLocalizations.of(context).pinControlRequested
-                              : AppLocalizations.of(context).pinUnsupported,
-                          level: ok ? p.BannerLevel.info : p.BannerLevel.error,
-                        );
-                      }
-                    },
-                  ),
-                  fl.ListItem(
-                    leading: const Icon(Icons.toggle_on_outlined, size: 20),
-                    title: Text(l10n.pinWidgetQuick),
-                    onTap: () async {
-                      final ok = await host.pinWidget(control: false);
-                      if (context.mounted) {
-                        p.BannerHost.maybeOf(context)?.show(
-                          ok
-                              ? AppLocalizations.of(context).pinQuickRequested
-                              : AppLocalizations.of(context).pinUnsupported,
-                          level: ok ? p.BannerLevel.info : p.BannerLevel.error,
-                        );
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ],
+                    fl.ListItem(
+                      leading: const Icon(Icons.toggle_on_outlined, size: 20),
+                      title: Text(l10n.pinWidgetQuick),
+                      onTap: () async {
+                        final ok = await host.pinWidget(control: false);
+                        if (context.mounted) {
+                          p.BannerHost.maybeOf(context)?.show(
+                            ok
+                                ? l10n.pinQuickRequested
+                                : l10n.pinUnsupported,
+                            level: ok
+                                ? p.BannerLevel.info
+                                : p.BannerLevel.error,
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -1318,7 +1380,12 @@ class _UpdatesSubPage extends StatelessWidget {
             children: [
               p.generateSection(
                 title: AppLocalizations.of(context).versionCheck,
-                footer: updates['error'] != null ? '${updates['error']}' : null,
+                footer: updates['error'] != null
+                    ? localizeUpdateError(
+                        AppLocalizations.of(context),
+                        '${updates['error']}',
+                      )
+                    : null,
                 items: [
                   fl.ListItem(
                     title: Text(AppLocalizations.of(context).hostVersion),
@@ -1444,17 +1511,17 @@ class MirrorSourceSection extends StatelessWidget {
             fl.ListItem<String>.options(
               leading: const Icon(Icons.public_rounded, size: 20),
               title: Text(l10n.oobeMirrorSource),
-              options: const ['direct', 'cnb', 'mirrorchyan'],
+              options: const ['direct', 'cdn', 'mirrorchyan'],
               value: mirrorChyan ? 'mirrorchyan' : mirrorId,
               textBuilder: (id) => switch (id) {
-                'cnb' => 'Cloud Native Build',
+                'cdn' => 'Cloudflare CDN',
                 'mirrorchyan' => l10n.oobeMirrorChyan,
                 _ => 'GitHub',
               },
               onChanged: (id) => unawaited(_select(context, id)),
             ),
-            // CDK 只属于 Mirror酱；选 GitHub / CNB 时不要多出一行无关入口。
-            // The CDK row only applies to MirrorChyan; GitHub/CNB must not show it.
+            // CDK 只属于 Mirror酱；选 GitHub / CDN 时不要多出一行无关入口。
+            // The CDK row only applies to MirrorChyan; GitHub/CDN must not show it.
             if (mirrorChyan)
               fl.ListItem(
                 leading: const Icon(Icons.key_rounded, size: 20),
@@ -1579,40 +1646,140 @@ class _OcrSubPageState extends State<_OcrSubPage> {
                 ],
               ),
               const SizedBox(height: 14),
-              p.generateSection(
-                title: l10n.ocrDiagnostics,
-                footer: l10n.ocrBackendFallback,
-                items: [
-                  fl.ListItem(
-                    title: Text(l10n.ocrActiveBackend),
-                    trailing: Text('$active'),
-                  ),
-                  fl.ListItem(
-                    title: Text(_statusLabel(l10n)),
-                    subtitle: diagnostics == null
-                        ? null
-                        : Text(
-                            '${l10n.ocrDiagnosticsSummary(
-                              '$active',
-                              requested ? l10n.ocrHardwareAcceleration : l10n.ocrBackendCpu,
-                            )}\n${l10n.ocrDiagnosticsDetail(
-                              shortModel,
-                              dataNumber(diagnostics?['elapsedMs']).toStringAsFixed(1),
-                            )}',
-                          ),
-                    trailing: busy
-                        ? Text(l10n.ocrDiagnosticsRunning)
-                        : AppIconButton(
-                            tooltip: diagnostics == null
-                                ? l10n.testSampleOcr
-                                : l10n.ocrRetryDiagnostics,
-                            icon: const Icon(Icons.refresh_rounded, size: 20),
-                            onPressed: () => unawaited(
-                              _runDiagnostics(retry: diagnostics != null),
+              Builder(
+                builder: (context) {
+                  final cs = p.Theme.of(context).colorScheme;
+                  final status = diagnostics?['status'];
+                  final (chipLabel, chipTone, statusIcon) = switch (status) {
+                    'passed' => (
+                      l10n.ocrDiagnosticsPassed,
+                      DashChipTone.ok,
+                      Icons.check_circle_outline_rounded,
+                    ),
+                    'fallback' || 'skipped' => (
+                      _statusLabel(l10n),
+                      DashChipTone.warn,
+                      Icons.info_outline_rounded,
+                    ),
+                    'failed' => (
+                      l10n.ocrDiagnosticsFailed,
+                      DashChipTone.warn,
+                      Icons.error_outline_rounded,
+                    ),
+                    _ => (
+                      l10n.testSampleOcr,
+                      DashChipTone.idle,
+                      Icons.speed_rounded,
+                    ),
+                  };
+                  final elapsed = dataNumber(diagnostics?['elapsedMs']);
+                  return DashCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        DashHeader(
+                          icon: statusIcon,
+                          title: l10n.ocrDiagnostics,
+                          trailing: [
+                            DashChip(
+                              label: chipLabel,
+                              tone: chipTone,
+                              dot: status == 'passed',
+                            ),
+                          ],
+                        ),
+                        if (diagnostics != null) ...[
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cs.surfaceContainerHighest.withValues(
+                                alpha: 0.5,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        l10n.ocrActiveBackend,
+                                        style: p.AppTextStyle.caption1
+                                            .of(context)
+                                            .copyWith(
+                                              color: cs.onSurfaceVariant,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '$active',
+                                        style: p.AppTextStyle.title3.of(
+                                          context,
+                                          emphasized: true,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  width: 1,
+                                  height: 32,
+                                  color: cs.outlineVariant,
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${elapsed.toStringAsFixed(1)} ms',
+                                        style: p.AppTextStyle.title3.of(
+                                          context,
+                                          emphasized: true,
+                                        ),
+                                      ),
+                                      if (shortModel.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          shortModel,
+                                          style: p.AppTextStyle.caption1
+                                              .of(context)
+                                              .copyWith(
+                                                color: cs.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                  ),
-                ],
+                        ],
+                        const SizedBox(height: 14),
+                        AppFilledButton(
+                          onPressed: busy
+                              ? null
+                              : () => unawaited(
+                                    _runDiagnostics(retry: diagnostics != null),
+                                  ),
+                          child: Text(
+                            busy
+                                ? l10n.ocrDiagnosticsRunning
+                                : l10n.testSampleOcr,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ],
           ),
@@ -1709,87 +1876,175 @@ class _StorageSubPageState extends State<_StorageSubPage> {
     }
   }
 
-  String _groupLabel(String key) => switch (key) {
-    'runtime_rootfs' => AppLocalizations.of(context).storageRuntimeRootfs,
-    'runtime_python_dependencies' => AppLocalizations.of(context).storagePythonDeps,
-    'runtime_rollback' => AppLocalizations.of(context).storageRollback,
-    'runtime_staging' => AppLocalizations.of(context).storageStaging,
-    'runtime_downloads' => AppLocalizations.of(context).storageDownloads,
-    'runtime_ap_code' => AppLocalizations.of(context).storageApCode,
-    'cache' || 'external_cache' => AppLocalizations.of(context).storageCache,
-    'apk' => AppLocalizations.of(context).storageApk,
-    'native_libraries' => AppLocalizations.of(context).storageNativeLibs,
-    'ap_logs' || 'app_logs' || 'crash_reports' => AppLocalizations.of(context).storageLogs,
-    'ap_configuration' => AppLocalizations.of(context).storageConfig,
-    'ap_screenshots' => AppLocalizations.of(context).storageScreenshots,
-    'ocr_model_cache' => AppLocalizations.of(context).storageOcrModels,
-    _ => AppLocalizations.of(context).storageOther,
-  };
+  bool _cleaning = false;
 
-  String _groupDesc(String key) => switch (key) {
-    'runtime_rootfs' => AppLocalizations.of(context).storageRuntimeRootfsDesc,
-    'runtime_rollback' => AppLocalizations.of(context).storageRollbackDesc,
-    'runtime_ap_code' => AppLocalizations.of(context).storageApCodeDesc,
-    'cache' || 'external_cache' => AppLocalizations.of(context).storageCacheDesc,
-    'apk' => AppLocalizations.of(context).storageApkDesc,
-    'ap_logs' || 'app_logs' || 'crash_reports' => AppLocalizations.of(context).storageLogsDesc,
-    _ => '',
-  };
+  Future<void> _runCleanup(
+    String command,
+    String Function(dynamic res) messageOf,
+  ) async {
+    if (_cleaning) return;
+    setState(() => _cleaning = true);
+    try {
+      final result = await widget.host.call(command);
+      if (mounted) {
+        p.BannerHost.maybeOf(context)?.show(
+          messageOf(result),
+          level: p.BannerLevel.info,
+        );
+      }
+      await _measureStorage();
+    } finally {
+      if (mounted) setState(() => _cleaning = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     final groups = dataMap(_stats?['groups']);
-    final totalBytes = dataNumber(_stats?['total_allocated_bytes']);
-    final entries = groups.entries.where((e) => e.value is Map).toList()
-      ..sort(
-        (a, b) => dataNumber(dataMap(b.value)['allocated_bytes'])
-            .compareTo(dataNumber(dataMap(a.value)['allocated_bytes'])),
-      );
-    final palette = [
-      cs.primary,
-      cs.secondary,
-      cs.tertiary,
-      cs.error,
-      const Color(0xFF10B981),
-      const Color(0xFFF59E0B),
+    final totalBytes = dataNumber(_stats?['total_allocated_bytes']).toDouble();
+    final scanning = _stats == null;
+
+    double sumKeys(List<String> keys) => keys.fold<double>(
+      0,
+      (sum, k) => sum + dataNumber(dataMap(groups[k])['allocated_bytes']),
+    );
+
+    final runtimeBytes = sumKeys([
+      'runtime_rootfs',
+      'runtime_python_dependencies',
+      'runtime_ap_code',
+      'ocr_model_cache',
+    ]);
+    final cacheBytes = sumKeys([
+      'cache',
+      'external_cache',
+      'runtime_staging',
+      'runtime_downloads',
+    ]);
+    final logsBytes = sumKeys(['ap_logs', 'app_logs', 'crash_reports']);
+    final rollbackBytes = sumKeys(['runtime_rollback']);
+    final otherBytes =
+        (totalBytes - runtimeBytes - cacheBytes - logsBytes - rollbackBytes)
+            .clamp(0.0, double.infinity);
+
+    final cards = <({
+      String label,
+      String desc,
+      IconData icon,
+      Color color,
+      double bytes,
+      Widget? trailing,
+    })>[
+      (
+        label: l10n.runtimeLabel,
+        desc: l10n.storageRuntimeRootfsDesc,
+        icon: Icons.memory_rounded,
+        color: cs.primary,
+        bytes: runtimeBytes,
+        trailing: null,
+      ),
+      (
+        label: l10n.storageCache,
+        desc: l10n.storageCacheDesc,
+        icon: Icons.cleaning_services_outlined,
+        color: const Color(0xFF06B6D4),
+        bytes: cacheBytes,
+        trailing: AppFilledButton(
+          onPressed: _cleaning || scanning || cacheBytes <= 0
+              ? null
+              : () => unawaited(
+                    _runCleanup(
+                      'clearCaches',
+                      (r) => l10n.cleanedCache(
+                        formatBytes(dataNumber(dataMap(r)['reclaimed_bytes'])),
+                      ),
+                    ),
+                  ),
+          child: Text(l10n.clearAction),
+        ),
+      ),
+      (
+        label: l10n.storageLogs,
+        desc: l10n.storageLogsDesc,
+        icon: Icons.article_outlined,
+        color: const Color(0xFFF59E0B),
+        bytes: logsBytes,
+        trailing: AppOutlinedButton(
+          onPressed: _cleaning || scanning || logsBytes <= 0
+              ? null
+              : () => unawaited(
+                    _runCleanup(
+                      'cleanLogs',
+                      (r) => l10n.cleanedLogs(
+                        dataNumber(dataMap(r)['removed']).toInt(),
+                      ),
+                    ),
+                  ),
+          child: Text(l10n.clearAction),
+        ),
+      ),
+      if (rollbackBytes > 0)
+        (
+          label: l10n.storageRollback,
+          desc: l10n.storageRollbackDesc,
+          icon: Icons.history_rounded,
+          color: cs.tertiary,
+          bytes: rollbackBytes,
+          trailing: AppOutlinedButton(
+            onPressed: _cleaning || scanning
+                ? null
+                : () => unawaited(
+                      _runCleanup(
+                        'clearRollback',
+                        (r) => l10n.deletedRollback(
+                          formatBytes(
+                            dataNumber(dataMap(r)['reclaimed_bytes']),
+                          ),
+                        ),
+                      ),
+                    ),
+            child: Text(l10n.clearAction),
+          ),
+        ),
+      (
+        label: l10n.storageOther,
+        desc: l10n.storageApkDesc,
+        icon: Icons.apps_rounded,
+        color: const Color(0xFF10B981),
+        bytes: otherBytes,
+        trailing: null,
+      ),
     ];
 
     return fl.Scaffold(
-      title: AppLocalizations.of(context).storageSpace,
+      title: l10n.storageSpace,
       actions: [
         AppIconButton(
-          tooltip: AppLocalizations.of(context).refresh,
+          tooltip: l10n.refresh,
           onPressed: _loading ? null : _measureStorage,
           icon: const Icon(Icons.refresh_rounded, size: 20),
         ),
       ],
-      body: _loading && _stats == null
-          ? const Center(child: p.ActivityIndicator(size: 40))
-          : ListView(
+      body: ListView(
         padding: fl.pageListPadding(context).add(const EdgeInsets.only(top: 18)),
         children: [
-          p.Card(
-            inert: true,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
               children: [
                 SizedBox(
-                  width: 156,
-                  height: 156,
+                  width: 164,
+                  height: 164,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
                       CustomPaint(
-                        size: const Size(156, 156),
+                        size: const Size(164, 164),
                         painter: _StorageRingPainter(
                           segments: [
-                            for (final (i, e) in entries.indexed)
-                              (
-                                dataNumber(dataMap(e.value)['allocated_bytes'])
-                                    .toDouble(),
-                                palette[i % palette.length],
-                              ),
+                            for (final c in cards) (c.bytes, c.color),
                           ],
                           trackColor: cs.surfaceContainerHighest,
                         ),
@@ -1798,15 +2053,15 @@ class _StorageSubPageState extends State<_StorageSubPage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            _stats == null ? AppLocalizations.of(context).measuring : formatBytes(totalBytes),
-                            style: p.AppTextStyle.title3.of(
+                            scanning ? l10n.measuring : formatBytes(totalBytes),
+                            style: p.AppTextStyle.title2.of(
                               context,
                               emphasized: true,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            AppLocalizations.of(context).usedSpace,
+                            l10n.usedSpace,
                             style: p.AppTextStyle.caption1
                                 .of(context)
                                 .copyWith(color: cs.onSurfaceVariant),
@@ -1816,112 +2071,92 @@ class _StorageSubPageState extends State<_StorageSubPage> {
                     ],
                   ),
                 ),
-                if (entries.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 14,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      for (final (i, e) in entries.take(5).indexed)
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: palette[i % palette.length],
-                                shape: BoxShape.circle,
-                              ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    for (final c in cards)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: c.color,
+                              shape: BoxShape.circle,
                             ),
-                            const SizedBox(width: 6),
-                            Text(
-                              _groupLabel(e.key),
-                              style: p.AppTextStyle.caption1.of(context),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ],
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            c.label,
+                            style: p.AppTextStyle.caption1.of(context),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          if (entries.isNotEmpty)
-            p.generateSection(
-              items: [
-                for (final e in entries)
-                  fl.ListItem(
-                    title: Text(_groupLabel(e.key)),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          formatBytes(
-                            dataNumber(dataMap(e.value)['allocated_bytes']),
-                          ),
-                          style: p.AppTextStyle.subheadline.of(
-                            context,
-                            emphasized: true,
-                          ),
+          const SizedBox(height: 16),
+          for (final c in cards) ...[
+            DashCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: c.color.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        if (_groupDesc(e.key).isNotEmpty)
-                          Text(
-                            _groupDesc(e.key),
-                            style: p.AppTextStyle.caption1
-                                .of(context)
-                                .copyWith(color: cs.onSurfaceVariant),
-                          ),
-                      ],
-                    ),
-                    trailing: e.key == 'cache' || e.key == 'external_cache'
-                        ? AppFilledButton(
-                            onPressed: () async {
-                              final r = await widget.host.call('clearCaches');
-                              if (context.mounted) {
-                                p.BannerHost.maybeOf(context)?.show(
-                                  AppLocalizations.of(context).cleanedCache(formatBytes(dataNumber(dataMap(r)['reclaimed_bytes']))),
-                                  level: p.BannerLevel.info,
-                                );
-                              }
-                              await _measureStorage();
-                            },
-                            child: Text(AppLocalizations.of(context).clearAction),
-                          )
-                        : e.key == 'runtime_rollback'
-                        ? AppFilledButton(
-                            onPressed: () async {
-                              final r = await widget.host.call('clearRollback');
-                              if (context.mounted) {
-                                p.BannerHost.maybeOf(context)?.show(
-                                  AppLocalizations.of(context).deletedRollback(formatBytes(dataNumber(dataMap(r)['reclaimed_bytes']))),
-                                  level: p.BannerLevel.info,
-                                );
-                              }
-                              await _measureStorage();
-                            },
-                            child: Text(AppLocalizations.of(context).clearAction),
-                          )
-                        : (e.key == 'ap_logs' || e.key == 'app_logs')
-                        ? AppOutlinedButton(
-                            onPressed: () async {
-                              final r = await widget.host.call('cleanLogs');
-                              if (context.mounted) {
-                                p.BannerHost.maybeOf(context)?.show(
-                                  AppLocalizations.of(context).cleanedLogs(dataNumber(r['removed']).toInt()),
-                                  level: p.BannerLevel.info,
-                                );
-                              }
-                              await _measureStorage();
-                            },
-                            child: Text(AppLocalizations.of(context).clearAction),
-                          )
-                        : null,
+                        child: Icon(c.icon, size: 18, color: c.color),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              c.label,
+                              style: p.AppTextStyle.caption1
+                                  .of(context)
+                                  .copyWith(color: cs.onSurfaceVariant),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              scanning ? l10n.measuring : formatBytes(c.bytes),
+                              style: p.AppTextStyle.title3.of(
+                                context,
+                                emphasized: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (c.trailing != null) c.trailing!,
+                    ],
                   ),
-              ],
+                  if (c.desc.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      c.desc,
+                      style: p.AppTextStyle.caption1
+                          .of(context)
+                          .copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ],
+              ),
             ),
+            const SizedBox(height: 10),
+          ],
         ],
       ),
     );
@@ -1939,7 +2174,7 @@ class _StorageRingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    const stroke = 14.0;
+    const stroke = 16.0;
     final radius = (math.min(size.width, size.height) - stroke) / 2;
     final rect = Rect.fromCircle(center: center, radius: radius);
     final trackPaint = Paint()

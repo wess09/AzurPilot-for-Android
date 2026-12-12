@@ -12,6 +12,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.security.MessageDigest
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -33,7 +34,10 @@ class RuntimeManager(
 ) {
     private val transaction = Mutex()
     private val data = File(context.filesDir, "azurpilot")
-    val localEndpoint = "ws://127.0.0.1:25548/api/v1/ws"
+    private var lanAccess = false
+    @Volatile private var webuiPort = 25548
+    val currentWebuiPort: Int get() = webuiPort
+    val localEndpoint get() = "ws://127.0.0.1:$webuiPort/api/v1/ws"
 
     /** 使用已校验的归档更新；首次安装与整包更新共用同一条路径，探活失败才回滚镜像。 */
     suspend fun update(version: String, archive: File, serviceEnvironment: Map<String, String>) = transaction.withLock {
@@ -50,9 +54,16 @@ class RuntimeManager(
             throw failure
         }
         try {
-            // 孤儿 proot 还会占住 25548 端口，探活前再清一次。
+            // 孤儿 proot 还会占住 WebUI 端口，探活前再清一次。
             // Orphaned proot also squats the WS port; sweep again before probing.
             withContext(Dispatchers.IO) { installer.killOrphansReferencingHome() }
+            // 安装事务内把合并分发的 OCR 模型复制进宿主模型库：推理只读宿主自己的副本，
+            // 不碰会被原子切换/回滚的 Runtime 目录。旧归档没有 ocr-models/ 时跳过。
+            // Copy the merged OCR models into the host's own store inside the install
+            // transaction: inference reads only the host copy, never the runtime
+            // directory that atomic switches and rollbacks replace. Legacy archives
+            // without ocr-models/ are skipped.
+            storeOcrModels()
             prepareGuestEnvironment()
             runtime.start(spec(serviceEnvironment))
         }
@@ -88,6 +99,45 @@ class RuntimeManager(
     suspend fun stop() = transaction.withLock {
         suspendGuestInstances()
         try { runtime.stop() } finally { HostService.stop(context) }
+    }
+
+    /**
+     * 把归档根部的 ocr-models/ 按 manifest 的 sha256 复制进宿主模型库（哈希即文件名，
+     * 与 MnnEngine.materialize 的落位一致）。复制即校验，哈希不符判安装失败并触发回滚；
+     * 旧归档没有 ocr-models/ 时静默跳过（旧 full APK 的模型仍在 APK 资产里）。
+     * Copies archive-root ocr-models/ into the host's own store, keyed by the manifest
+     * sha256 (matching MnnEngine.materialize's layout). Copying verifies hashes, so a
+     * mismatch fails the install and triggers rollback; archives without ocr-models/
+     * (legacy full APKs keep their weights in assets) are skipped silently.
+     */
+    private suspend fun storeOcrModels() = withContext(Dispatchers.IO) {
+        val manifest = File(installer.current, "ocr-models/manifest.json").takeIf { it.isFile }
+            ?: return@withContext
+        val models = Json.parseToJsonElement(manifest.readText()).jsonObject.getValue("models").jsonArray
+        val store = File(context.noBackupFilesDir, "mnn-models").apply { mkdirs() }
+        for (model in models) {
+            val conversion = model.jsonObject.getValue("mnn").jsonObject
+            val asset = conversion.getValue("asset").jsonPrimitive.content
+            val hash = conversion.getValue("sha256").jsonPrimitive.content
+            require(hash.matches(Regex("[a-f0-9]{64}"))) { "Invalid OCR model hash: $asset" }
+            val target = File(store, "$hash.mnn")
+            if (target.isFile) continue
+            val temporary = File(store, "$hash.partial")
+            try {
+                File(installer.current, "ocr-models/$asset").inputStream().use { input ->
+                    temporary.outputStream().use { input.copyTo(it) }
+                }
+                check(sha256(temporary) == hash) { "OCR model checksum mismatch: $asset" }
+                android.system.Os.rename(temporary.absolutePath, target.absolutePath)
+            } finally { temporary.delete() }
+        }
+    }
+
+    private fun sha256(file: File): String = file.inputStream().use { input ->
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(65536)
+        while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+        digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     /** Switch complete images while keeping user configuration outside both images. */
@@ -127,7 +177,7 @@ class RuntimeManager(
     }
 
     private fun callAndroidThinApi(method: String, path: String, readTimeoutMs: Int = 5_000): JsonObject {
-        val conn = URL("http://127.0.0.1:25548$path").openConnection() as HttpURLConnection
+        val conn = URL("http://127.0.0.1:$webuiPort$path").openConnection() as HttpURLConnection
         return try {
             conn.requestMethod = method
             conn.setRequestProperty("X-AzurPilot-Android-Token", AndroidControlAuth.get(context))
@@ -181,22 +231,16 @@ class RuntimeManager(
     private fun ensureDeployYaml() {
         val configDir = File(data, "config").apply { mkdirs() }
         val target = File(configDir, "deploy.yaml")
-        if (!target.isFile) {
-            val bundled = File(data, "overlays/deploy-azurpilot.yaml")
-            if (bundled.isFile) bundled.copyTo(target, overwrite = true)
-        }
-        if (!target.isFile) return
-        val raw = target.readText()
-        var patched = raw
-            .replace(Regex("""(?m)^([ \t]*WebuiHost:[ \t]*)\S+(.*)$"""), """$1127.0.0.1$2""")
-            .replace(Regex("""(?m)^([ \t]*RemoteAccessMode:[ \t]*)\S+(.*)$"""), """$1cloudflare$2""")
+        val bundled = File(data, "overlays/deploy-azurpilot.yaml")
+        val raw = if (target.isFile) target.readText() else ""
+        var patched = DeployFiles.initialText(raw, bundled)
         // 把宿主「下载渠道」同步进上游部署配置，让运行时自带的上游更新器使用同一套源。
         // Mirrors the host download channel into the upstream deploy config so the
         // runtime's own updater picks the same repository.
         val configuration = preferences.state.value
         val mirrorChyan = configuration.mirrorChyanEnabled
         val cdk = configuration.mirrorChyanCdk.trim()
-        val repository = if (mirrorChyan || configuration.mirrorId == ReleaseUrls.CNB) {
+        val repository = if (mirrorChyan || configuration.mirrorId == ReleaseUrls.CDN) {
             GIT_OVER_CDN_REPOSITORY
         } else {
             AZURPILOT_REPOSITORY
@@ -208,18 +252,21 @@ class RuntimeManager(
         // installations from mixing the two lines.
         val branch = if (mirrorChyan) MIRROR_CHYAN_BRANCH else deployedBranch()
         val trailingNewline = patched.endsWith("\n")
-        val lines = patched.lines().toMutableList()
-        setGitOption(lines, "Repository", repository)
-        setGitOption(lines, "Branch", branch)
+        val lines = patched.removeSuffix("\n").lines().toMutableList()
+        lanAccess = configuration.lanAccessEnabled
+        DeployFiles.configureAccess(lines, lanAccess)
+        DeployFiles.setOption(lines, "Git", "Repository", repository)
+        DeployFiles.setOption(lines, "Git", "Branch", branch)
         // 关掉 Mirror 酱时必须清空 CDK，避免残留凭据继续被使用。
         // Clearing the CDK when MirrorChyan is off stops leftovers from being used.
-        setGitOption(lines, "UseMirrorChyan", mirrorChyan.toString())
-        setGitOption(lines, "MirrorChyanCdk", if (mirrorChyan && cdk.isNotEmpty()) "\"$cdk\"" else "null")
+        DeployFiles.setOption(lines, "Git", "UseMirrorChyan", mirrorChyan.toString())
+        DeployFiles.setOption(lines, "Git", "MirrorChyanCdk", if (mirrorChyan && cdk.isNotEmpty()) "'$cdk'" else "null")
         patched = lines.joinToString("\n").let { if (trailingNewline) "$it\n" else it }
+        webuiPort = DeployFiles.webuiPort(patched)
         if (patched != raw) {
             val tmp = File(configDir, "deploy.yaml.tmp")
             tmp.writeText(patched)
-            tmp.renameTo(target)
+            check(tmp.renameTo(target)) { "无法写入 deploy.yaml" }
         }
     }
 
@@ -228,23 +275,6 @@ class RuntimeManager(
         Json.parseToJsonElement(File(installer.current, "opt/azurpilot/BUILD_MANIFEST").readText())
             .jsonObject["azurpilot_branch"]?.jsonPrimitive?.contentOrNull
     }.getOrNull()?.takeIf { it.isNotBlank() } ?: DEFAULT_BRANCH
-
-    /**
-     * 在 `Git:` 段内设置键值，缺失时补一行；保留上游模板的注释与键顺序。
-     * Sets a key inside the `Git:` block, inserting it when absent, so the upstream
-     * template keeps its comments and ordering.
-     */
-    private fun setGitOption(lines: MutableList<String>, key: String, value: String) {
-        val pattern = Regex("""^(\s*)${Regex.escape(key)}:.*$""")
-        val index = lines.indexOfFirst { pattern.containsMatchIn(it) }
-        if (index >= 0) {
-            val indent = pattern.matchEntire(lines[index])?.groupValues?.get(1) ?: "    "
-            lines[index] = "$indent$key: $value"
-            return
-        }
-        val gitIndex = lines.indexOfFirst { it.trimEnd() == "  Git:" }
-        lines.add(if (gitIndex >= 0) gitIndex + 1 else lines.size, "    $key: $value")
-    }
 
     private fun seedInstanceIfNeeded(root: File) {
         val configDir = File(data, "config").apply { mkdirs() }
@@ -291,6 +321,7 @@ class RuntimeManager(
             "PYTHONDONTWRITEBYTECODE" to "1",
             "AZURPILOT_ROOT" to "/opt/azurpilot",
             "AZURPILOT_ANDROID" to "1",
+            "AZURPILOT_ANDROID_LAN" to if (lanAccess) "1" else "0",
             "AZURPILOT_ANDROID_TOKEN" to AndroidControlAuth.get(context),
             "AZURPILOT_PRIMARY_SOCKET" to com.azurpilot.ghio.coredevice.accessibility.PrimaryDisplayBridge.SOCKET_NAME,
         )
@@ -318,9 +349,11 @@ class RuntimeManager(
         val template = File(root, "opt/azurpilot/config/template.json")
         check(template.isFile) { "Runtime 缺少 AP 配置模板" }
         command += listOf("-b", "${template.absolutePath}:/opt/azurpilot/config/template.json")
+        val deployTemplate = DeployFiles.template(root, File(overlayDir, "deploy-azurpilot.yaml"))
+        command += listOf("-b", "${deployTemplate.absolutePath}:/opt/azurpilot/config/${DeployFiles.TEMPLATE}")
         command += listOf(".venv/bin/python", "/opt/azurpilot/android_overlays/android_host.py")
         return LaunchSpec(command, File(root, "opt/azurpilot"), baseProotEnvironment(root) + serviceEnvironment,
-            URI("http://127.0.0.1:25548/healthz"), File(AppPaths.AP_LOG_DIR, "runtime.log"))
+            URI("http://127.0.0.1:$webuiPort/healthz"), File(AppPaths.AP_LOG_DIR, "runtime.log"))
     }
 
     /**

@@ -2,25 +2,19 @@ import com.android.build.api.dsl.ApplicationExtension
 
 plugins {
     id("azurpilot.android.application")
+    id("azurpilot.android.compose")
     alias(libs.plugins.kotlin.serialization)
 }
 
 val repositoryRoot = rootDir.resolve("../../..").canonicalFile
-val slimApk = providers.gradleProperty("azurpilot.slimApk").orNull == "true"
-val bundleRuntime = !slimApk && providers.gradleProperty("azurpilot.bundleRuntime").orNull != "false"
 val flutterUi = providers.gradleProperty("azurpilot.flutterUi").orNull != "false"
-// CI 传入内置 Runtime 的 avp2 版本串，写入安装标记；空值时回退 BUILD_MANIFEST 的旧格式。
-// CI injects the bundled runtime's avp2 string for the install marker; blank falls back to BUILD_MANIFEST's legacy format.
-val bundledRuntimeVersion = providers.gradleProperty("azurpilot.bundledRuntimeVersion").orNull.orEmpty()
 // 按需限定架构：-Pazurpilot.abi=x86_64 出单架构包，供模拟器等只想要一种 ABI 的场景。
 // Optional ABI filter: -Pazurpilot.abi=x86_64 yields a single-arch APK for emulators.
 val abiFilter = providers.gradleProperty("azurpilot.abi").orNull
 extensions.configure<ApplicationExtension> {
     namespace = "com.azurpilot.ghio"
     buildFeatures { buildConfig = true; aidl = true }
-    defaultConfig.buildConfigField("String", "AZURPILOT_RUNTIME_VERSION", "\"$bundledRuntimeVersion\"")
-    sourceSets.getByName("main").apply {
-        kotlin.directories.clear()
+    sourceSets.getByName("main").apply {        kotlin.directories.clear()
         val kotlinLayers = if (flutterUi) listOf("ui/android", "core", "coreml", "coredevice") else listOf("core", "coreml", "coredevice")
         kotlinLayers.forEach { kotlin.directories.add(repositoryRoot.resolve("src/$it").path) }
         manifest.srcFile(repositoryRoot.resolve("src/core/AndroidManifest.xml"))
@@ -49,7 +43,12 @@ extensions.configure<ApplicationExtension> {
     }
     externalNativeBuild.cmake { path = rootDir.resolve("native/CMakeLists.txt"); version = "3.22.1" }
     androidResources.noCompress += listOf("xz", "mnn")
-    if (!bundleRuntime) androidResources.ignoreAssetsPatterns += "rootfs.tar.xz"
+    // 纯净 APK：OCR 权重（~128MB MNN）不随包内置，只保留 manifest/样张/许可；
+    // 权重随 Runtime 归档分发，宿主安装 Runtime 时复制进自己的模型库。
+    // Pure APK: OCR weights (~128MB MNN) never ship in the APK; only the manifest,
+    // sample, and license stay. Weights ride the runtime archive and are copied into
+    // the host's own model store when the runtime is installed.
+    androidResources.ignoreAssetsPatterns += listOf("rootfs.tar.xz", "*.mnn")
 }
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     exclude("**/adb/**", "**/hidden-api/**")
@@ -63,14 +62,6 @@ val syncRuntimeAssets = tasks.register<Copy>("syncRuntimeAssets") {
     into(layout.buildDirectory.dir("generated/runtimeAssets/overlays"))
 }
 tasks.named("preBuild") { dependsOn(syncRuntimeAssets) }
-
-val verifyBundledAzurPilotRuntime = tasks.register("verifyBundledAzurPilotRuntime") {
-    doLast {
-        check(repositoryRoot.resolve("src/core/assets/rootfs/rootfs.tar.xz").isFile) { "Build the runtime image first." }
-        check(repositoryRoot.resolve("src/core/assets/rootfs/BUILD_MANIFEST").isFile) { "Runtime BUILD_MANIFEST is missing." }
-    }
-}
-if (bundleRuntime) tasks.matching { it.name.startsWith("assemble") || it.name.startsWith("package") }.configureEach { dependsOn(verifyBundledAzurPilotRuntime) }
 
 dependencies {
     if (flutterUi) implementation(project(":flutter"))

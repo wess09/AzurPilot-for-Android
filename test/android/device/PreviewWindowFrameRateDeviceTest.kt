@@ -19,7 +19,7 @@ class PreviewWindowFrameRateDeviceTest {
     @Test fun compareGameAndPreview(): Unit = runBlocking(Dispatchers.IO) {
         val args = InstrumentationRegistry.getArguments()
         val game = args.getString("gamePackage").orEmpty()
-        assumeTrue(game.isNotBlank())
+        assumeTrue(game.isNotBlank() && android.os.Build.VERSION.SDK_INT >= 34)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val pkg = instrumentation.targetContext.packageName
         fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(
@@ -42,7 +42,12 @@ class PreviewWindowFrameRateDeviceTest {
                     val layer = layers.firstOrNull { "SurfaceView[$name/" in it && "(BLAST)" in it }
                         ?.removePrefix("RequestedLayerState{")?.substringBefore(" parentId=") ?: continue
                     if ('\'' in layer) continue
-                    val stamps = shell("dumpsys SurfaceFlinger --latency '$layer'").lineSequence()
+                    val pipes = instrumentation.uiAutomation.executeShellCommandRw("sh")
+                    ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).bufferedWriter().use {
+                        it.write("dumpsys SurfaceFlinger --latency '$layer'\n")
+                    }
+                    val stamps = ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).bufferedReader()
+                        .use { it.readText() }.lineSequence()
                         .mapNotNull { it.split('\t').getOrNull(1)?.toLongOrNull() }
                         .filter { it in 1 until Long.MAX_VALUE }.distinct().sorted().toList()
                     if (stamps.size > 1) putDouble(name, (stamps.size - 1) * 1e9 / (stamps.last() - stamps.first()))
@@ -55,7 +60,7 @@ class PreviewWindowFrameRateDeviceTest {
             delay(4000)
             report("empty")
             device.launchGame(game)
-            delay(35000)
+            delay(80000)
             report("game")
             shell("am start -n $pkg/.MainActivity -a com.azurpilot.ghio.action.SHORTCUT --es com.azurpilot.ghio.extra.SHORTCUT_ID screen")
             delay(10000)

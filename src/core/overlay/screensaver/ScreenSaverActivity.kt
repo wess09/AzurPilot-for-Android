@@ -13,19 +13,18 @@ import androidx.core.view.WindowInsetsControllerCompat
 import org.koin.android.ext.android.inject
 
 /**
- * 息屏运行沉浸全黑宿主 Activity：用于隐藏系统状态栏与导航栏，防止导航键常亮烧屏。
+ * 息屏运行沉浸全黑宿主 Activity：用于隐藏系统状态栏与导航栏，防止导航键常亮烧屏；
+ * 当未授予悬浮窗权限时，直接在自身窗口内渲染息屏界面，确保从应用内随时可进入。
  *
- * Immersive black host Activity hiding system bars underneath the screensaver overlay.
+ * Immersive black host Activity hiding system bars underneath the screensaver overlay,
+ * or rendering the screensaver directly in-window when overlay permission is absent.
  */
 class ScreenSaverActivity : ComponentActivity() {
     private val manager: ScreenSaverOverlayManager by inject()
+    private var hostingInWindow: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!manager.attachHost(this)) {
-            finish()
-            return
-        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         window.attributes = window.attributes.apply {
@@ -36,7 +35,16 @@ class ScreenSaverActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
         }
-        setContentView(View(this).apply { setBackgroundColor(Color.BLACK) })
+
+        val embeddedView = manager.attachHost(this)
+        if (embeddedView != null) {
+            hostingInWindow = true
+            setContentView(embeddedView)
+        } else {
+            hostingInWindow = false
+            setContentView(View(this).apply { setBackgroundColor(Color.BLACK) })
+        }
+
         WindowCompat.setDecorFitsSystemWindows(window, false)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = Unit
@@ -49,9 +57,9 @@ class ScreenSaverActivity : ComponentActivity() {
         if (hasFocus) hideSystemBars()
     }
 
-    override fun onStop() {
-        super.onStop()
-        manager.onHostStopped(this)
+    override fun onDestroy() {
+        super.onDestroy()
+        manager.onHostDestroyed(this, hostingInWindow)
     }
 
     private fun hideSystemBars() {

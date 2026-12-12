@@ -90,6 +90,13 @@ class ConfigCompatTest(unittest.TestCase):
         self.assertEqual(values['Campaign']['Record'], '2026-01-01 00:00:00')
         self.assertEqual(values['Emotion']['Fleet1Value'], 0)
 
+    def test_legacy_hyphen_backend_names_are_canonicalized(self):
+        sanitize = compat._sanitize_value
+        for field in ('Serial', 'ControlMethod', 'ScreenshotMethod'):
+            for legacy in ('azurpilot-android', ' AzurPilot-Android ', 'azurpilot_android'):
+                self.assertEqual(sanitize(f'Alas.Emulator.{field}', legacy, None), 'azurpilot_android')
+        self.assertEqual(sanitize('Alas.Emulator.PackageName', 'azurpilot-android', None), 'azurpilot-android')
+        self.assertEqual(sanitize('Alas.Emulator.Serial', '127.0.0.1:5555', None), '127.0.0.1:5555')
     def test_save_import_sanitizes_content(self):
         svc, _ = self.make_service('static')
         content = json.dumps({'Main': {'Campaign': {'Record': '2026-01-01T00:00:00.5'}}})

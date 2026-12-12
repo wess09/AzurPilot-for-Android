@@ -10,6 +10,82 @@ import 'data.dart';
 import 'host.dart';
 import 'l10n.dart';
 import 'press_buttons.dart';
+import 'widgets.dart' show copyTextToClipboard;
+
+/// Mounted only for a connected local runtime. Reconnects discard stale requests.
+class LocalRemoteSettings extends StatefulWidget {
+  const LocalRemoteSettings({super.key, required this.host});
+  final Host host;
+
+  @override
+  State<LocalRemoteSettings> createState() => _LocalRemoteSettingsState();
+}
+
+class _LocalRemoteSettingsState extends State<LocalRemoteSettings> {
+  late final target = widget.host.state['target'];
+  Map<String, dynamic>? settings;
+  String? error;
+  int request = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(reload());
+  }
+
+  bool get active =>
+      mounted &&
+      widget.host.local &&
+      widget.host.connected &&
+      widget.host.state['target'] == target;
+
+  Future<Map<String, dynamic>?> reload() async {
+    if (!active) return null;
+    final current = ++request;
+    try {
+      final next = requireDataMap(await widget.host.apiQuiet('settings.get'));
+      if (!mounted || !active || current != request) return null;
+      if (next['remote'] is! Map) {
+        throw FormatException(AppLocalizations.of(context).opFailedRetry);
+      }
+      setState(() {
+        settings = next;
+        error = null;
+      });
+      return next;
+    } catch (failure) {
+      if (active && current == request) setState(() => error = '$failure');
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    if (settings != null && error == null) {
+      return CloudflarePanel(
+        host: widget.host,
+        settings: settings!,
+        reload: reload,
+        runtimeOnly: true,
+      );
+    }
+    return p.generateSection(
+      title: l10n.cfRemoteAccess,
+      items: [
+        fl.ListItem(
+          title: Text(error ?? l10n.loading),
+          trailing: error == null
+              ? null
+              : AppTextButton(
+                  onPressed: reload,
+                  child: Text(l10n.refreshStatus),
+                ),
+        ),
+      ],
+    );
+  }
+}
 
 /// 发布、配对和撤销全部调用 AP 自身 API，不在宿主另存业务设置。
 /// Publishing, pairing, and revocation use AP APIs without separate host business settings.
@@ -19,10 +95,12 @@ class CloudflarePanel extends StatefulWidget {
     required this.host,
     required this.settings,
     required this.reload,
+    this.runtimeOnly = false,
   });
   final Host host;
   final Map<String, dynamic> settings;
-  final Future<void> Function() reload;
+  final Future<Map<String, dynamic>?> Function() reload;
+  final bool runtimeOnly;
   @override
   State<CloudflarePanel> createState() => _CloudflarePanelState();
 }
@@ -33,6 +111,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
   String state = '', error = '', message = '';
   bool busy = false, polling = false;
   Timer? timer;
+  Timer? runtimePollTimer;
   int generation = 0;
   late final target = widget.host.state['target'];
 
@@ -51,7 +130,20 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
   }
 
   Map get remote => dataMap(widget.settings['remote']);
+  bool configured(Map<String, dynamic> settings) {
+    for (final group in dataRecords(settings['groups'])) {
+      if (group['key'] != 'RemoteAccess') continue;
+      for (final field in dataRecords(group['fields'])) {
+        if (field['key'] == 'EnableRemoteAccess' && field['value'] is bool) {
+          return field['value'] as bool;
+        }
+      }
+    }
+    return dataMap(settings['remote'])['enabled'] == true;
+  }
+
   bool get canPair =>
+      configured(widget.settings) &&
       remote['enabled'] == true &&
       ['registered', 'cloudflare_ready'].contains(remote['state']) &&
       '${remote['address'] ?? ''}'.isNotEmpty;
@@ -59,6 +151,19 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
   @override
   void initState() {
     super.initState();
+    if (widget.runtimeOnly) {
+      runtimePollTimer = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) {
+          if (!mounted || busy) return;
+          if (configured(widget.settings) &&
+              '${remote['address'] ?? ''}'.isEmpty) {
+            unawaited(widget.reload());
+          }
+        },
+      );
+      return;
+    }
     unawaited(readClients());
     timer = Timer.periodic(
       const Duration(seconds: 2),
@@ -70,6 +175,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
   void dispose() {
     generation++;
     timer?.cancel();
+    runtimePollTimer?.cancel();
     super.dispose();
   }
 
@@ -78,7 +184,10 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
     try {
       final result = await api('remote.clients');
       if (mounted && current == generation) {
-        if (result is! List) throw FormatException(AppLocalizations.of(context).clientsUnavailable);
+        if (result is! List)
+          throw FormatException(
+            AppLocalizations.of(context).clientsUnavailable,
+          );
         setState(
           () =>
               clients = dataRecords(result)
@@ -106,6 +215,25 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
     }
   }
 
+  bool? savedLan;
+
+  Future<void> configureLan(bool enabled) => run(() async {
+    final l10n = AppLocalizations.of(context);
+    if (!widget.host.local || widget.host.state['target'] != target) {
+      throw StateError(l10n.targetChangedError);
+    }
+    final result = await widget.host.call('setLanAccess', {
+      'target': target,
+      'enabled': enabled,
+    });
+    if (!mounted) return;
+    if (result != enabled) throw StateError(l10n.opFailedRetry);
+    setState(() {
+      savedLan = enabled;
+      message = l10n.settingsSavedRestart;
+    });
+  });
+
   Future<void> configure(bool enabled) => run(() async {
     final l10n = AppLocalizations.of(context);
     await api('settings.patch', {
@@ -115,8 +243,16 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
       },
     });
     if (!mounted) return;
+    final saved = await widget.reload();
+    if (!mounted) return;
+    if (saved == null || configured(saved) != enabled) {
+      setState(() {
+        message = '';
+        error = l10n.opFailedRetry;
+      });
+      return;
+    }
     setState(() => message = l10n.settingsSavedRestart);
-    await widget.reload();
   });
 
   Future<void> createPairing() => run(() async {
@@ -174,6 +310,16 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
     }
   }
 
+  Future<void> _copyAddress(String address) async {
+    final l10n = AppLocalizations.of(context);
+    try {
+      await copyTextToClipboard(address);
+      if (mounted) p.BannerHost.maybeOf(context)?.show(l10n.infoCopied);
+    } catch (_) {
+      if (mounted) setState(() => error = l10n.clipboardUnavailable);
+    }
+  }
+
   Future<void> _editPassword() async {
     final l10n = AppLocalizations.of(context);
     final next = await p.showFloatingDialog<String>(
@@ -200,6 +346,7 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
+    final enabled = configured(widget.settings);
     final statusText = remote['state'] == 'cloudflare_ready'
         ? l10n.cfTunnelReady
         : canPair
@@ -207,6 +354,58 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
         : l10n.cfCurrentState('${remote['state'] ?? 'stopped'}');
     final address = '${remote['address'] ?? ''}';
     final remoteError = '${remote['error'] ?? ''}';
+
+    final passwordRow = fl.ListItem(
+      title: Text(l10n.saveApPassword),
+      trailing: const GlyphIcon(Glyphs.chevronForward),
+      onTap: busy ? null : () => unawaited(_editPassword()),
+    );
+    if (widget.runtimeOnly) {
+      final lanOn = savedLan ?? widget.host.state['lanAccessEnabled'] == true;
+      final lanUrl = '${widget.host.state['lanAccessUrl'] ?? ''}';
+      return p.generateSection(
+        title: l10n.serviceRemoteSection,
+        footer: error.isNotEmpty
+            ? error
+            : message.isEmpty
+            ? null
+            : message,
+        items: [
+          fl.ListItem.toggle(
+            title: Text(l10n.lanAccess),
+            value: lanOn,
+            onChanged: busy ? null : configureLan,
+          ),
+          if (lanOn && lanUrl.isNotEmpty)
+            fl.ListItem(
+              title: p.SelectableText(lanUrl),
+              trailing: AppTextButton(
+                onPressed: () => _copyAddress(lanUrl),
+                child: Text(l10n.copy),
+              ),
+            ),
+          fl.ListItem.toggle(
+            title: Text(l10n.cfRemoteAccess),
+            subtitle: address.isEmpty ? Text(statusText) : null,
+            value: enabled,
+            onChanged: busy ? null : configure,
+          ),
+          if (address.isNotEmpty)
+            fl.ListItem(
+              title: p.SelectableText(address),
+              trailing: AppTextButton(
+                onPressed: () => _copyAddress(address),
+                child: Text(l10n.copy),
+              ),
+            ),
+          if (enabled && address.isEmpty && remoteError.isNotEmpty)
+            fl.ListItem(
+              title: Text(remoteError, style: TextStyle(color: cs.error)),
+            ),
+          passwordRow,
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -216,35 +415,41 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
           items: [
             fl.ListItem(
               title: Text(statusText),
-              subtitle: address.isNotEmpty
-                  ? p.SelectableText(address)
-                  : remoteError.isNotEmpty
+              subtitle: address.isEmpty && remoteError.isNotEmpty
                   ? Text(remoteError, style: TextStyle(color: cs.error))
                   : null,
               trailing: AppTextButton(
-                onPressed: busy ? null : widget.reload,
+                onPressed: busy
+                    ? null
+                    : () => run(() async {
+                        await widget.reload();
+                        if (mounted) await readClients();
+                      }),
                 child: Text(l10n.refreshStatus),
               ),
             ),
-            fl.ListItem(
-              title: Text(
-                remote['enabled'] == true ? l10n.disableRemote : l10n.enableCloudflare,
+            if (address.isNotEmpty)
+              fl.ListItem(
+                title: p.SelectableText(address),
+                trailing: AppTextButton(
+                  onPressed: () => _copyAddress(address),
+                  child: Text(l10n.copy),
+                ),
               ),
+            fl.ListItem(
+              title: Text(enabled ? l10n.disableRemote : l10n.enableCloudflare),
               subtitle: message.isNotEmpty ? Text(message) : null,
               trailing: p.Switch(
-                value: remote['enabled'] == true,
+                value: enabled,
                 onChanged: busy ? null : configure,
               ),
-              onTap: busy ? null : () => configure(remote['enabled'] != true),
+              onTap: busy ? null : () => configure(!enabled),
             ),
+            passwordRow,
             fl.ListItem(
-              title: Text(l10n.saveApPassword),
-              subtitle: Text(l10n.apPasswordHint),
-              trailing: const GlyphIcon(Glyphs.chevronForward),
-              onTap: busy ? null : () => unawaited(_editPassword()),
-            ),
-            fl.ListItem(
-              title: Text(pairing == null ? l10n.createPairQr : l10n.recreatePairQr),
+              title: Text(
+                pairing == null ? l10n.createPairQr : l10n.recreatePairQr,
+              ),
               subtitle: state == 'claimed'
                   ? Text(l10n.pairSuccess)
                   : state == 'expired'
@@ -296,7 +501,10 @@ class _CloudflarePanelState extends State<CloudflarePanel> {
                             }
                             await readClients();
                           }),
-                    child: Text(l10n.revokeAuth, style: TextStyle(color: cs.error)),
+                    child: Text(
+                      l10n.revokeAuth,
+                      style: TextStyle(color: cs.error),
+                    ),
                   ),
                 ),
           ],

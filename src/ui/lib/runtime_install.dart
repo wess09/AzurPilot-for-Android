@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:prism_ui/prism_ui.dart' as p;
 
+import 'cloudflare.dart';
 import 'dashboard_kit.dart';
 import 'data.dart';
 import 'fl_ui/fl_ui.dart' as fl;
@@ -13,19 +14,34 @@ import 'management.dart' show MirrorSourceSection;
 import 'press_buttons.dart';
 import 'widgets.dart';
 
+final _updateNetworkErrorPattern = RegExp(
+  r'UPDATE_NETWORK_ERROR|unable to resolve host|unknownhost|sockettimeout|socketexception|connectexception|sslhandshake|sslexception|failed to connect|connection refused|connection reset|network is unreachable|timed out|unexpected end of stream|temporary failure in name resolution|name or service not known|connectionerror|readtimeout|connecttimeout|urlerror|remotedisconnected|clientexception|http\s*5\d\d',
+  caseSensitive: false,
+);
+
+/// 将更新流水线或热更新返回的底层网络异常统一映射为当前界面语言的可读提示。
+String localizeUpdateError(AppLocalizations l10n, String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  if (_updateNetworkErrorPattern.hasMatch(trimmed)) {
+    return l10n.updateNetworkError;
+  }
+  return trimmed;
+}
+
 /// 运行环境页：展示安装进度，并集中管理运行时的更新、热更新与下载渠道。
 /// Runtime page: install progress plus all runtime update and source settings.
 class RuntimeInstallPage extends StatefulWidget {
   const RuntimeInstallPage({
     super.key,
     required this.host,
-    this.autoStart = true,
+    this.autoStart = false,
   });
 
   final Host host;
 
-  /// 进入即安装；已装好时从概览进来只看状态，不重复安装。
-  /// Starts installing on entry unless the user only wants to inspect the state.
+  /// 是否在进入页面后自动开始安装；默认不自动下载，需由用户点击触发。
+  /// Whether to start installing on entry; defaults to false so downloads require explicit user action.
   final bool autoStart;
 
   @override
@@ -48,8 +64,6 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
 
   bool _installInFlight() {
     final updates = dataMap(widget.host.state['updates']);
-    // 内置包解包只更新顶层 installation，不走 updates.phase。
-    // Bundled unpacking reports top-level installation only, not updates.phase.
     return '${widget.host.state['installation'] ?? ''}' == 'Extracting' ||
         updates['busy'] == true ||
         '${updates['phase'] ?? ''}'.trim().isNotEmpty;
@@ -145,7 +159,8 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
           final downloaded = dataNumber(updates['downloadedBytes']).toDouble();
           final total = dataNumber(updates['totalBytes']).toDouble();
           final installed = host.state['installed'] == true;
-          final error = '${updates['error'] ?? ''}'.trim();
+          final rawError = '${updates['error'] ?? ''}'.trim();
+          final error = localizeUpdateError(l10n, rawError);
           // 已安装时，检查/更新失败不应把状态卡写成「安装失败」。
           // Once installed, a failed check must not turn the card into an install failure.
           final failed = error.isNotEmpty && !installed;
@@ -161,8 +176,10 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
               ? (downloaded / total).clamp(0.0, 1.0)
               : 0.0;
           final downloading = phase == 'downloading';
-          // 下载解压走 phase；APK 内置 runtime 的本地解包走 installation 状态。
-          // Downloads use phase; unpacking a bundled runtime uses the installation state.
+          // 下载与解压阶段都来自 Core：unpacking 是下载后的安装解包，
+          // installation=Extracting 是安装事务里的解包状态，两者合并展示。
+          // Both stages come from Core: "unpacking" follows the download, and
+          // installation=Extracting reports the install transaction's extraction.
           final extracting =
               phase == 'unpacking' ||
               '${host.state['installation'] ?? ''}' == 'Extracting';
@@ -225,7 +242,12 @@ class _RuntimeInstallPageState extends State<RuntimeInstallPage> {
                     : (extractProgress * 100).toStringAsFixed(0),
               ),
             ),
-            _ => (l10n.runtimeInstallPreparing, ''),
+            _ => (
+              _started || updates['busy'] == true
+                  ? l10n.runtimeInstallPreparing
+                  : l10n.installRuntime,
+              '',
+            ),
           };
 
           return ListView(
@@ -423,7 +445,10 @@ class RuntimeUpdatePanel extends StatelessWidget {
             !hotUpdateFullRequired;
         // 摘要行已删除：状态由操作行本身表达，不再多占一行。
         // The summary row is gone; the action row alone carries the state.
-        final hotUpdateError = (hotUpdate['error'] as String?)?.trim();
+        final rawHotUpdateError = (hotUpdate['error'] as String?)?.trim();
+        final hotUpdateError = rawHotUpdateError == null
+            ? null
+            : localizeUpdateError(l10n, rawHotUpdateError);
         // 完整更新与热更新各自合并为一个智能按钮：有更新就更新，否则检查。
         // One smart action per update type: update when available, check otherwise.
         final runtimeUpdateAvailable = updates['runtime'] != null;
@@ -456,7 +481,9 @@ class RuntimeUpdatePanel extends StatelessWidget {
           children: [
             p.generateSection(
               title: l10n.versionCheck,
-              footer: updates['error'] != null ? '${updates['error']}' : null,
+              footer: updates['error'] != null
+                  ? localizeUpdateError(l10n, '${updates['error']}')
+                  : null,
               items: [
                 fl.ListItem(
                   leading: const Icon(Icons.restore_rounded, size: 20),
@@ -662,19 +689,48 @@ class RuntimeUpdatePanel extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             MirrorSourceSection(host: host),
-            if (installed) ...[
+            if (installed && host.local) ...[
+              const SizedBox(height: 14),
+              if (host.connected && runtimeState == 'running')
+                LocalRemoteSettings(
+                  key: ValueKey(host.state['target']),
+                  host: host,
+                )
+              else
+                p.generateSection(
+                  title: l10n.serviceRemoteSection,
+                  items: [
+                    fl.ListItem(
+                      title: Text(
+                        runtimeState == 'running' || runtimeState == 'starting'
+                            ? l10n.connectingLocalService
+                            : l10n.hotUpdateRuntimeRequired,
+                      ),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 14),
               p.generateSection(
                 title: l10n.runtimeLabel,
                 items: [
                   fl.ListItem(
                     leading: const Icon(Icons.refresh_rounded, size: 20),
-                    title: Text(l10n.restartLocalRuntime),
-                    onTap: host.state['busy'] == true
+                    title: Text(
+                      runtimeState == 'stopped'
+                          ? l10n.startRuntime
+                          : l10n.restartLocalRuntime,
+                    ),
+                    onTap: host.state['busy'] == true || runtimeState == 'starting'
                         ? null
                         : () => unawaited(() async {
-                            await host.call('stopRuntime');
-                            await host.call('startRuntime');
+                            try {
+                              if (runtimeState != 'stopped') {
+                                await host.call('stopRuntime');
+                              }
+                              if (host.local) await host.command('startRuntime');
+                            } catch (_) {
+                              // Host displays failures. Never start after a failed stop.
+                            }
                           }()),
                   ),
                 ],

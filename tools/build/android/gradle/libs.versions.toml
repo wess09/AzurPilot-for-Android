@@ -11,7 +11,7 @@ floatingX = "2.3.7"
 camerax = "1.5.3"
 zxing = "3.5.4"
 
-# 首启解压 rootfs.tar.xz：纯 Java 流式解 tar/xz（busybox tar 解 ubuntu 硬链接必炸，不用）
+# Runtime 首装/更新下载的归档解包：纯 Java 流式解 tar/xz（busybox tar 解硬链接必炸，不用）
 commonsCompress = "1.27.1"
 tukaaniXz = "1.10"
 

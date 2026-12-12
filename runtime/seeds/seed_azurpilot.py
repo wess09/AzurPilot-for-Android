@@ -28,6 +28,22 @@ def global_section(data: dict[str, Any]) -> dict[str, Any]:
     return data[found[0]]
 
 
+def repair_backend_names(data: dict[str, Any]) -> bool:
+    """把旧版 `azurpilot-android` 写法修成 `azurpilot_android`，返回是否有改动。
+
+    Canonicalizes legacy hyphen/case/whitespace spellings of the Android backend name.
+    """
+    emulator = global_section(data).get('Emulator', {})
+    changed = False
+    for key in ('Serial', 'ScreenshotMethod', 'ControlMethod'):
+        value = emulator.get(key)
+        if isinstance(value, str) and value != 'azurpilot_android' \
+                and value.strip().lower().replace('-', '_') == 'azurpilot_android':
+            emulator[key] = 'azurpilot_android'
+            changed = True
+    return changed
+
+
 def main() -> None:
     """从模板播种 Android 实例配置；实例已存在时幂等跳过。
 
@@ -37,6 +53,13 @@ def main() -> None:
     source = root / 'config/template.json'
     target = root / INSTANCE_FILE
     if target.exists():
+        try:
+            existing = json.loads(target.read_text(encoding='utf-8'))
+            if repair_backend_names(existing):
+                target.write_text(json.dumps(existing, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+                print('Repaired legacy azurpilot-android backend names')
+        except (ValueError, SystemExit):
+            pass
         print('AzurPilot instance already exists')
         return
     data = json.loads(source.read_text(encoding='utf-8'))

@@ -92,6 +92,7 @@ class EquipmentAdapterTest(unittest.TestCase):
             'android_process_compat',
             'android_device',
             'android_app_launch',
+            'android_touch',
             'android_capture',
             'android_ntp',
             'android_config_compat',

@@ -7,6 +7,23 @@ Map<String, dynamic> dataMap(dynamic value) => value is Map
       }
     : {};
 
+/// Copy only the edited path. Untouched branches remain shared and read-only.
+Map<String, dynamic> withConfigField(
+  Map<String, dynamic> source,
+  String taskKey,
+  String groupKey,
+  String fieldKey,
+  dynamic value,
+) {
+  final values = dataMap(source['values']);
+  final task = dataMap(values[taskKey]);
+  final group = dataMap(task[groupKey]);
+  group[fieldKey] = value;
+  task[groupKey] = group;
+  values[taskKey] = task;
+  return {...source, 'values': values};
+}
+
 List<dynamic> dataList(dynamic value) => value is List ? value : const [];
 
 Iterable<Map<String, dynamic>> dataRecords(dynamic value) =>

@@ -4,7 +4,7 @@ kotlin { jvmToolchain(25); compilerOptions.jvmTarget = org.jetbrains.kotlin.grad
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 kotlin.sourceSets.getByName("main").kotlin.apply {
     setSrcDirs(listOf("../../../src/core/communication", "../../../src/core/runtime", "../../../src/core/manage", "../../../src/core/config", "../../../src/core/log", "stubs"))
-    include("Protocol.kt", "WebSocketClient.kt", "PairingClient.kt", "RuntimeProcess.kt", "RuntimeInstaller.kt", "RuntimeUpdateCheck.kt", "ReleaseClient.kt", "ReleaseVersion.kt", "MirrorChyanClient.kt", "ReleaseUrls.kt", "ArtifactDownloader.kt", "AzurPilotConfigImport.kt", "LogCleaner.kt", "LogTailReader.kt", "android/os/Process.kt")
+    include("Protocol.kt", "WebSocketClient.kt", "PairingClient.kt", "RuntimeProcess.kt", "RuntimeInstaller.kt", "DeployFiles.kt", "RuntimeUpdateCheck.kt", "ReleaseClient.kt", "ReleaseVersion.kt", "MirrorChyanClient.kt", "ReleaseUrls.kt", "ArtifactDownloader.kt", "AzurPilotConfigImport.kt", "LogCleaner.kt", "LogTailReader.kt", "android/os/Process.kt")
 }
 kotlin.sourceSets.getByName("test").kotlin.setSrcDirs(listOf("../../../test/core"))
 providers.gradleProperty("contractTest").orNull?.let { name ->

@@ -39,6 +39,7 @@ data class HostConfiguration(
     val vdDpi: Int = 0,
     val vdFps: Float = 0f,
     internal val unlockPin: String = "",
+    val lanAccessEnabled: Boolean = false,
     val keepAliveEnabled: Boolean = false,
     val appLockEnabled: Boolean = false,
     val ocrThreads: Int = 0,
@@ -81,7 +82,8 @@ class HostPreferences(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(1, ivSize + 1)))
         val json = Json.parseToJsonElement(cipher.doFinal(bytes.copyOfRange(ivSize + 1, bytes.size)).toString(Charsets.UTF_8)).jsonObject
-        val releaseSource = json["releaseSource"]?.jsonPrimitive?.contentOrNull?.let(ReleaseSource::valueOf) ?: ReleaseSource.GITHUB
+        val rawSource = json["releaseSource"]?.jsonPrimitive?.contentOrNull
+        val releaseSource = ReleaseSource.GITHUB
         _state.value = HostConfiguration(
             theme = json["theme"]?.jsonPrimitive?.content ?: "system",
             endpoint = json.getValue("endpoint").jsonPrimitive.content,
@@ -94,8 +96,10 @@ class HostPreferences(context: Context) {
                     it.getValue("entry").jsonPrimitive.content, it["password"]?.jsonPrimitive?.contentOrNull)
             } } ?: emptyList(),
             releaseSource = releaseSource,
-            mirrorId = json["mirrorId"]?.jsonPrimitive?.contentOrNull
-                ?: if (releaseSource == ReleaseSource.CNB) ReleaseUrls.CNB else ReleaseUrls.DIRECT,
+            // 旧版本的 CNB 渠道迁移到 Cloudflare CDN。 / Legacy CNB channel migrates to Cloudflare CDN.
+            mirrorId = (json["mirrorId"]?.jsonPrimitive?.contentOrNull
+                ?: if (rawSource == "CNB") ReleaseUrls.CDN else ReleaseUrls.DIRECT)
+                .let { if (it == "cnb") ReleaseUrls.CDN else it },
             customMirror = json["customMirror"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             mirrorChyanEnabled = json["mirrorChyanEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
             mirrorChyanCdk = json["mirrorChyanCdk"]?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -109,6 +113,7 @@ class HostPreferences(context: Context) {
             vdDpi = json["vdDpi"]?.jsonPrimitive?.intOrNull?.takeIf { it == 0 || it in 72..960 } ?: 0,
             vdFps = json["vdFps"]?.jsonPrimitive?.floatOrNull?.takeIf { it.isFinite() && it >= 0f } ?: 0f,
             unlockPin = json["unlockPin"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            lanAccessEnabled = json["lanAccessEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
             keepAliveEnabled = json["keepAliveEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
             appLockEnabled = json["appLockEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
             ocrThreads = (json["ocrThreads"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(0, 16),
@@ -152,6 +157,7 @@ class HostPreferences(context: Context) {
             put("vdWidth", configuration.vdWidth); put("vdHeight", configuration.vdHeight)
             put("vdDpi", configuration.vdDpi); put("vdFps", configuration.vdFps)
             if (configuration.unlockPin.isNotEmpty()) put("unlockPin", configuration.unlockPin)
+            put("lanAccessEnabled", configuration.lanAccessEnabled)
             put("keepAliveEnabled", configuration.keepAliveEnabled)
             put("appLockEnabled", configuration.appLockEnabled)
             put("ocrThreads", configuration.ocrThreads.coerceIn(0, 16))

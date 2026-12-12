@@ -1,27 +1,19 @@
 package com.azurpilot.ghio.core.manage
 
 /**
- * 解析固定 Release 的 GitHub、CNB 与 GHProxy 代理镜像源。
+ * 解析固定 Release 的 GitHub、Cloudflare CDN 与自定义代理前缀。
  *
- * Resolves GitHub, CNB, built-in GHProxy mirrors, and custom mirror prefixes for release downloads
+ * Resolves GitHub, Cloudflare CDN, and custom mirror prefixes for release downloads
  * and guest git hot updates.
  */
 object ReleaseUrls {
     const val BASE = "https://github.com/wess09/AzurPilot-for-Android/releases/download/azurpilot-android-latest/"
     const val INDEX = "${BASE}latest.json"
-    const val CNB_BASE = "https://cnb.cool/azurpilot/AzurPilot-for-Android/-/releases/download/azurpilot-android-latest/"
-    const val CNB = "cnb"
+    const val CDN_BASE = "https://cdn-afa.azurpilot.com/"
+    const val CDN_INDEX = "${CDN_BASE}latest-b2.json"
+    const val CDN = "cdn"
     const val DIRECT = "direct"
     const val CUSTOM = "custom"
-
-    /** 内置常用代理镜像前缀列表。 / Snapshot list of built-in GHProxy mirror prefixes. */
-    val MIRRORS: List<String> = listOf(
-        "https://ghproxy.net/",
-        "https://gh-proxy.com/",
-        "https://ghfast.top/",
-        "https://gh.ddlc.top/",
-        "https://gh-proxy.net/",
-    )
 
     /** 规范化自定义前缀；无效输入回落直连。 / Normalizes custom mirror prefix; invalid drops to direct. */
     fun normalizeCustom(raw: String): String =
@@ -30,34 +22,31 @@ object ReleaseUrls {
             .takeIf { it.startsWith("https://") || it.startsWith("http://") }
             ?: ""
 
-    /** 计算 GitHub 代理前缀；`direct` 与 `cnb` 返回空串，兼容域名简称与完整前缀。 / Computes GitHub proxy prefix (empty for direct/cnb), accepting both short hosts and URL prefixes. */
+    /** 计算 GitHub 代理前缀；`direct` 与 `cdn` 返回空串，兼容域名简称与完整前缀。 / Computes GitHub proxy prefix (empty for direct/cdn), accepting both short hosts and URL prefixes. */
     fun mirrorPrefix(id: String, customRaw: String): String = when (id) {
-        DIRECT, CNB -> ""
+        DIRECT, CDN -> ""
         CUSTOM -> normalizeCustom(customRaw)
-        else -> if (id in MIRRORS) id else MIRRORS.firstOrNull { mirrorLabel(it) == id.trim().trimEnd('/') } ?: ""
+        else -> ""
     }
 
-    /** 返回有效源标识：`cnb`、代理前缀或空串（直连 GitHub）。 / Effective channel identifier. */
+    /** 返回有效源标识：`cdn`、代理前缀或空串（直连 GitHub）。 / Effective channel identifier. */
     fun source(id: String, customRaw: String): String =
-        if (id == CNB) CNB else mirrorPrefix(id, customRaw)
+        if (id == CDN) CDN else mirrorPrefix(id, customRaw)
 
-    fun isReleaseUrl(url: String): Boolean = url.startsWith(BASE) || url.startsWith(CNB_BASE)
+    fun isReleaseUrl(url: String): Boolean = url.startsWith(BASE)
 
     /** 返回 `latest.json` 地址。 / Returns the `latest.json` URL for the selected channel. */
-    fun indexUrl(id: String, customRaw: String): String = selected(INDEX, source(id, customRaw))
+    fun indexUrl(id: String, customRaw: String): String =
+        if (id == CDN) CDN_INDEX else selected(INDEX, source(id, customRaw))
 
     /** 按渠道重写固定发布包或清单 URL。 / Rewrites a fixed release URL for the chosen channel. */
     fun selected(url: String, source: String): String {
         if (!isReleaseUrl(url)) return url
-        val filename = url.removePrefix(BASE).removePrefix(CNB_BASE)
+        val filename = url.removePrefix(BASE)
         return when (source) {
-            CNB -> "$CNB_BASE$filename"
+            CDN -> url // CDN 清单里的地址本就是绝对地址 / CDN manifest URLs are already absolute
             "" -> "$BASE$filename"
             else -> "$source$BASE$filename"
         }
     }
-
-    /** 展示镜像短域名。 / Extracts display host label from mirror prefix URL. */
-    fun mirrorLabel(prefix: String): String =
-        prefix.removePrefix("https://").removePrefix("http://").trimEnd('/')
 }

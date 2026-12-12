@@ -161,10 +161,10 @@ void main() {
           containsAll(['touchDown', 'touchUp']),
         );
 
-        // Mode selector now lives in Management -> '虚拟屏与显示' -> '模式'.
+        // Mode selector now lives in Management -> '控制方式' -> '模式'.
         await _tapNavTab(tester, '管理');
         await tester.pumpAndSettle();
-        await tester.tap(find.text('虚拟屏与显示'));
+        await tester.tap(find.text('控制方式'));
         await tester.pumpAndSettle();
         final modeFinder = find.text('模式');
         await tester.ensureVisible(modeFinder);

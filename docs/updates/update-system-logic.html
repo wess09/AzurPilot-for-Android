@@ -309,6 +309,15 @@
 
 <h3><span class="badge b-host">宿主</span> 3.2 发布清单与下载渠道</h3>
 <div class="card">
+<p><b>分发模型（纯 APK + 合并 Runtime 归档）：</b></p>
+<ul>
+<li>APK 不再内置 Runtime（rootfs）与 OCR 权重：<code>*.mnn</code> 与 <code>rootfs.tar.xz</code> 一律不进包，只保留 <code>assets/ocr/manifest.json</code>、样张与许可。</li>
+<li>OCR 模型与 Runtime <b>合并分发</b>：六个 MNN 权重由 <code>runtime/build/stage-ocr-models.py</code> 放进归档根部 <code>ocr-models/</code>（与 <code>opt/</code> 平级，避开热更 <code>git reset --hard</code>），随 <code>rootfs-&lt;abi&gt;-*.tar.xz</code> 一起发布。</li>
+<li>宿主在安装事务内把 <code>ocr-models/</code> 按 manifest 的 sha256 <b>复制</b>进宿主模型库（<code>noBackupFilesDir/mnn-models/</code>，哈希即文件名，复制即校验）；推理只读宿主自己的副本，不碰会被原子切换/回滚的 Runtime 目录。状态接口带 <code>weights_available</code>，缺模型时错误信息引导安装/更新 Runtime。</li>
+<li>旧版 full APK（模型在 APK 内）兼容：Runtime 归档多出的 <code>ocr-models/</code> 目录无害；<code>latest.json</code> 不再携带 <code>fullApks</code>，历史 full 资产由发布步骤清理。</li>
+</ul>
+</div>
+<div class="card">
 <p><b>渠道解析 <code>ReleaseUrls</code></b>：</p>
 <ul>
 <li>固定 Release 基址：GitHub <code>.../azurpilot-android-latest/</code> 与 CNB <code>cnb.cool/azurpilot/...</code>。</li>
@@ -321,7 +330,7 @@
 <h3><span class="badge b-host">宿主</span> <span class="badge b-dl">网络</span> 3.3 Mirror 酱加速（只加速，不判版本）</h3>
 <div class="card">
 <ul>
-<li>资源标识 <code>MirrorChyanResource</code>：APK 分 <code>AzurPilotAndroidUpdate</code>(arm64/x86_64/universal)，Runtime 分 <code>AzurPilotAndroidRootfs</code>(arm64/x86_64)。</li>
+<li>资源标识 <code>MirrorChyanResource</code>：APK 分 <code>AzurPilotAndroidUpdate</code>(arm64/x86_64/universal)，Runtime 分 <code>AzurPilotAndroidRootfs</code>(arm64/x86_64，归档已含合并分发的 OCR 模型)；内置 Runtime 的 <code>AzurPilotAndroid</code> 资源已停发。</li>
 <li>启用条件：<code>mirrorChyanEnabled &amp;&amp; cdk.isNotEmpty()</code>。<code>resolvedUrl</code> 流程：
 <ol>
 <li>无 CDK 先 <code>fetch(resource, null)</code> 查 latest；若 <code>code!=0</code> 或 <code>matchesVersion</code> 不符 → 返回 null（回落清单）。</li>

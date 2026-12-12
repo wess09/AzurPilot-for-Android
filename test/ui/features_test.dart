@@ -268,7 +268,7 @@ void main() {
     }
     await tester.tap(find.text('管理').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('虚拟屏与显示'));
+    await tester.tap(find.text('控制方式'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('模式'));
     await tester.pumpAndSettle();
@@ -359,7 +359,7 @@ void main() {
     Navigator.of(tester.element(familyLabel)).pop();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('后台与保活'));
+    await tester.tap(find.text('安全与运行'));
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(

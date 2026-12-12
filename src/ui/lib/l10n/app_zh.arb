@@ -97,7 +97,7 @@
   "overviewIdle": "准备就绪",
   "startRunner": "开始任务",
   "stopRunner": "停止任务",
-  "installRuntime": "安装 Runtime",
+  "installRuntime": "安装运行环境",
   "runtimeInstallPageTitle": "安装运行环境",
   "runtimeInstallAbout": "关于运行环境",
   "runtimeInstallPreparing": "正在准备下载…",
@@ -112,7 +112,6 @@
       }
     }
   },
-  "runtimeInstallBundled": "使用安装包内置的运行环境，无需联网下载",
   "runtimeInstallDone": "安装完成",
   "runtimeInstallDoneHint": "运行环境已就绪，正在启动服务。",
   "runtimeInstallFailed": "安装失败",
@@ -125,8 +124,8 @@
   "runtimeReinstall": "重新安装",
   "runtimeReinstallLatest": "下载最新版重装",
   "runtimeReinstalling": "正在重新安装…",
-  "startRuntime": "启动 Runtime",
-  "stopRuntime": "停止 Runtime",
+  "startRuntime": "启动运行环境",
+  "stopRuntime": "停止运行环境",
   "instances": "实例切换",
   "tasksSchedule": "任务计划",
   "runTaskNow": "单次运行",
@@ -158,12 +157,36 @@
   "deploySettings": "AzurPilot 设置",
   "newInstance": "新建实例",
   "deleteInstance": "删除实例",
-  "importConfig": "导入/规整配置",
+  "importConfig": "导入配置",
+  "importInvalidJson": "配置文件无效：请选择有效的 AzurPilot JSON 配置文件",
+  "importDisclaimerTitle": "免责声明",
+  "importDisclaimerBody": "导入配置将自动覆盖当前部分设置，并可能因版本或设备差异导致异常。建议优先在应用内手动配置，确认继续导入吗？",
+  "continueImport": "继续导入",
+  "resetConfig": "重置配置",
+  "resetConfigConfirm": "确定将当前配置恢复为默认设置吗？",
+  "resetConfigDone": "已重置 {count} 项配置",
+  "@resetConfigDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportedConfigFile": "已导出配置文件：{name}",
+  "@exportedConfigFile": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "exportConfig": "导出配置 JSON",
-  "importHint": "粘贴 AzurPilot（含桌面版）导出的 JSON 配置，将自动规整日期、数值区间与 Android 控制器参数。",
+  "importHint": "选择 AzurPilot（含桌面版）导出的 JSON 配置文件（仅支持文件导入，不可手动填写），将自动规整日期、数值区间，并移除手机端不支持的配置。",
+  "importPickFile": "选择配置文件",
+  "importSelectedFile": "已选择文件：{name}",
   "importPatchCurrent": "规整并应用到当前实例",
   "importCreateNamed": "导入为配置方案",
-  "startupRemember": "随 Runtime 自启动",
+  "startupRemember": "随运行环境自启动",
   "statsTitle": "统计与指挥喵",
   "statsSubtitle": "资源曲线、掉落实况、资源流向与指挥喵评分",
   "statsCharts": "资源趋势",
@@ -184,7 +207,7 @@
   "devicePreview": "屏幕画面（支持点击与拖拽滑动）",
   "manageTitle": "管理与诊断",
   "manageSubtitle": "连接、更新渠道、保活、悬浮与诊断工具",
-  "manageUpdates": "Runtime 与应用更新",
+  "manageUpdates": "运行环境与应用更新",
   "manageMirrors": "下载镜像与 Mirror酱",
   "manageKeepalive": "后台保活",
   "manageOverlays": "悬浮控制、边框、息屏与小组件",
@@ -192,7 +215,7 @@
   "manageOcr": "CoreML · MNN 推理引擎",
   "manageLogsStorage": "日志管理与存储诊断",
   "manageLicensesAbout": "开源许可与关于",
-  "testSampleOcr": "实测样本截图 (sample.png)",
+  "testSampleOcr": "测试",
   "ocrHardwareAcceleration": "尝试硬件加速",
   "ocrHardwareAccelerationDesc": "仅设置偏好，实际后端以验证结果为准",
   "ocrActiveBackend": "当前后端",
@@ -246,6 +269,8 @@
   "statusInstalling": "正在安装",
   "statusReady": "已就绪",
   "statusNotRunning": "未运行",
+  "privilegeRequiredChip": "未授权",
+  "privilegeRequiredHint": "未配置 Shizuku 等特权权限，点击前往授权",
   "statusUpdating": "更新中",
   "statusLabel": "状态",
   "tapToPause": "点击右侧按钮暂停任务",
@@ -270,12 +295,14 @@
   "settingsSavedRestart": "设置已保存，重启此 AzurPilot 后生效。",
   "invalidPairInfo": "AP 返回了无效配对信息",
   "invalidPairState": "AP 返回了无效配对状态",
-  "saveApPassword": "保存 AP 访问密码",
-  "apPasswordHint": "AzurPilot 访问密码（留空保持原值）",
+  "saveApPassword": "设置密码",
+  "apPasswordHint": "请输入新密码",
   "passwordSavedRestart": "密码已保存，重启此 AzurPilot 后生效。",
   "cfTunnelReady": "Cloudflare 隧道已就绪",
   "cfDeviceRegistered": "设备已注册，连接时建立 Cloudflare 隧道",
   "cfCurrentState": "当前状态：{state}",
+  "lanAccess": "局域网访问",
+  "lanAccessHint": "允许同一网络的设备使用访问密码打开 WebUI，重启运行环境后生效。",
   "cfRemoteAccess": "Cloudflare 远程访问",
   "refreshStatus": "刷新状态",
   "disableRemote": "关闭远程访问",
@@ -302,7 +329,16 @@
   "embeddedActivated": "内置服务已激活",
   "opFailedRetry": "操作失败，请重试",
   "opFailedCheckAdb": "操作失败，请检查无线调试设置",
-  "embeddedShizukuTitle": "内置 Shizuku",
+  "embeddedShizukuTitle": "权限管理",
+  "privilegeBackendTitle": "特权后端",
+  "startLabel": "启动",
+  "openDeveloperOptions": "打开开发者选项",
+  "oneTapPair": "一键配对",
+  "pcAdbAuthTitle": "电脑 ADB 授权",
+  "copyAdbCommand": "复制",
+  "copiedAdbCommand": "已复制电脑授权指令",
+  "authorizeRoot": "授权 Root",
+  "rootGrantedLabel": "Root 已授权",
   "connectingShort": "正在连接",
   "externalShizukuGranted": "外部 Shizuku 已授权",
   "notActivated": "尚未激活",
@@ -395,8 +431,10 @@
   "settingsLabel": "设置",
   "language": "语言",
   "theme": "主题",
-  "virtualDisplaySection": "虚拟屏与显示",
-  "keepAliveSection": "后台与保活",
+  "virtualDisplaySection": "控制方式",
+  "keepAliveSection": "安全与运行",
+  "extrasSection": "附加内容",
+  "primaryScreen720pHint": "必须将主屏幕分辨率设置为 720P 才可使用主屏模式",
   "updatesMirrorsSection": "软件更新",
   "ocrEngine": "OCR 引擎",
   "others": "其他",
@@ -441,14 +479,15 @@
   "appLockDesc": "退后台或熄屏后需要重新验证",
   "noLockCredentials": "设备未启用锁屏凭据",
   "versionCheck": "版本与检查",
-  "hostVersion": "宿主版本",
+  "hostVersion": "App版本",
   "currentVersion": "当前",
   "upToDate": "已是最新",
   "updateAvailable": "可更新",
   "notChecked": "未检查",
   "checkUpdates": "检查更新",
   "checkingUpdates": "检查中…",
-  "updateRuntime": "更新 Runtime",
+  "updateRuntime": "更新运行环境",
+  "updateNetworkError": "网络连接失败，请检查网络或切换下载源后重试",
   "runtimeUpdatePrompt": "发现新的运行环境，是否立即更新？",
   "installAppUpdate": "安装应用更新 ({version})",
   "updateDialogTitle": "发现新版本",
@@ -572,6 +611,7 @@
   "copiedInstanceJson": "已复制实例 {inst} 的配置 JSON 到剪贴板",
   "sanitizedSavedTo": "已规整并保存到导入目录：{name}",
   "sanitizedApplied": "已规整并应用 {changes} 项改动（{batches} 批）",
+  "sanitizedAppliedWithRemoved": "已规整并应用 {changes} 项改动（{batches} 批），已移除 {removed} 项不支持的配置",
   "importPresetNameHint": "导入方案名称（新建库条目时使用）",
   "otherConfigSection": "其他配置",
   "serviceRemoteSection": "服务与远程",
@@ -615,12 +655,32 @@
       }
     }
   },
+  "@importSelectedFile": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "@sanitizedApplied": {
     "placeholders": {
       "changes": {
         "type": "int"
       },
       "batches": {
+        "type": "int"
+      }
+    }
+  },
+  "@sanitizedAppliedWithRemoved": {
+    "placeholders": {
+      "changes": {
+        "type": "int"
+      },
+      "batches": {
+        "type": "int"
+      },
+      "removed": {
         "type": "int"
       }
     }
@@ -1138,8 +1198,8 @@
   "pointsCount": "{n} 点",
   "nextPageOf": "下一页 ({pos}/{total})",
   "scorePointsNum": "{score} 分",
-  "rollbackRuntime": "切换到上一版 Runtime",
+  "rollbackRuntime": "切换到上一版运行环境",
   "rollbackRuntimePrompt": "将暂停任务并切换运行环境；实例配置会保留。是否继续？",
-  "noPreviousRuntime": "没有可用的上一版 Runtime",
+  "noPreviousRuntime": "没有可用的上一版运行环境",
   "enterFraction": "请输入 0 到 1 之间的小数"
 }

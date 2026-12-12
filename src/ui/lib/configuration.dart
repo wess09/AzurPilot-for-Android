@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:prism_ui/icons/icons.dart' show GlyphIcon, Glyphs;
@@ -16,6 +18,98 @@ import 'l10n.dart';
 import 'widgets.dart' show copyTextToClipboard, showEditorDialog;
 import 'press_buttons.dart';
 
+// Mobile lists mount a row at a time. The two-column layout keeps the
+// same grouping and column order, including empty sections during search.
+class _SearchSection extends StatelessWidget {
+  const _SearchSection({
+    super.key,
+    required this.query,
+    required this.rows,
+  });
+
+  final ValueNotifier<String> query;
+  final List<Widget> Function(String) rows;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(
+    valueListenable: query,
+    builder: (_, text, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rows(text),
+    ),
+  );
+}
+
+_SearchSection _searchSection<T>({
+  Key? key,
+  required ValueNotifier<String> query,
+  required String title,
+  required List<T> items,
+  required String Function(T) id,
+  required String Function(T) label,
+  required Widget Function(BuildContext, T) buildRow,
+}) {
+  late final index = [
+    for (final item in items)
+      (id(item).toLowerCase(), label(item).toLowerCase()),
+  ];
+  List<T>? previous;
+  List<Widget> cached = const [];
+  return _SearchSection(
+    key: key,
+    query: query,
+    rows: (text) {
+      final matches = text.isEmpty
+          ? items
+          : [
+              for (var i = 0; i < items.length; i++)
+                if (index[i].$1.contains(text) || index[i].$2.contains(text))
+                  items[i],
+            ];
+      if (listEquals(previous, matches)) return cached;
+      previous = matches;
+      return cached = [
+        if (matches.isNotEmpty) p.ListHeader(title: title),
+        for (var i = 0; i < matches.length; i++)
+          p.ItemPositionProvider(
+            key: ValueKey((key, id(matches[i]))),
+            position: p.ItemPosition.get(i, matches.length),
+            child: Builder(builder: (context) => buildRow(context, matches[i])),
+          ),
+      ];
+    },
+  );
+}
+
+Widget _configList(
+  EdgeInsetsGeometry padding,
+  ValueNotifier<String> query,
+  List<Widget> sections,
+) {
+  List<Widget>? previous;
+  Widget? list;
+  return ValueListenableBuilder<String>(
+    valueListenable: query,
+    builder: (_, text, _) {
+      final children = <Widget>[
+        for (final section in sections)
+          if (section is _SearchSection) ...section.rows(text) else section,
+      ];
+      if (!listEquals(previous, children)) {
+        previous = children;
+        list = ListView(
+          padding: padding,
+          // Keep a small lookahead without mounting several extra controls
+          // in the first frame of the route transition.
+          scrollCacheExtent: const ScrollCacheExtent.pixels(80),
+          children: children,
+        );
+      }
+      return list!;
+    },
+  );
+}
+
 /// 配置页：采用 FlClash 原生 `Scaffold` / `generateSection` / `ListItem` 设置架构。
 /// Configuration view styled identically to FlClash settings sections and subpages.
 class Configuration extends StatefulWidget {
@@ -30,7 +124,8 @@ class _ConfigurationState extends State<Configuration> {
   Map<String, dynamic>? schema, configuration, settings, startup;
   String? identity, error, feedback;
   bool loading = false, saving = false;
-  String search = '';
+  bool savingStartup = false;
+  final _query = ValueNotifier<String>('');
   int generation = 0;
   // 保持 AppBarSearchState 引用稳定，避免 build 重建触发 ScaffoldBar 同步刷新。
   late final fl.AppBarSearchState _searchState;
@@ -46,8 +141,7 @@ class _ConfigurationState extends State<Configuration> {
   };
 
   void _handleSearch(String value) {
-    if (!mounted || search == value) return;
-    setState(() => search = value);
+    if (mounted) _query.value = value.trim().toLowerCase();
   }
 
   @override
@@ -61,6 +155,7 @@ class _ConfigurationState extends State<Configuration> {
   @override
   void dispose() {
     host.removeListener(changed);
+    _query.dispose();
     generation++;
     super.dispose();
   }
@@ -96,11 +191,12 @@ class _ConfigurationState extends State<Configuration> {
       setState(() {
         configuration = host.configCache[next];
         settings = null;
+        savingStartup = false;
         startup = host.startupCache[next];
         schema = host.schemaCache[schemaKey];
         feedback = null;
         // 目标切换会把 searchState 置空并收起搜索栏，同步清空本地过滤词避免新配置仍被旧词过滤。
-        if (previousIdentity != null) search = '';
+        if (previousIdentity != null) _query.value = '';
       });
     }
     if (host.connected) unawaited(load());
@@ -125,13 +221,17 @@ class _ConfigurationState extends State<Configuration> {
         );
         final schemaFuture = cachedSchema != null
             ? Future<dynamic>.value(cachedSchema)
-            : host.api('schema.get', {'language': apiLang});
+            : host.fetchSchema(schemaKey, apiLang);
+        Object? startupError;
         final result = await Future.wait([
           schemaFuture,
           host.api('config.get', {'instance': host.state['instance']}),
           host
               .api('startup.get', {'instance': host.state['instance']})
-              .catchError((_) => null),
+              .catchError((Object failure) {
+                startupError = failure;
+                return null;
+              }),
         ]);
         final nextSchema = requireDataMap(result[0]);
         final nextConfiguration = requireDataMap(result[1]);
@@ -148,6 +248,7 @@ class _ConfigurationState extends State<Configuration> {
             schema = nextSchema;
             configuration = nextConfiguration;
             startup = nextStartup;
+            if (startupError != null) error = '$startupError';
           });
         }
       }
@@ -196,8 +297,9 @@ class _ConfigurationState extends State<Configuration> {
     return _stripPackageSuffix(key);
   }
 
+  static final _packageSuffix = RegExp(r'\s+com\.[a-zA-Z0-9_.]+$');
   static String _stripPackageSuffix(String text) =>
-      text.replaceAll(RegExp(r'\s+com\.[a-zA-Z0-9_.]+$'), '');
+      text.replaceAll(_packageSuffix, '');
 
   Future<void> create() async {
     final value = await p.showFloatingDialog<String>(
@@ -252,115 +354,303 @@ class _ConfigurationState extends State<Configuration> {
     if (inst == null) return;
     try {
       final exported = await host.api('config.export', {'instance': inst});
-      await copyTextToClipboard(
-        const JsonEncoder.withIndent('  ').convert(exported),
+      final jsonText = const JsonEncoder.withIndent('  ').convert(exported);
+      final fileName = '$inst.json';
+      final saved = await host.exportConfigFile(
+        fileName: fileName,
+        content: jsonText,
       );
-      if (mounted) setState(() => feedback = AppLocalizations.of(context).copiedInstanceJson('$inst'));
+      if (saved && mounted) {
+        setState(
+          () => feedback = AppLocalizations.of(context).exportedConfigFile(fileName),
+        );
+      }
+    } catch (failure) {
+      if (mounted) setState(() => error = '$failure');
+    }
+  }
+
+  Future<void> resetCurrentConfig(AppLocalizations l10n) async {
+    final inst = host.state['instance'];
+    if (inst == null) return;
+    final confirmed = await showEditorDialog<bool>(
+      context: context,
+      child: p.AlertDialog(
+        title: l10n.resetConfig,
+        child: Text(l10n.resetConfigConfirm),
+        actions: [
+          AppTextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          AppTextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.confirm),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final res = await host.call('resetConfig', {
+        'instance': inst,
+        'language': L10n.upstreamApiLanguage(host.state['language'] as String?),
+      });
+      await load();
+      if (!mounted) return;
+      final count = dataNumber(res['resetChanges']).toInt();
+      setState(() => feedback = AppLocalizations.of(context).resetConfigDone(count));
     } catch (failure) {
       if (mounted) setState(() => error = '$failure');
     }
   }
 
   Future<void> openImportSanitize(AppLocalizations l10n) async {
-    final content = TextEditingController();
-    final name = TextEditingController(
-      text: '${host.state['instance'] ?? 'imported'}_copy',
+    final disclaimerAccepted = await showEditorDialog<bool>(
+      context: context,
+      child: p.AlertDialog(
+        title: l10n.importDisclaimerTitle,
+        child: Text(l10n.importDisclaimerBody),
+        actions: [
+          AppTextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          AppTextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.continueImport),
+          ),
+        ],
+      ),
     );
+    if (disclaimerAccepted != true || !mounted) return;
+
+    String formatError(Object err) =>
+        err is PlatformException ? (err.message ?? l10n.importInvalidJson) : '$err';
+
+    bool isValidAzurPilotConfig(String fileName, String content) {
+      if (!fileName.toLowerCase().endsWith('.json')) return false;
+      try {
+        final decoded = jsonDecode(content);
+        if (decoded is! Map || decoded.isEmpty) return false;
+        // AzurPilot / ALAS 配置为三层结构：Task -> Group -> Arg。
+        return decoded.values.any(
+          (task) =>
+              task is Map &&
+              task.values.any((group) => group is Map && group.isNotEmpty),
+        );
+      } catch (_) {
+        return false;
+      }
+    }
+
+    final defaultPresetName = '${host.state['instance'] ?? 'imported'}_copy';
+    final name = TextEditingController(text: defaultPresetName);
+    String? selectedFileName;
+    String? pickedFileContent;
     String? modalResult;
     String? modalError;
+    bool busy = false;
     await showEditorDialog<void>(
       context: context,
       child: StatefulBuilder(
-        builder: (context, setLocal) => p.AlertDialog(
-          title: l10n.importConfig,
-          actions: [
-            AppTextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(l10n.close),
-            ),
-            if (!host.local)
+        builder: (context, setLocal) {
+          final cs = p.Theme.of(context).colorScheme;
+          // 仅允许通过 JSON 文件导入，不提供手动粘贴/填写。
+          final effectiveContent = pickedFileContent ?? '';
+          final hasContent = effectiveContent.trim().isNotEmpty;
+          return p.AlertDialog(
+            title: l10n.importConfig,
+            actions: [
               AppTextButton(
-                onPressed: () async {
-                  try {
-                    await host.call('importSanitizedConfig', {
-                      'name': name.text.trim(),
-                      'content': content.text,
-                    });
-                    if (!context.mounted) return;
-                    setLocal(() {
-                      modalError = null;
-                      modalResult = AppLocalizations.of(context).sanitizedSavedTo(name.text.trim());
-                    });
-                  } catch (e) {
-                    if (!context.mounted) return;
-                    setLocal(() => modalError = '$e');
-                  }
-                },
-                child: Text(l10n.importCreateNamed),
+                onPressed: busy ? null : () => Navigator.of(context).pop(),
+                child: Text(l10n.close),
               ),
-            if (host.state['instance'] != null)
-              AppTextButton(
-                onPressed: () async {
-                  try {
-                    final res = await host.call('patchSanitizedConfig', {
-                      'instance': host.state['instance'],
-                      'content': content.text,
-                    });
-                    if (!context.mounted) return;
-                    setLocal(() {
-                      modalError = null;
-                      modalResult =
-                          AppLocalizations.of(context).sanitizedApplied(dataNumber(res['appliedChanges']).toInt(), dataNumber(res['batches']).toInt());
-                    });
-                    await load();
-                  } catch (e) {
-                    if (!context.mounted) return;
-                    setLocal(() => modalError = '$e');
-                  }
-                },
-                child: Text(l10n.importPatchCurrent),
-              ),
-          ],
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(l10n.importHint),
-              const SizedBox(height: 10),
-              p.TextField(
-                controller: content,
-                minLines: 4,
-                maxLines: 7,
-                decoration: const p.InputDecoration(
-                  hintText: '{ "Alas": { ... } }',
+              if (!host.local)
+                AppTextButton(
+                  onPressed: busy || !hasContent
+                      ? null
+                      : () async {
+                          setLocal(() {
+                            busy = true;
+                            modalError = null;
+                            modalResult = null;
+                          });
+                          try {
+                            await host.call('importSanitizedConfig', {
+                              'name': name.text.trim(),
+                              'content': effectiveContent,
+                            });
+                            if (!context.mounted) return;
+                            setLocal(() {
+                              modalError = null;
+                              modalResult = AppLocalizations.of(context)
+                                  .sanitizedSavedTo(name.text.trim());
+                            });
+                          } catch (e) {
+                            if (!context.mounted) return;
+                            setLocal(() => modalError = formatError(e));
+                          } finally {
+                            if (context.mounted) setLocal(() => busy = false);
+                          }
+                        },
+                  child: Text(l10n.importCreateNamed),
                 ),
-              ),
-              const SizedBox(height: 10),
-              p.TextField(
-                controller: name,
-                decoration: p.InputDecoration(
-                  hintText: AppLocalizations.of(context).importPresetNameHint,
+              if (host.state['instance'] != null)
+                AppTextButton(
+                  onPressed: busy || !hasContent
+                      ? null
+                      : () async {
+                          setLocal(() {
+                            busy = true;
+                            modalError = null;
+                            modalResult = null;
+                          });
+                          try {
+                            final res = await host.call('patchSanitizedConfig', {
+                              'instance': host.state['instance'],
+                              'content': effectiveContent,
+                            });
+                            if (!context.mounted) return;
+                            final changes =
+                                dataNumber(res['appliedChanges']).toInt();
+                            final batches = dataNumber(res['batches']).toInt();
+                            final removed =
+                                dataNumber(res['removedUnsupported']).toInt();
+                            final l10nNow = AppLocalizations.of(context);
+                            setLocal(() {
+                              modalError = null;
+                              modalResult = removed > 0
+                                  ? l10nNow.sanitizedAppliedWithRemoved(
+                                      changes,
+                                      batches,
+                                      removed,
+                                    )
+                                  : l10nNow.sanitizedApplied(changes, batches);
+                            });
+                            await load();
+                          } catch (e) {
+                            if (!context.mounted) return;
+                            setLocal(() => modalError = formatError(e));
+                          } finally {
+                            if (context.mounted) setLocal(() => busy = false);
+                          }
+                        },
+                  child: Text(l10n.importPatchCurrent),
                 ),
-              ),
-              if (modalError != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  modalError!,
-                  style: TextStyle(
-                    color: p.Theme.of(context).colorScheme.error,
+            ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppFilledButton(
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          try {
+                            final picked = await host.pickConfigFile();
+                            if (picked == null || !context.mounted) return;
+                            if (!isValidAzurPilotConfig(picked.name, picked.content)) {
+                              setLocal(() {
+                                selectedFileName = null;
+                                pickedFileContent = null;
+                                modalResult = null;
+                                modalError = AppLocalizations.of(context).importInvalidJson;
+                              });
+                              return;
+                            }
+                            setLocal(() {
+                              selectedFileName = picked.name;
+                              pickedFileContent = picked.content;
+                              modalError = null;
+                              modalResult = null;
+                              if (!host.local) {
+                                final stem = picked.name
+                                    .replaceFirst(
+                                      RegExp(r'\.json$', caseSensitive: false),
+                                      '',
+                                    )
+                                    .trim();
+                                if (stem.isNotEmpty) name.text = stem;
+                              }
+                            });
+                          } catch (e) {
+                            if (!context.mounted) return;
+                            setLocal(() => modalError = formatError(e));
+                          }
+                        },
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.upload_file, size: 18),
+                      const SizedBox(width: 6),
+                      Text(l10n.importPickFile),
+                    ],
                   ),
                 ),
+                if (selectedFileName != null && pickedFileContent != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.description_outlined,
+                          size: 18,
+                          color: cs.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            l10n.importSelectedFile(selectedFileName!),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: cs.onSurface,
+                            ),
+                          ),
+                        ),
+                        AppIconButton(
+                          onPressed: busy
+                              ? null
+                              : () => setLocal(() {
+                                    selectedFileName = null;
+                                    pickedFileContent = null;
+                                  }),
+                          icon: const Icon(Icons.close_rounded, size: 16),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (modalError != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    modalError!,
+                    style: TextStyle(color: cs.error),
+                  ),
+                ],
+                if (modalResult != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    modalResult!,
+                    style: TextStyle(color: cs.primary),
+                  ),
+                ],
               ],
-              if (modalResult != null) ...[
-                const SizedBox(height: 8),
-                Text(modalResult!),
-              ],
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
-    content.dispose();
     name.dispose();
   }
 
@@ -404,6 +694,35 @@ class _ConfigurationState extends State<Configuration> {
     return (sections: sections, toolTasks: toolTasks);
   }
 
+  Future<void> _setStartup(bool enabled) async {
+    if (savingStartup || !host.connected) return;
+    final key = identity!;
+    final instance = host.state['instance'];
+    final failure = AppLocalizations.of(context).opFailedRetry;
+    setState(() {
+      savingStartup = true;
+      error = null;
+    });
+    try {
+      await host.api('startup.set', {'instance': instance, 'enabled': enabled});
+      if (!mounted || identity != key) return;
+      final saved = requireDataMap(
+        await host.api('startup.get', {'instance': instance}),
+      );
+      if (!mounted || identity != key) return;
+      if (saved['enabled'] is! bool) throw FormatException(failure);
+      host.startupCache[key] = saved;
+      setState(() {
+        startup = saved;
+        if (saved['enabled'] != enabled) error = failure;
+      });
+    } catch (e) {
+      if (mounted && identity == key) setState(() => error = '$e');
+    } finally {
+      if (mounted && identity == key) setState(() => savingStartup = false);
+    }
+  }
+
   Widget _buildServiceSection(AppLocalizations l10n) {
     return p.generateSection(
       title: AppLocalizations.of(context).serviceRemoteSection,
@@ -412,27 +731,7 @@ class _ConfigurationState extends State<Configuration> {
           fl.ListItem.toggle(
             title: Text(l10n.startupRemember),
             value: startup?['enabled'] == true,
-            onChanged: (enabled) async {
-              final prev = startup?['enabled'];
-              final nextStartup = <String, dynamic>{...?startup, 'enabled': enabled};
-              setState(() => startup = nextStartup);
-              if (identity != null) host.startupCache[identity!] = nextStartup;
-              try {
-                await host.api('startup.set', {
-                  'instance': host.state['instance'],
-                  'enabled': enabled,
-                });
-              } catch (e) {
-                if (mounted) {
-                  final rollback = <String, dynamic>{...?startup, 'enabled': prev};
-                  if (identity != null) host.startupCache[identity!] = rollback;
-                  setState(() {
-                    startup = rollback;
-                    error = '$e';
-                  });
-                }
-              }
-            },
+            onChanged: savingStartup || loading ? null : _setStartup,
           ),
         fl.ListItem.open(
           title: Text(AppLocalizations.of(context).deploySettings),
@@ -450,25 +749,22 @@ class _ConfigurationState extends State<Configuration> {
         final pagePadding = fl.pageListPadding(context);
         final wide = constraints.maxWidth >= 600;
         if (!wide) {
-          return ListView(
-            padding: pagePadding,
-            children: [
-              if (feedback != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(feedback!),
+          return _configList(pagePadding, _query, [
+            if (feedback != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(feedback!),
+              ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: p.SelectableText(
+                  error!,
+                  style: TextStyle(color: cs.error),
                 ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: p.SelectableText(
-                    error!,
-                    style: TextStyle(color: cs.error),
-                  ),
-                ),
-              ...sections,
-            ],
-          );
+              ),
+            ...sections,
+          ]);
         }
         final left = <Widget>[];
         final right = <Widget>[];
@@ -528,7 +824,6 @@ class _ConfigurationState extends State<Configuration> {
     final cs = p.Theme.of(context).colorScheme;
     final colors = DashColors.of(context);
     final values = dataMap(configuration?['values']);
-    final query = search.trim().toLowerCase();
     final built = _buildSections(values);
     final sections = built.sections;
     final toolTasks = built.toolTasks;
@@ -543,6 +838,11 @@ class _ConfigurationState extends State<Configuration> {
           p.PopupMenuItem(
             label: l10n.exportConfig,
             onPressed: () => unawaited(exportConfig()),
+          ),
+          p.PopupMenuItem(
+            label: l10n.resetConfig,
+            danger: true,
+            onPressed: () => unawaited(resetCurrentConfig(l10n)),
           ),
         ],
         if (!host.local) ...[
@@ -604,71 +904,62 @@ class _ConfigurationState extends State<Configuration> {
       final sectionWidgets = <Widget>[
         _buildServiceSection(l10n),
         for (final section in sections)
-          Builder(
+          _searchSection<String>(
             key: ValueKey('section_${section.title}'),
-            builder: (_) {
-              final filtered = [
-                for (final tk in section.tasks)
-                  if (query.isEmpty ||
-                      label('Task', tk, tk).toLowerCase().contains(query) ||
-                      tk.toLowerCase().contains(query))
-                    tk,
-              ];
-              if (filtered.isEmpty) return const SizedBox.shrink();
-              return p.generateSection(
-                title: section.title,
-                items: [
-                  for (final tk in filtered)
-                    Builder(
-                      key: ValueKey('task_$tk'),
-                      builder: (_) {
-                        final taskMap = dataMap(values[tk]);
-                        final sched = dataMap(taskMap['Scheduler']);
-                        final enabled = sched['Enable'] == true;
-                        return fl.ListItem.open(
-                          key: ValueKey('task_open_$tk'),
-                          title: Text(label('Task', tk, tk)),
-                          subtitle: tk == 'FleetInfo'
-                              ? Text(AppLocalizations.of(context).viewFleetsHint)
-                              : sched.isNotEmpty
-                              ? Text(
-                                  enabled ? AppLocalizations.of(context).enabledLabel : AppLocalizations.of(context).disabledLabel,
-                                  style: TextStyle(
-                                    color: enabled
-                                        ? colors.ok
-                                        : cs.onSurfaceVariant,
-                                  ),
-                                )
-                              : null,
-                          builder: (_) => tk == 'FleetInfo'
-                              ? FleetInfoSubPage(
-                                  host: host,
-                                  title: label('Task', tk, tk),
-                                  initialConfiguration: loadedConfig,
-                                )
-                              : _TaskSubPage(
-                                  host: host,
-                                  taskKey: tk,
-                                  title: label('Task', tk, tk),
-                                  isTool: toolTasks.contains(tk),
-                                  initialConfiguration: loadedConfig,
-                                  schema: schema,
-                                  labelOf: label,
-                                  helpOf: helpOf,
-                                  optionLabelOf: optionLabel,
-                                  onConfigurationUpdated: (updated) {
-                                    final key =
-                                        '${host.state['target']}/${updated['instance'] ?? host.state['instance']}';
-                                    host.configCache[key] = updated;
-                                    if (mounted && identity == key) {
-                                      setState(() => configuration = updated);
-                                    }
-                                  },
-                                ),
-                        );
-                      },
-                    ),
-                ],
+            query: _query,
+            items: section.tasks,
+            id: (tk) => tk,
+            label: (tk) => label('Task', tk, tk),
+            title: section.title,
+            buildRow: (context, tk) {
+              final taskMap = values[tk];
+              final sched = taskMap is Map
+                  ? dataMap(taskMap['Scheduler'])
+                  : const {};
+              final enabled = sched['Enable'] == true;
+              return fl.ListItem.open(
+                key: ValueKey('task_open_$tk'),
+                title: Text(label('Task', tk, tk)),
+                subtitle: tk == 'FleetInfo'
+                    ? Text(AppLocalizations.of(context).viewFleetsHint)
+                    : sched.isNotEmpty
+                    ? Text(
+                        enabled ? l10n.enabledLabel : l10n.disabledLabel,
+                        style: TextStyle(
+                          color: enabled
+                              ? colors.ok
+                              : cs.onSurfaceVariant,
+                        ),
+                      )
+                    : null,
+                builder: (_) => tk == 'FleetInfo'
+                    ? FleetInfoSubPage(
+                        host: host,
+                        title: label('Task', tk, tk),
+                        initialConfiguration: configuration ?? loadedConfig,
+                      )
+                    : _TaskSubPage(
+                        host: host,
+                        taskKey: tk,
+                        title: label('Task', tk, tk),
+                        isTool: toolTasks.contains(tk),
+                        initialConfiguration: configuration ?? loadedConfig,
+                        schema: schema,
+                        labelOf: label,
+                        helpOf: helpOf,
+                        optionLabelOf: optionLabel,
+                        onConfigurationUpdated: (updated, refreshRow) {
+                          final key =
+                              '${host.state['target']}/${updated['instance'] ?? host.state['instance']}';
+                          host.configCache[key] = updated;
+                          if (mounted && identity == key) {
+                            // Only the scheduler switch changes the task row.
+                            // Other edits just update the next route's snapshot.
+                            configuration = updated;
+                            if (refreshRow) setState(() {});
+                          }
+                        },
+                      ),
               );
             },
           ),
@@ -710,7 +1001,8 @@ class _TaskSubPage extends StatefulWidget {
   final String Function(String group, String field) helpOf;
   final String Function(String group, String field, dynamic rawOption)
   optionLabelOf;
-  final void Function(Map<String, dynamic> updated)? onConfigurationUpdated;
+  final void Function(Map<String, dynamic> updated, bool refreshRow)?
+      onConfigurationUpdated;
 
   @override
   State<_TaskSubPage> createState() => _TaskSubPageState();
@@ -718,34 +1010,30 @@ class _TaskSubPage extends StatefulWidget {
 
 class _TaskSubPageState extends State<_TaskSubPage> {
   late final target = widget.host.state['target'];
-  // 深拷贝一份，避免与父页面重载后的配置对象互相篡改。
-  late Map<String, dynamic> configuration = _deepCopy(
-    widget.initialConfiguration,
-  );
-
-  static Map<String, dynamic> _deepCopy(Map<String, dynamic> source) {
-    try {
-      return Map<String, dynamic>.from(jsonDecode(jsonEncode(source)) as Map);
-    } catch (_) {
-      return Map<String, dynamic>.from(source);
-    }
-  }
+  // Edits replace the path to the field, so opening a task only needs
+  // a reference to the current snapshot.
+  late Map<String, dynamic> configuration = widget.initialConfiguration;
 
   bool saving = false;
-  String search = '';
+  final _query = ValueNotifier<String>('');
   String? error;
   // 保持 AppBarSearchState 引用稳定，避免子页重建引发顶栏操作重复挂载。
   late final fl.AppBarSearchState _searchState;
 
   void _handleSearch(String value) {
-    if (!mounted || search == value) return;
-    setState(() => search = value);
+    if (mounted) _query.value = value.trim().toLowerCase();
   }
 
   @override
   void initState() {
     super.initState();
     _searchState = fl.AppBarSearchState(onSearch: _handleSearch);
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
   }
 
   Future<void> _saveField(
@@ -759,19 +1047,15 @@ class _TaskSubPageState extends State<_TaskSubPage> {
         widget.host.state['target'] != target) {
       return;
     }
-    setState(() => saving = true);
     final path = '${widget.taskKey}.$groupKey.$fieldKey';
-    final prevValues = configuration['values'];
-    final taskMap = prevValues is Map ? prevValues[widget.taskKey] : null;
-    final groupMap = taskMap is Map ? taskMap[groupKey] : null;
-    final previousValue = groupMap is Map ? groupMap[fieldKey] : null;
-
-    if (groupMap is Map) {
-      setState(() {
-        groupMap[fieldKey] = value;
-        error = null;
-      });
-    }
+    final previous = configuration;
+    setState(() {
+      saving = true;
+      error = null;
+      configuration = withConfigField(
+        previous, widget.taskKey, groupKey, fieldKey, value,
+      );
+    });
     try {
       final res = requireDataMap(
         await widget.host.call('api', {
@@ -793,13 +1077,16 @@ class _TaskSubPageState extends State<_TaskSubPage> {
       }
       if (widget.host.state['target'] == target) {
         configuration['revision'] = res['revision'];
-        widget.onConfigurationUpdated?.call(_deepCopy(configuration));
+        widget.onConfigurationUpdated?.call(
+          configuration,
+          groupKey == 'Scheduler' && fieldKey == 'Enable',
+        );
       }
     } catch (e) {
       // 调用方均为 unawaited，失败只回滚并展示错误，不再向上抛出未处理异常。
       if (mounted) {
         setState(() {
-          if (groupMap is Map) groupMap[fieldKey] = previousValue;
+          configuration = previous;
           error = '$e';
         });
       }
@@ -811,12 +1098,11 @@ class _TaskSubPageState extends State<_TaskSubPage> {
   @override
   Widget build(BuildContext context) {
     final cs = p.Theme.of(context).colorScheme;
-    final values = dataMap(configuration['values']);
-    final groups = dataMap(values[widget.taskKey]);
-    final definitions = dataMap(
-      dataMap(widget.schema?['args'])[widget.taskKey],
-    );
-    final query = search.trim().toLowerCase();
+    final values = configuration['values'];
+    final groups = dataMap(values is Map ? values[widget.taskKey] : null);
+    final args = widget.schema?['args'];
+    final definitions = args is Map ? args[widget.taskKey] : null;
+    final options = configuration['options'];
 
     final taskHelp = widget.helpOf('Task', widget.taskKey);
 
@@ -853,6 +1139,50 @@ class _TaskSubPageState extends State<_TaskSubPage> {
       } catch (e) {
         if (mounted) setState(() => error = '$e');
       }
+    }
+
+    Widget fieldSection(String groupKey, Map group) {
+      final fields = definitions is Map ? definitions[groupKey] : null;
+      Map<String, dynamic> metadata(Object? key) {
+        final def = fields is Map ? fields[key] : null;
+        return def is Map<String, dynamic> ? def : dataMap(def);
+      }
+
+      final candidates = group.entries.where((f) {
+        if (widget.host.local &&
+            groupKey == 'Emulator' &&
+            _ConfigurationState._hiddenLocalEmulatorFields.contains(
+              '${f.key}',
+            )) {
+          return false;
+        }
+        return metadata('${f.key}')['display'] != 'hide';
+      }).toList();
+      return _searchSection(
+        key: ValueKey(groupKey),
+        title: widget.labelOf(groupKey, '_info', groupKey),
+        query: _query,
+        items: candidates,
+        id: (field) => '${field.key}',
+        label: (field) => widget.labelOf(groupKey, '${field.key}'),
+        buildRow: (context, field) => _buildSettingListItem(
+          context: context,
+          taskKey: widget.taskKey,
+          groupKey: groupKey,
+          fieldKey: '${field.key}',
+          label: widget.labelOf(groupKey, '${field.key}'),
+          taskLabelOf: (tk) => widget.labelOf('Task', tk, tk),
+          metadata: metadata(field.key),
+          value: field.value,
+          options: options is Map
+              ? options['${widget.taskKey}.$groupKey.${field.key}']
+              : null,
+          optionLabel: (opt) =>
+              widget.optionLabelOf(groupKey, '${field.key}', opt),
+          disabled: saving,
+          save: (val) => _saveField(groupKey, '${field.key}', val),
+        ),
+      );
     }
 
     final groupSections = <Widget>[
@@ -896,54 +1226,7 @@ class _TaskSubPageState extends State<_TaskSubPage> {
                 _ConfigurationState._hiddenLocalGroups.contains(
                   '${group.key}',
                 )))
-          Builder(
-            builder: (context) {
-              final groupKey = '${group.key}';
-              final visibleFields = (group.value as Map).entries.where((f) {
-                final fieldKey = '${f.key}';
-                if (widget.host.local &&
-                    groupKey == 'Emulator' &&
-                    _ConfigurationState._hiddenLocalEmulatorFields.contains(
-                      fieldKey,
-                    )) {
-                  return false;
-                }
-                final def = dataMap(dataMap(definitions[groupKey])[fieldKey]);
-                if (def['display'] == 'hide') return false;
-                if (query.isEmpty) return true;
-                final title = widget.labelOf(groupKey, fieldKey).toLowerCase();
-                return title.contains(query) ||
-                    fieldKey.toLowerCase().contains(query);
-              }).toList();
-              if (visibleFields.isEmpty) return const SizedBox.shrink();
-              return p.generateSection(
-                title: widget.labelOf(groupKey, '_info', groupKey),
-                items: [
-                  for (final field in visibleFields)
-                    _buildSettingListItem(
-                      context: context,
-                      taskKey: widget.taskKey,
-                      groupKey: groupKey,
-                      fieldKey: '${field.key}',
-                      label: widget.labelOf(groupKey, '${field.key}'),
-                      helpText: widget.helpOf(groupKey, '${field.key}'),
-                      taskLabelOf: (tk) => widget.labelOf('Task', tk, tk),
-                      metadata: dataMap(
-                        dataMap(definitions[groupKey])[field.key],
-                      ),
-                      value: field.value,
-                      options: dataMap(
-                        configuration['options'],
-                      )['${widget.taskKey}.$groupKey.${field.key}'],
-                      optionLabel: (opt) =>
-                          widget.optionLabelOf(groupKey, '${field.key}', opt),
-                      disabled: saving,
-                      save: (val) => _saveField(groupKey, '${field.key}', val),
-                    ),
-                ],
-              );
-            },
-          ),
+          fieldSection(group.key, group.value as Map),
     ];
 
     return fl.Scaffold(
@@ -954,7 +1237,7 @@ class _TaskSubPageState extends State<_TaskSubPage> {
         builder: (context, constraints) {
           final pagePadding = fl.pageListPadding(context);
           if (constraints.maxWidth < 600) {
-            return ListView(padding: pagePadding, children: groupSections);
+            return _configList(pagePadding, _query, groupSections);
           }
           final left = <Widget>[];
           final right = <Widget>[];
@@ -1015,8 +1298,8 @@ class _DeploySettingsSubPageState extends State<_DeploySettingsSubPage> {
     unawaited(_load());
   }
 
-  Future<void> _load() async {
-    if (!mounted || widget.host.state['target'] != target) return;
+  Future<Map<String, dynamic>?> _load() async {
+    if (!mounted || widget.host.state['target'] != target) return null;
     setState(() {
       loading = true;
       error = null;
@@ -1026,12 +1309,14 @@ class _DeploySettingsSubPageState extends State<_DeploySettingsSubPage> {
       final next = requireDataMap(result);
       if (mounted && widget.host.state['target'] == target) {
         setState(() => settings = next);
+        return next;
       }
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     } finally {
       if (mounted) setState(() => loading = false);
     }
+    return null;
   }
 
   Future<void> _save(String path, dynamic value) async {
@@ -1076,10 +1361,17 @@ class _DeploySettingsSubPageState extends State<_DeploySettingsSubPage> {
                     groupKey: '${group['key'] ?? ''}',
                     fieldKey: '${field['key']}',
                     label: '${field['label'] ?? field['key']}',
-                    helpText: stripHtmlHelp('${field['help'] ?? ''}'),
                     taskLabelOf: (tk) => tk,
                     value: field['value'],
-                    metadata: field,
+                    metadata: {
+                      ...field,
+                      if (widget.host.state['local'] == true &&
+                          const {
+                            'Repository', 'Branch', 'UseMirrorChyan', 'MirrorChyanCdk',
+                            'EnableReload', 'WebuiHost', 'WebuiSSLKey', 'WebuiSSLCert',
+                          }.contains(field['key']))
+                        'readonly': true,
+                    },
                     disabled: saving || loading,
                     save: (val) => _save('${field['key']}', val),
                   ),
@@ -1097,30 +1389,11 @@ class _DeploySettingsSubPageState extends State<_DeploySettingsSubPage> {
   }
 }
 
-bool _isFilterField(
-  String fieldKey,
-  Map<String, dynamic> metadata,
-  dynamic value,
-) {
-  final type = '${metadata['type'] ?? ''}'.toLowerCase();
-  final mode = '${metadata['mode'] ?? ''}'.toLowerCase();
-  if (mode == 'filter' || type == 'filter' || type == 'task_priority') {
-    return true;
-  }
-  if (RegExp(
-    r'(?:^|[._])\w*(?:filter|priority|order)$',
-    caseSensitive: false,
-  ).hasMatch(fieldKey)) {
-    return true;
-  }
-  return value is String && RegExp(r'[>＞›»→➜]').hasMatch(value);
-}
-
-bool _isYamlField(Map<String, dynamic> metadata) {
-  final type = '${metadata['type'] ?? ''}'.toLowerCase();
-  final mode = '${metadata['mode'] ?? ''}'.toLowerCase();
-  return mode == 'yaml' || type == 'yaml';
-}
+final _filterFieldName = RegExp(
+  r'(?:^|[._])\w*(?:filter|priority|order)$',
+  caseSensitive: false,
+);
+final _filterSeparator = RegExp(r'[>＞›»→➜]');
 
 String _formatValueText(dynamic value) => value is Map || value is List
     ? const JsonEncoder.withIndent('  ').convert(value)
@@ -1133,7 +1406,6 @@ Widget _buildSettingListItem({
   required String groupKey,
   required String fieldKey,
   required String label,
-  required String helpText,
   required String Function(String taskKey) taskLabelOf,
   required Map<String, dynamic> metadata,
   required dynamic value,
@@ -1145,8 +1417,6 @@ Widget _buildSettingListItem({
   final cs = p.Theme.of(context).colorScheme;
   final type = '${metadata['type'] ?? ''}'.toLowerCase();
   final mode = '${metadata['mode'] ?? ''}'.toLowerCase();
-  final isFilter = _isFilterField(fieldKey, metadata, value);
-  final isYaml = _isYamlField(metadata);
   final isStorage = type == 'storage';
   final isTaskPriority = type == 'task_priority';
   final isNextRun = groupKey == 'Scheduler' && fieldKey == 'NextRun';
@@ -1177,8 +1447,6 @@ Widget _buildSettingListItem({
   final repairFraction = fieldKey == 'RepairPackThreshold';
   final decimalNumber = repairFraction || type == 'float' ||
       metadata['value'] is double || metadata['default'] is double || value is double;
-  final isMultiline =
-      isFilter || isYaml || type == 'textarea' || value is Map || value is List;
 
   String labelForOption(dynamic opt) {
     if (optionLabel != null) return optionLabel(opt);
@@ -1254,7 +1522,9 @@ Widget _buildSettingListItem({
   }
 
   if (readOnly) {
-    final displayText = type == 'datetime'
+    final displayText = type == 'password'
+        ? '••••••••'
+        : type == 'datetime'
         ? _formatValueText(value).replaceAll('T', ' ')
         : _formatValueText(value);
     return fl.ListItem(
@@ -1301,10 +1571,14 @@ Widget _buildSettingListItem({
   }
 
   if (optionList.isNotEmpty) {
-    final normalized = <dynamic>[
-      for (final opt in optionList) opt is Map ? opt['value'] : opt,
-    ];
-    if (!normalized.contains(value) && value != null) {
+    final normalized = <dynamic>[];
+    final originals = <dynamic, dynamic>{};
+    for (final opt in optionList) {
+      final raw = opt is Map ? opt['value'] : opt;
+      normalized.add(raw);
+      originals.putIfAbsent(raw, () => opt);
+    }
+    if (value != null && !originals.containsKey(value)) {
       normalized.insert(0, value);
     }
     return fl.ListItem<dynamic>.options(
@@ -1312,13 +1586,7 @@ Widget _buildSettingListItem({
       title: Text(label),
       options: normalized,
       value: value ?? (normalized.isNotEmpty ? normalized.first : null),
-      textBuilder: (optValue) {
-        for (final opt in optionList) {
-          final rawVal = opt is Map ? opt['value'] : opt;
-          if (rawVal == optValue) return labelForOption(opt);
-        }
-        return labelForOption(optValue);
-      },
+      textBuilder: (optValue) => labelForOption(originals[optValue] ?? optValue),
       onChanged: (next) {
         if (!disabled) unawaited(save(next));
       },
@@ -1355,7 +1623,13 @@ Widget _buildSettingListItem({
     return fl.ListItem(
       key: ValueKey('field_$fieldKey'),
       title: Text(label),
-      subtitle: Text(raw.isEmpty ? AppLocalizations.of(context).notSet : '••••••••'),
+      subtitle: Text(
+        fieldKey == 'Password' && taskKey.isEmpty
+            ? AppLocalizations.of(context).apPasswordHint
+            : raw.isEmpty && taskKey.isNotEmpty
+            ? AppLocalizations.of(context).notSet
+            : '••••••••',
+      ),
       trailing: const GlyphIcon(Glyphs.chevronForward),
       onTap: disabled
           ? null
@@ -1363,14 +1637,21 @@ Widget _buildSettingListItem({
               _openPasswordDialog(
                 context: context,
                 title: label,
-                initialValue: raw,
-                onSave: (v) => save(v),
+                initialValue: taskKey.isEmpty ? '' : raw,
+                onSave: (v) async {
+                  if (taskKey.isNotEmpty || v.isNotEmpty) await save(v);
+                },
               ),
             ),
     );
   }
 
-  if (isMultiline) {
+  final isFilter = mode == 'filter' ||
+      type == 'filter' ||
+      _filterFieldName.hasMatch(fieldKey) ||
+      (value is String && _filterSeparator.hasMatch(value));
+  final isYaml = mode == 'yaml' || type == 'yaml';
+  if (isFilter || isYaml || type == 'textarea' || value is Map || value is List) {
     final raw = _formatValueText(value);
     return fl.ListItem(
       key: ValueKey('field_$fieldKey'),
@@ -1445,6 +1726,10 @@ Widget _buildSettingListItem({
         : TextInputType.text,
     validator: (input) {
       final text = input ?? '';
+      if (taskKey.isEmpty && fieldKey == 'WebuiPort') {
+        final port = int.tryParse(text.trim());
+        if (port == null || port < 1 || port > 65535) return '1–65535';
+      }
       if (value is int && !decimalNumber && int.tryParse(text) == null) {
         return AppLocalizations.of(context).enterInteger;
       }

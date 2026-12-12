@@ -77,6 +77,7 @@ void main() {
             jsonDecode(call.arguments as String) as Map,
           );
           calls.add({'command': call.method, ...args});
+          if (call.method == 'setLanAccess') return jsonEncode(args['enabled']);
           if (call.method != 'api') return 'null';
           final params = args['params'] as Map;
           return jsonEncode(switch (args['method']) {
@@ -123,6 +124,75 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('runtime has independent access controls without pairing', (
+    tester,
+  ) async {
+    final original = Map.of(state);
+    addTearDown(
+      () => state
+        ..clear()
+        ..addAll(original),
+    );
+    state.addAll({
+      'local': true,
+      'target': 'local-session',
+      'installed': true,
+      'runtime': 'running',
+    });
+    tester.view.physicalSize = const Size(1080, 2100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const AzurPilot(showStartupNotice: false));
+    await tester.pumpAndSettle();
+    await press(tester, '管理');
+    await press(tester, '运行环境');
+    expect(find.text('扫描配对二维码'), findsNothing);
+    expect(find.text('已配对 PC'), findsNothing);
+    expect(find.text('生成配对二维码'), findsNothing);
+    expect(find.text('已授权客户端'), findsNothing);
+    expect(find.text('设置密码'), findsOneWidget);
+    expect(find.text('重启本机运行环境'), findsOneWidget);
+    expect(find.text('Cloudflare 远程访问'), findsOneWidget);
+    expect(calls.where((c) => c['method'] == 'settings.get'), hasLength(1));
+    expect(calls.where((c) => c['method'] == 'settings.patch'), isEmpty);
+    await press(tester, '局域网访问');
+    expect(calls.lastWhere((c) => c['command'] == 'setLanAccess'), {
+      'command': 'setLanAccess', 'target': 'local-session', 'enabled': true,
+    });
+    expect(calls.where((c) => c['method'] == 'settings.patch'), isEmpty);
+    await press(tester, 'Cloudflare 远程访问');
+    expect(calls.lastWhere((c) => c['method'] == 'settings.patch')['params'], {
+      'values': {'EnableRemoteAccess': false, 'RemoteAccessMode': 'cloudflare'},
+    });
+    expect(calls.where((c) => '${c['method']}'.startsWith('remote.')), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('uses saved Cloudflare flag while runtime status is stale', (
+    tester,
+  ) async {
+    (settings['groups'][0]['fields'] as List).add({
+      'key': 'EnableRemoteAccess',
+      'value': false,
+    });
+    settings['groups'].add({
+      'key': 'Webui',
+      'fields': [
+        {'key': 'WebuiHost', 'value': '127.0.0.1'},
+        {'key': 'WebuiPort', 'type': 'int', 'value': 25548},
+        {'key': 'Password', 'type': 'password', 'value': ''},
+      ],
+    });
+    await openSettings(tester);
+    expect(find.text('127.0.0.1'), findsOneWidget);
+    expect(find.text('25548'), findsOneWidget);
+    expect(find.text('未设置'), findsNothing);
+    await press(tester, '启用 Cloudflare');
+    expect(find.text('操作失败，请重试'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'publishing uses AP settings and never offers retired transports',
@@ -199,28 +269,29 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('pairing works when registered and excludes legacy direct_ready', (
-    tester,
-  ) async {
-    (settings['remote'] as Map)['state'] = 'registered';
-    await openSettings(tester);
-    await press(tester, '生成配对二维码');
-    expect(
-      calls.where((call) => call['method'] == 'remote.pair.create'),
-      hasLength(1),
-    );
-    expect(find.byType(QrImageView), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
+  testWidgets(
+    'pairing works when registered and excludes legacy direct_ready',
+    (tester) async {
+      (settings['remote'] as Map)['state'] = 'registered';
+      await openSettings(tester);
+      await press(tester, '生成配对二维码');
+      expect(
+        calls.where((call) => call['method'] == 'remote.pair.create'),
+        hasLength(1),
+      );
+      expect(find.byType(QrImageView), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
 
-    calls.clear();
-    (settings['remote'] as Map)['state'] = 'direct_ready';
-    await openSettings(tester);
-    await press(tester, '生成配对二维码');
-    expect(
-      calls.where((call) => call['method'] == 'remote.pair.create'),
-      isEmpty,
-    );
-    expect(find.byType(QrImageView), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      calls.clear();
+      (settings['remote'] as Map)['state'] = 'direct_ready';
+      await openSettings(tester);
+      await press(tester, '生成配对二维码');
+      expect(
+        calls.where((call) => call['method'] == 'remote.pair.create'),
+        isEmpty,
+      );
+      expect(find.byType(QrImageView), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

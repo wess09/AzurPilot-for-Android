@@ -1041,7 +1041,7 @@ class _OobeWizardState extends State<OobeWizard> with TickerProviderStateMixin {
               items: [
                 for (final m in [
                   ('direct', 'GitHub'),
-                  ('cnb', l10n.oobeMirrorCnb),
+                  ('cdn', 'Cloudflare CDN'),
                   ('mirrorchyan', l10n.oobeMirrorChyan),
                 ])
                   fl.ListItem(

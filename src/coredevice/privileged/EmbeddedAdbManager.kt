@@ -88,13 +88,14 @@ object EmbeddedAdbManager {
         )
     }
     @Volatile private var activePort = -1
+    @Volatile private var pcShellActive = false
 
     /**
-     * 最近一次认证成功的本机端口；只读快照，不执行网络操作。
+     * 最近一次认证成功的本机端口或电脑 ADB 脚本直连状态；只读快照，不执行网络操作。
      *
-     * Last authenticated local port; no network IO.
+     * Last authenticated local port or PC ADB script state; no network IO.
      */
-    val isReady: Boolean get() = activePort > 0
+    val isReady: Boolean get() = activePort > 0 || pcShellActive
     private val enabledFile: File get() = File(context.noBackupFilesDir, "embedded_adb_enabled")
 
     /**
@@ -172,8 +173,16 @@ object EmbeddedAdbManager {
      *
      * Clears the grant snapshot when the launcher finds a stale connection.
      */
+    /** 由电脑端 `start.sh` 经 Binder 回传就绪后标记内置 Shizuku 可用。 */
+    fun markPcShellReady(ready: Boolean) {
+        pcShellActive = ready
+        _status.value = if (ready) Status.Ready else Status.Idle
+        ShizukuManager.refreshEmbeddedState()
+    }
+
     fun invalidate() {
         activePort = -1
+        pcShellActive = false
         _status.value = Status.Failed
         ShizukuManager.refreshEmbeddedState()
     }
@@ -243,7 +252,10 @@ object EmbeddedAdbManager {
                 check(output.length + bytes.size <= 128) { "Unexpected ADB identity output" }
                 output.append(bytes.toString(Charsets.UTF_8))
             }
-            check(output.toString().trim() == "2000") { "ADB must run as shell (uid=2000)" }
+            val uid = output.toString().trim()
+            check(uid == "2000" || uid == "0") {
+                "ADB must run as shell (uid=2000) or root (uid=0), got: $uid"
+            }
         }
     }
 

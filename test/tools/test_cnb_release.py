@@ -136,7 +136,7 @@ class CnbReleaseTest(unittest.TestCase):
         self.manifest = {"versionCode": 1900000000, "versionName": "1.3.0",
                          "runtimeVersion": 12,
                          "appCommit": "a" * 40, "androidHostCommit": "b" * 40,
-                         "azurpilotCommit": "c" * 40, "runtimes": {}, "fullApks": {}}
+                         "azurpilotCommit": "c" * 40, "runtimes": {}}
 
         def asset(filename):
             data = f"verified GitHub artifact: {filename}".encode()
@@ -152,7 +152,6 @@ class CnbReleaseTest(unittest.TestCase):
             # BUILD_MANIFEST 保留旧 rootfs_version，宿主不再读取它。
             self.manifest["runtimes"][abi] = {
                 "version": f"avp2.{abi}.12.{'c' * 12}.{rootfs['sha256'][:16]}", **rootfs}
-            self.manifest["fullApks"][abi] = asset(f"AzurPilot-Android-1.3.0-{abi}-full.apk")
             (self.source / f"BUILD_MANIFEST-{abi}.json").write_text(json.dumps({
                 "rootfs_arch": abi, "rootfs_version": "runtime-123"}), encoding="utf-8")
         filename = f"frontend-{'c' * 40}.tar.xz"
@@ -272,7 +271,8 @@ class CnbReleaseTest(unittest.TestCase):
         for path in list(self.source.glob("BUILD_MANIFEST-*.json")) + list(self.source.glob("frontend-*")):
             path.unlink()
         self.prepare()
-        self.assertEqual(len(list(self.output.iterdir())), 7)
+        # 通用 update APK + 双架构 Runtime 载荷 + SHA256SUMS + latest.json
+        self.assertEqual(len(list(self.output.iterdir())), 5)
 
     def test_backfill_downloads_only_current_artifacts_and_available_metadata(self):
         target = Path(self.tmp.name) / "download"
@@ -427,6 +427,26 @@ class CnbReleaseTest(unittest.TestCase):
                   for names in (runtimes, apks) for i, name in enumerate(names)]
         keep = cnb.retained_payload_names(assets, {runtimes[0], apks[3]})
         self.assertEqual(keep, {runtimes[0], *runtimes[2:], *apks[1:]})
+
+    def test_retired_full_apks_are_never_retained(self):
+        apks = [f"AzurPilot-Android-1.3.0-arm64-v8a-full-{i:016x}.apk" for i in range(3)]
+        updates = [f"AzurPilot-Android-1.3.0-arm64-v8a-update-{i:016x}.apk" for i in range(3)]
+        assets = [{"name": name, "created_at": "2026-11-01T00:00:00Z"}
+                  for name in (*apks, *updates)]
+        keep = cnb.retained_payload_names(assets, {updates[2]})
+        self.assertEqual(keep, {updates[2], *updates[:2]})
+        self.assertFalse(any(name.startswith("AzurPilot-Android-1.3.0-arm64-v8a-full")
+                             for name in keep))
+
+    def test_manifest_with_full_apks_is_rejected(self):
+        self.manifest["fullApks"] = {abi: {"url": self.base + "gone.apk",
+                                           "sha256": "0" * 64, "size": 1}
+                                     for abi in cnb.ABIS}
+        self.write_manifest()
+        with self.assertRaisesRegex(ValueError, "fullApks is retired"):
+            self.prepare()
+        del self.manifest["fullApks"]
+        self.write_manifest()
 
     def test_cleanup_removes_other_releases_tags_and_preserves_three_apk_versions(self):
         mirror = self.prepare()

@@ -71,6 +71,9 @@ class Core(
     private var notice: String? = null
     private var pending = 0
     private var loaded = false
+    private var autoStarting = false
+    private var refreshedConnection: ConnectionState.Connected? = null
+    private var switchingInstance = false
     private var hotUpdateStatus: JsonObject? = null
     private var hotUpdateError: String? = null
     private var hotUpdateBusy = false
@@ -102,14 +105,21 @@ class Core(
             }
             device.configureDisplay(normalized.vdWidth, normalized.vdHeight, normalized.vdDpi, normalized.vdFps)
             val willAutoStartLocal = normalized.local && manager.installer.installed
+            autoStarting = willAutoStartLocal
             activate(normalized, persist = normalized != initial, connect = !willAutoStartLocal)
             if (willAutoStartLocal) {
                 scope.launch {
-                    runCatching { startLocalRuntime() }
-                        .onFailure { notice = it.message ?: "运行环境启动失败"; publish() }
+                    try {
+                        startLocalRuntime()
+                    } catch (failure: Exception) {
+                        notice = failure.message ?: "运行环境启动失败"
+                    } finally {
+                        autoStarting = false
+                        publish()
+                    }
                 }
             }
-        } catch (failure: Exception) { loaded = true; notice = failure.message ?: "宿主初始化失败"; publish() }
+        } catch (failure: Exception) { autoStarting = false; loaded = true; notice = failure.message ?: "宿主初始化失败"; publish() }
         scope.launch {
             combine(
                 RemoteAccessCoordinator.state,
@@ -121,9 +131,19 @@ class Core(
                 }
             }
         }
-        scope.launch { communication.state.collect { state ->
+        scope.launch { communication.state.collectLatest { state ->
             publish()
-            if (state is ConnectionState.Connected) runCatching { refresh() }.onFailure { notice = it.message; publish() }
+            if (state is ConnectionState.Connected) {
+                // The socket connects before the instance, overview and logs arrive.
+                try {
+                    refresh()
+                } catch (failure: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    notice = failure.message
+                }
+                refreshedConnection = state
+                publish()
+            }
         } }
         scope.launch { communication.events.collect { event ->
             if (event.target != target) return@collect
@@ -249,13 +269,14 @@ class Core(
 
     private suspend fun execute(method: String, args: JsonObject): JsonElement {
         fun string(name: String) = args.getValue(name).jsonPrimitive.content
-        if (method in setOf("api", "selectInstance", "startRunner", "stopRunner")) {
+        if (method in setOf("api", "selectInstance", "startRunner", "stopRunner", "setLanAccess")) {
             check(args["target"]?.jsonPrimitive?.content == target) { "连接目标已改变，请重新操作" }
         }
         when (method) {
             "api" -> {
                 val rpc = string("method")
                 if (preferences.state.value.local && rpc in setOf("scheduler.start", "tasks.run")) {
+                    requireLocalPrivilegeConfigured()
                     check(!hotUpdateBusy) { "请等待热更新结束后再启动任务" }
                 }
                 return communication.request(rpc, (args["params"] as? JsonObject) ?: JsonObject(emptyMap()))
@@ -319,15 +340,18 @@ class Core(
                 runtimeFailure = null
             }
             "startRunner", "stopRunner" -> {
+                if (method == "startRunner" && preferences.state.value.local) {
+                    requireLocalPrivilegeConfigured()
+                    check(!hotUpdateBusy) { "请等待热更新结束后再启动任务" }
+                }
                 if (method == "startRunner" && preferences.state.value.local && runtime.state.value != RuntimeState.Ready && manager.installer.installed) {
                     startLocalRuntime()
                 }
                 if (method == "startRunner" && preferences.state.value.local && !device.state.value.ready) {
-                    runCatching { ensureDeviceReady(autoRequestPrivilege = true) }
+                    runCatching { ensureDeviceReady(autoRequestPrivilege = false) }
                 }
                 if (method == "startRunner" && preferences.state.value.local) {
                     check(device.state.value.ready) { "设备未就绪，请先完成授权" }
-                    check(!hotUpdateBusy) { "请等待热更新结束后再启动任务" }
                 }
                 val selected = requireNotNull(instance) { "请先选择 AP 实例" }
                 communication.request(if (method == "startRunner") "scheduler.start" else "scheduler.stop", buildJsonObject { put("instance", selected) })
@@ -397,6 +421,11 @@ class Core(
                 if (old.privilege != backend.name) preferences.save(old.copy(privilege = backend.name))
             }
             "activateAdb" -> { requireLocal(); devices.activateAdb(args["port"]?.jsonPrimitive?.intOrNull) }
+            "preparePcAdbScript" -> {
+                requireLocal()
+                val cmd = com.azurpilot.ghio.coredevice.privileged.EmbeddedAdbServiceConnector.preparePcStartScript()
+                return buildJsonObject { put("command", cmd) }
+            }
             "pairAdb" -> { requireLocal(); devices.pairAdb(args.getValue("port").jsonPrimitive.int, string("code")) }
             "startAdbPairingNotification" -> { requireLocal(); devices.startAdbPairingNotification() }
             "click" -> { requireLocal(); device.click(args.getValue("x").jsonPrimitive.int, args.getValue("y").jsonPrimitive.int) }
@@ -510,6 +539,12 @@ class Core(
                 ))
                 return withContext(Dispatchers.IO) { models.configure(threads, precision, power) }
             }
+            "setLanAccess" -> {
+                requireLocal()
+                val enabled = args.getValue("enabled").jsonPrimitive.boolean
+                preferences.update { it.copy(lanAccessEnabled = enabled) }
+                return JsonPrimitive(preferences.state.value.lanAccessEnabled)
+            }
             "setKeepAlive" -> {
                 val enabled = args.getValue("enabled").jsonPrimitive.boolean
                 preferences.save(preferences.state.value.copy(keepAliveEnabled = enabled))
@@ -567,15 +602,30 @@ class Core(
                 val lang = args["language"]?.jsonPrimitive?.contentOrNull ?: "zh-CN"
                 val schema = communication.request("schema.get", buildJsonObject { put("language", lang) }).jsonObject
                 val schemaArgs = schema.getValue("args").jsonObject
-                val cleaned = AzurPilotConfigImport.sanitizeContent(content, schemaArgs)
-                return buildJsonObject { put("content", cleaned) }
+                val result = AzurPilotConfigImport.sanitizeWithReport(
+                    content = content,
+                    schemaArgs = schemaArgs,
+                    stripMobileUnsupported = preferences.state.value.local,
+                )
+                return buildJsonObject {
+                    put("content", result.content)
+                    put("removedUnsupported", result.removedUnsupportedCount)
+                }
             }
             "importSanitizedConfig" -> {
                 val name = string("name")
                 val content = string("content")
+                val parsed = runCatching { Json.parseToJsonElement(content) }.getOrNull()
+                if (parsed !is JsonObject || parsed.isEmpty()) {
+                    throw ApiException("INVALID_CONFIG", "配置文件无效：必须是合法的 JSON 对象")
+                }
                 val lang = args["language"]?.jsonPrimitive?.contentOrNull ?: "zh-CN"
                 val schema = communication.request("schema.get", buildJsonObject { put("language", lang) }).jsonObject
-                val cleaned = AzurPilotConfigImport.sanitizeContent(content, schema.getValue("args").jsonObject)
+                val cleaned = AzurPilotConfigImport.sanitizeContent(
+                    content = content,
+                    schemaArgs = schema.getValue("args").jsonObject,
+                    stripMobileUnsupported = preferences.state.value.local,
+                )
                 return communication.request("instances.importConfig", buildJsonObject {
                     put("name", name)
                     put("content", cleaned)
@@ -585,17 +635,22 @@ class Core(
                 val targetInstance = args["instance"]?.jsonPrimitive?.contentOrNull ?: instance
                     ?: throw ApiException("NO_INSTANCE", "请先选择 AP 实例")
                 val content = string("content")
+                val parsed = runCatching { Json.parseToJsonElement(content) }.getOrNull()
+                if (parsed !is JsonObject || parsed.isEmpty()) {
+                    throw ApiException("INVALID_CONFIG", "配置文件无效：必须是合法的 JSON 对象")
+                }
                 val lang = args["language"]?.jsonPrimitive?.contentOrNull ?: "zh-CN"
                 val schema = communication.request("schema.get", buildJsonObject { put("language", lang) }).jsonObject
                 var current = communication.request("config.get", buildJsonObject { put("instance", targetInstance) }).jsonObject
                 var revision = current.getValue("revision").jsonPrimitive.content
-                val batches = AzurPilotConfigImport.buildPatchBatches(
+                val plan = AzurPilotConfigImport.buildPatchPlan(
                     importedContent = content,
                     schemaArgs = schema.getValue("args").jsonObject,
                     currentValues = current["values"] as? JsonObject,
+                    stripMobileUnsupported = preferences.state.value.local,
                 )
                 var applied = 0
-                for (batch in batches) {
+                for (batch in plan.batches) {
                     val patched = communication.request("config.patch", buildJsonObject {
                         put("instance", targetInstance)
                         put("revision", revision)
@@ -605,7 +660,56 @@ class Core(
                     applied += batch.size
                 }
                 refresh()
-                return buildJsonObject { put("appliedChanges", applied); put("batches", batches.size) }
+                return buildJsonObject {
+                    put("appliedChanges", applied)
+                    put("batches", plan.batches.size)
+                    put("removedUnsupported", plan.removedUnsupportedCount)
+                }
+            }
+            "resetConfig" -> {
+                val targetInstance = args["instance"]?.jsonPrimitive?.contentOrNull ?: instance
+                    ?: throw ApiException("NO_INSTANCE", "请先选择 AP 实例")
+                val lang = args["language"]?.jsonPrimitive?.contentOrNull ?: "zh-CN"
+                val isLocal = preferences.state.value.local
+                val schema = communication.request("schema.get", buildJsonObject { put("language", lang) }).jsonObject
+                val schemaArgs = schema.getValue("args").jsonObject
+                val current = communication.request("config.get", buildJsonObject { put("instance", targetInstance) }).jsonObject
+                val currentValues = current["values"] as? JsonObject ?: JsonObject(emptyMap())
+                var revision = current.getValue("revision").jsonPrimitive.content
+
+                val mobileFixedKeys = setOf(
+                    "Alas.Emulator.Serial",
+                    "Alas.Emulator.ScreenshotMethod",
+                    "Alas.Emulator.ControlMethod",
+                )
+                val changes = mutableListOf<Pair<String, JsonElement>>()
+                for ((key, rawMeta) in schemaArgs) {
+                    if (isLocal && key.startsWith("Alas.EmulatorInfo.")) continue
+                    val targetVal: JsonElement? = if (isLocal && key in mobileFixedKeys) {
+                        JsonPrimitive("azurpilot_android")
+                    } else {
+                        (rawMeta as? JsonObject)?.get("default")
+                    }
+                    if (targetVal != null && currentValues[key] != targetVal) {
+                        changes += key to targetVal
+                    }
+                }
+
+                var applied = 0
+                for (chunk in changes.chunked(80)) {
+                    val patch = JsonObject(chunk.toMap())
+                    val patched = communication.request("config.patch", buildJsonObject {
+                        put("instance", targetInstance)
+                        put("revision", revision)
+                        put("changes", patch)
+                    }).jsonObject
+                    revision = patched["revision"]?.jsonPrimitive?.contentOrNull ?: revision
+                    applied += chunk.size
+                }
+                refresh()
+                return buildJsonObject {
+                    put("resetChanges", applied)
+                }
             }
             "checkUpdates" -> {
                 operationMutex.withLock { updates.check() }
@@ -663,10 +767,10 @@ class Core(
                 preferences.update { current ->
                     val mirrorId = args["mirrorId"]?.jsonPrimitive?.contentOrNull
                         ?: args["value"]?.jsonPrimitive?.contentOrNull?.let { raw ->
-                            if (raw == "CNB") ReleaseUrls.CNB else if (raw == "GITHUB") ReleaseUrls.DIRECT else raw
+                            if (raw == "CNB") ReleaseUrls.CDN else if (raw == "GITHUB") ReleaseUrls.DIRECT else raw
                         }
                         ?: current.mirrorId
-                    val sourceEnum = if (mirrorId == ReleaseUrls.CNB) ReleaseSource.CNB else ReleaseSource.GITHUB
+                    val sourceEnum = ReleaseSource.GITHUB
                     current.copy(
                         releaseSource = sourceEnum,
                         mirrorId = mirrorId,
@@ -736,8 +840,15 @@ class Core(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if (hotUpdateError == null) hotUpdateError = failure.message ?: "热更新失败"
-            throw failure
+            val normalized = com.azurpilot.ghio.core.manage.UpdateManager.normalizeUpdateException(failure)
+            if (hotUpdateError == null) {
+                hotUpdateError = if (normalized is ApiException && normalized.code == com.azurpilot.ghio.core.manage.UpdateManager.NETWORK_ERROR_CODE) {
+                    com.azurpilot.ghio.core.manage.UpdateManager.NETWORK_ERROR_CODE
+                } else {
+                    normalized.message ?: "热更新失败"
+                }
+            }
+            throw normalized
         } finally {
             hotUpdateBusy = false
             publish()
@@ -822,6 +933,30 @@ class Core(
             }
         }
     }
+
+    /** 检查本机模式是否已配置可用的特权服务（Shizuku / 内置 ADB / Root / 无障碍）。 */
+    private fun isLocalPrivilegeConfigured(refreshRemote: Boolean): Boolean {
+        if (device.state.value.ready) return true
+        val mode = runCatching { DeviceMode.valueOf(preferences.state.value.deviceMode) }
+            .getOrDefault(DeviceMode.VIRTUAL_DISPLAY)
+        return when (mode) {
+            DeviceMode.VIRTUAL_DISPLAY -> {
+                if (refreshRemote) RemoteAccessCoordinator.refresh()
+                RemoteAccessCoordinator.isGranted(RemoteBackend.SHIZUKU) ||
+                    EmbeddedAdbManager.isReady ||
+                    RemoteAccessCoordinator.isGranted(RemoteBackend.ROOT)
+            }
+            DeviceMode.ACCESSIBILITY -> AccessibilityHelperService.isConnected.value
+        }
+    }
+
+    /** 仅本机模式：未配置 Shizuku 等特权服务时禁止启动。 */
+    private fun requireLocalPrivilegeConfigured() {
+        if (!preferences.state.value.local) return
+        check(isLocalPrivilegeConfigured(refreshRemote = true)) {
+            "未配置 Shizuku、Root 或无障碍等特权服务，已禁止启动，请先在设置中完成授权"
+        }
+    }
     private fun serviceEnvironment() = mapOf(
         "AZURPILOT_INFERENCE_URL" to models.address,
         "AZURPILOT_INFERENCE_TOKEN" to models.token,
@@ -882,8 +1017,15 @@ class Core(
     private suspend fun selectInstance(name: String) = targetMutex.withLock {
         if (name !in instanceNames(instances)) refreshInstances()
         require(name in instanceNames(instances)) { "该实例已删除，请选择其他实例" }
+        switchingInstance = true
         instance = name; topics = JsonObject(emptyMap())
-        refreshInstances()
+        publish()
+        try {
+            refreshInstances()
+        } finally {
+            switchingInstance = false
+            publish()
+        }
     }
     private suspend fun subscribeInstance() = communication.subscribe(Subscription(instance,
         if (instance == null) setOf("instances") else setOf("instances", "overview", "logs")))
@@ -894,13 +1036,25 @@ class Core(
 
     private fun publishNow() {
         val config = preferences.state.value
+        val connection = communication.state.value
+        val overviewLoading = switchingInstance ||
+            (config.local && (autoStarting || runtime.state.value is RuntimeState.Starting)) ||
+            connection is ConnectionState.Connecting ||
+            (connection is ConnectionState.Connected && connection !== refreshedConnection)
         val next = buildJsonObject {
+            put("overviewLoading", overviewLoading)
             put("loaded", loaded); put("target", target); put("name", config.targetName); put("local", config.local)
             put("theme", config.theme); put("busy", pending > 0); put("installed", manager.installer.installed)
             put("releaseSource", config.releaseSource.name)
             put("mirrorId", config.mirrorId)
             put("customMirror", config.customMirror)
             put("mirrorChyanEnabled", config.mirrorChyanEnabled)
+            put("lanAccessEnabled", config.lanAccessEnabled)
+            if (config.lanAccessEnabled) {
+                resolveLanIpv4()?.let { ip ->
+                    put("lanAccessUrl", "http://$ip:${manager.currentWebuiPort}")
+                }
+            }
             put("hasMirrorChyanCdk", config.mirrorChyanCdk.isNotBlank())
             put("autoUpdateEnabled", config.autoUpdateEnabled)
             put("autoHotUpdateEnabled", config.autoHotUpdateEnabled)
@@ -916,7 +1070,7 @@ class Core(
             (communication.state.value as? ConnectionState.Failed)?.let {
                 put("connectionError", it.message); put("connectionErrorCode", it.code)
             }
-            put("connection", when (communication.state.value) {
+            put("connection", when (connection) {
                 is ConnectionState.Connected -> "connected"; is ConnectionState.Connecting -> "connecting"
                 is ConnectionState.AuthenticationRequired -> "authenticationRequired"; is ConnectionState.Failed -> "failed"; else -> "disconnected"
             })
@@ -977,6 +1131,7 @@ class Core(
                 put("accessibilityConnected", com.azurpilot.ghio.coredevice.accessibility.AccessibilityHelperService.isConnected.value)
                 put("shizukuGranted", com.azurpilot.ghio.coredevice.privileged.RemoteAccessCoordinator.isGranted(RemoteBackend.SHIZUKU))
                 put("rootGranted", com.azurpilot.ghio.coredevice.privileged.RemoteAccessCoordinator.isGranted(RemoteBackend.ROOT))
+                put("privilegeConfigured", isLocalPrivilegeConfigured(refreshRemote = false))
             })
             put("updates", buildJsonObject {
                 val up = updates.state.value
@@ -1002,4 +1157,19 @@ class Core(
         _view.value = next
         com.azurpilot.ghio.core.widget.AzurPilotWidgetUpdater.updateAll(context)
     }
+
+    private fun resolveLanIpv4(): String? = runCatching {
+        val interfaces = java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+        val candidates = interfaces.filter { it.isUp && !it.isLoopback && !it.isVirtual }
+            .sortedByDescending { it.name.startsWith("wlan", ignoreCase = true) }
+        for (iface in candidates) {
+            for (addr in iface.inetAddresses.toList()) {
+                if (!addr.isLoopbackAddress && addr is java.net.Inet4Address) {
+                    val host = addr.hostAddress
+                    if (!host.isNullOrBlank()) return@runCatching host
+                }
+            }
+        }
+        null
+    }.getOrNull()
 }

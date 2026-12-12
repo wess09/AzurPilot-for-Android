@@ -305,7 +305,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stopRunner => '停止任务';
 
   @override
-  String get installRuntime => '安装 Runtime';
+  String get installRuntime => '安装运行环境';
 
   @override
   String get runtimeInstallPageTitle => '安装运行环境';
@@ -329,9 +329,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String runtimeInstallEntries(int n) {
     return '已解包 $n 项';
   }
-
-  @override
-  String get runtimeInstallBundled => '使用安装包内置的运行环境，无需联网下载';
 
   @override
   String get runtimeInstallDone => '安装完成';
@@ -370,10 +367,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get runtimeReinstalling => '正在重新安装…';
 
   @override
-  String get startRuntime => '启动 Runtime';
+  String get startRuntime => '启动运行环境';
 
   @override
-  String get stopRuntime => '停止 Runtime';
+  String get stopRuntime => '停止运行环境';
 
   @override
   String get instances => '实例切换';
@@ -469,14 +466,51 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deleteInstance => '删除实例';
 
   @override
-  String get importConfig => '导入/规整配置';
+  String get importConfig => '导入配置';
+
+  @override
+  String get importInvalidJson => '配置文件无效：请选择有效的 AzurPilot JSON 配置文件';
+
+  @override
+  String get importDisclaimerTitle => '免责声明';
+
+  @override
+  String get importDisclaimerBody =>
+      '导入配置将自动覆盖当前部分设置，并可能因版本或设备差异导致异常。建议优先在应用内手动配置，确认继续导入吗？';
+
+  @override
+  String get continueImport => '继续导入';
+
+  @override
+  String get resetConfig => '重置配置';
+
+  @override
+  String get resetConfigConfirm => '确定将当前配置恢复为默认设置吗？';
+
+  @override
+  String resetConfigDone(int count) {
+    return '已重置 $count 项配置';
+  }
+
+  @override
+  String exportedConfigFile(String name) {
+    return '已导出配置文件：$name';
+  }
 
   @override
   String get exportConfig => '导出配置 JSON';
 
   @override
   String get importHint =>
-      '粘贴 AzurPilot（含桌面版）导出的 JSON 配置，将自动规整日期、数值区间与 Android 控制器参数。';
+      '选择 AzurPilot（含桌面版）导出的 JSON 配置文件（仅支持文件导入，不可手动填写），将自动规整日期、数值区间，并移除手机端不支持的配置。';
+
+  @override
+  String get importPickFile => '选择配置文件';
+
+  @override
+  String importSelectedFile(String name) {
+    return '已选择文件：$name';
+  }
 
   @override
   String get importPatchCurrent => '规整并应用到当前实例';
@@ -485,7 +519,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importCreateNamed => '导入为配置方案';
 
   @override
-  String get startupRemember => '随 Runtime 自启动';
+  String get startupRemember => '随运行环境自启动';
 
   @override
   String get statsTitle => '统计与指挥喵';
@@ -548,7 +582,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get manageSubtitle => '连接、更新渠道、保活、悬浮与诊断工具';
 
   @override
-  String get manageUpdates => 'Runtime 与应用更新';
+  String get manageUpdates => '运行环境与应用更新';
 
   @override
   String get manageMirrors => '下载镜像与 Mirror酱';
@@ -572,7 +606,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get manageLicensesAbout => '开源许可与关于';
 
   @override
-  String get testSampleOcr => '实测样本截图 (sample.png)';
+  String get testSampleOcr => '测试';
 
   @override
   String get ocrHardwareAcceleration => '尝试硬件加速';
@@ -738,6 +772,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statusNotRunning => '未运行';
 
   @override
+  String get privilegeRequiredChip => '未授权';
+
+  @override
+  String get privilegeRequiredHint => '未配置 Shizuku 等特权权限，点击前往授权';
+
+  @override
   String get statusUpdating => '更新中';
 
   @override
@@ -791,10 +831,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get invalidPairState => 'AP 返回了无效配对状态';
 
   @override
-  String get saveApPassword => '保存 AP 访问密码';
+  String get saveApPassword => '设置密码';
 
   @override
-  String get apPasswordHint => 'AzurPilot 访问密码（留空保持原值）';
+  String get apPasswordHint => '请输入新密码';
 
   @override
   String get passwordSavedRestart => '密码已保存，重启此 AzurPilot 后生效。';
@@ -809,6 +849,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String cfCurrentState(String state) {
     return '当前状态：$state';
   }
+
+  @override
+  String get lanAccess => '局域网访问';
+
+  @override
+  String get lanAccessHint => '允许同一网络的设备使用访问密码打开 WebUI，重启运行环境后生效。';
 
   @override
   String get cfRemoteAccess => 'Cloudflare 远程访问';
@@ -868,7 +914,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opFailedCheckAdb => '操作失败，请检查无线调试设置';
 
   @override
-  String get embeddedShizukuTitle => '内置 Shizuku';
+  String get embeddedShizukuTitle => '权限管理';
+
+  @override
+  String get privilegeBackendTitle => '特权后端';
+
+  @override
+  String get startLabel => '启动';
+
+  @override
+  String get openDeveloperOptions => '打开开发者选项';
+
+  @override
+  String get oneTapPair => '一键配对';
+
+  @override
+  String get pcAdbAuthTitle => '电脑 ADB 授权';
+
+  @override
+  String get copyAdbCommand => '复制';
+
+  @override
+  String get copiedAdbCommand => '已复制电脑授权指令';
+
+  @override
+  String get authorizeRoot => '授权 Root';
+
+  @override
+  String get rootGrantedLabel => 'Root 已授权';
 
   @override
   String get connectingShort => '正在连接';
@@ -1090,10 +1163,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get theme => '主题';
 
   @override
-  String get virtualDisplaySection => '虚拟屏与显示';
+  String get virtualDisplaySection => '控制方式';
 
   @override
-  String get keepAliveSection => '后台与保活';
+  String get keepAliveSection => '安全与运行';
+
+  @override
+  String get extrasSection => '附加内容';
+
+  @override
+  String get primaryScreen720pHint => '必须将主屏幕分辨率设置为 720P 才可使用主屏模式';
 
   @override
   String get updatesMirrorsSection => '软件更新';
@@ -1228,7 +1307,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get versionCheck => '版本与检查';
 
   @override
-  String get hostVersion => '宿主版本';
+  String get hostVersion => 'App版本';
 
   @override
   String get currentVersion => '当前';
@@ -1249,7 +1328,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get checkingUpdates => '检查中…';
 
   @override
-  String get updateRuntime => '更新 Runtime';
+  String get updateRuntime => '更新运行环境';
+
+  @override
+  String get updateNetworkError => '网络连接失败，请检查网络或切换下载源后重试';
 
   @override
   String get runtimeUpdatePrompt => '发现新的运行环境，是否立即更新？';
@@ -1494,6 +1576,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String sanitizedApplied(int changes, int batches) {
     return '已规整并应用 $changes 项改动（$batches 批）';
+  }
+
+  @override
+  String sanitizedAppliedWithRemoved(int changes, int batches, int removed) {
+    return '已规整并应用 $changes 项改动（$batches 批），已移除 $removed 项不支持的配置';
   }
 
   @override
@@ -2627,13 +2714,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get rollbackRuntime => '切换到上一版 Runtime';
+  String get rollbackRuntime => '切换到上一版运行环境';
 
   @override
   String get rollbackRuntimePrompt => '将暂停任务并切换运行环境；实例配置会保留。是否继续？';
 
   @override
-  String get noPreviousRuntime => '没有可用的上一版 Runtime';
+  String get noPreviousRuntime => '没有可用的上一版运行环境';
 
   @override
   String get enterFraction => '请输入 0 到 1 之间的小数';
@@ -2940,7 +3027,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get stopRunner => '停止任務';
 
   @override
-  String get installRuntime => 'Runtime 安裝';
+  String get installRuntime => '安裝執行環境';
 
   @override
   String get runtimeInstallPageTitle => '安裝執行環境';
@@ -2964,9 +3051,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String runtimeInstallEntries(int n) {
     return '已解壓 $n 項';
   }
-
-  @override
-  String get runtimeInstallBundled => '使用安裝包內建的執行環境，無需連網下載';
 
   @override
   String get runtimeInstallDone => '安裝完成';
@@ -3005,10 +3089,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get runtimeReinstalling => '正在重新安裝…';
 
   @override
-  String get startRuntime => 'Runtime 啟動';
+  String get startRuntime => '啟動執行環境';
 
   @override
-  String get stopRuntime => 'Runtime 停止';
+  String get stopRuntime => '停止執行環境';
 
   @override
   String get instances => '實例切換';
@@ -3104,14 +3188,51 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get deleteInstance => '刪除實例';
 
   @override
-  String get importConfig => '匯入/規整設定';
+  String get importConfig => '匯入設定';
+
+  @override
+  String get importInvalidJson => '設定檔無效：請選擇有效的 AzurPilot JSON 設定檔';
+
+  @override
+  String get importDisclaimerTitle => '免責聲明';
+
+  @override
+  String get importDisclaimerBody =>
+      '匯入設定將自動覆蓋目前部分設定，並可能因版本或裝置差異導致異常。建議優先在應用內手動設定，確認繼續匯入嗎？';
+
+  @override
+  String get continueImport => '繼續匯入';
+
+  @override
+  String get resetConfig => '重設設定';
+
+  @override
+  String get resetConfigConfirm => '確定將目前設定恢復為預設值嗎？';
+
+  @override
+  String resetConfigDone(int count) {
+    return '已重設 $count 項設定';
+  }
+
+  @override
+  String exportedConfigFile(String name) {
+    return '已匯出設定檔：$name';
+  }
 
   @override
   String get exportConfig => '匯出設定 JSON';
 
   @override
   String get importHint =>
-      '貼上 AzurPilot(含桌面版)匯出的 JSON 設定,將自動規整日期、數值區間與 Android 控制器參數。';
+      '選擇 AzurPilot(含桌面版)匯出的 JSON 設定檔(僅支援檔案匯入,不可手動填寫),將自動規整日期、數值區間,並移除手機端不支援的設定。';
+
+  @override
+  String get importPickFile => '選擇設定檔';
+
+  @override
+  String importSelectedFile(String name) {
+    return '已選擇檔案:$name';
+  }
 
   @override
   String get importPatchCurrent => '規整並套用到目前實例';
@@ -3120,7 +3241,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get importCreateNamed => '匯入為設定方案';
 
   @override
-  String get startupRemember => '隨 Runtime 自動啟動';
+  String get startupRemember => '隨執行環境自動啟動';
 
   @override
   String get statsTitle => '統計與指揮喵';
@@ -3183,7 +3304,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get manageSubtitle => '連線、更新渠道、保活、懸浮與診斷工具';
 
   @override
-  String get manageUpdates => 'Runtime 與應用更新';
+  String get manageUpdates => '執行環境與應用更新';
 
   @override
   String get manageMirrors => '下載鏡像與 Mirror醬';
@@ -3207,7 +3328,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get manageLicensesAbout => '開源授權與關於';
 
   @override
-  String get testSampleOcr => '實測樣本截圖 (sample.png)';
+  String get testSampleOcr => '測試';
 
   @override
   String get ocrHardwareAcceleration => '嘗試硬體加速';
@@ -3373,6 +3494,12 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get statusNotRunning => '未執行';
 
   @override
+  String get privilegeRequiredChip => '未授權';
+
+  @override
+  String get privilegeRequiredHint => '未設定 Shizuku 等特權權限，點擊前往授權';
+
+  @override
   String get statusUpdating => '更新中';
 
   @override
@@ -3426,10 +3553,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get invalidPairState => 'AP 回傳了無效配對狀態';
 
   @override
-  String get saveApPassword => '儲存 AP 存取密碼';
+  String get saveApPassword => '設定密碼';
 
   @override
-  String get apPasswordHint => 'AzurPilot 存取密碼(留空保持原值)';
+  String get apPasswordHint => '請輸入新密碼';
 
   @override
   String get passwordSavedRestart => '密碼已保存，重啟此 AzurPilot 後生效。';
@@ -3444,6 +3571,12 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String cfCurrentState(String state) {
     return '目前狀態:$state';
   }
+
+  @override
+  String get lanAccess => '區域網路存取';
+
+  @override
+  String get lanAccessHint => '允許同一網路的裝置使用存取密碼開啟 WebUI，重啟執行環境後生效。';
 
   @override
   String get cfRemoteAccess => 'Cloudflare 遠端存取';
@@ -3503,7 +3636,34 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get opFailedCheckAdb => '操作失敗，請檢查無線偵錯設定';
 
   @override
-  String get embeddedShizukuTitle => '內建 Shizuku';
+  String get embeddedShizukuTitle => '權限管理';
+
+  @override
+  String get privilegeBackendTitle => '特權後端';
+
+  @override
+  String get startLabel => '啟動';
+
+  @override
+  String get openDeveloperOptions => '開啟開發者選項';
+
+  @override
+  String get oneTapPair => '一鍵配對';
+
+  @override
+  String get pcAdbAuthTitle => '電腦 ADB 授權';
+
+  @override
+  String get copyAdbCommand => '複製';
+
+  @override
+  String get copiedAdbCommand => '已複製電腦授權指令';
+
+  @override
+  String get authorizeRoot => '授權 Root';
+
+  @override
+  String get rootGrantedLabel => 'Root 已授權';
 
   @override
   String get connectingShort => '正在連線';
@@ -3725,10 +3885,16 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get theme => '主題';
 
   @override
-  String get virtualDisplaySection => '虛擬螢幕與顯示';
+  String get virtualDisplaySection => '控制方式';
 
   @override
-  String get keepAliveSection => '背景與保活';
+  String get keepAliveSection => '安全與運行';
+
+  @override
+  String get extrasSection => '附加內容';
+
+  @override
+  String get primaryScreen720pHint => '必須將主螢幕解析度設定為 720P 才可使用主屏模式';
 
   @override
   String get updatesMirrorsSection => '軟體更新';
@@ -3884,7 +4050,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get checkingUpdates => '檢查中…';
 
   @override
-  String get updateRuntime => '更新 Runtime';
+  String get updateRuntime => '更新執行環境';
+
+  @override
+  String get updateNetworkError => '網路連線失敗，請檢查網路或切換下載來源後重試';
 
   @override
   String get runtimeUpdatePrompt => '發現新的執行環境，是否立即更新？';
@@ -4129,6 +4298,11 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String sanitizedApplied(int changes, int batches) {
     return '已規整並套用 $changes 項變更($batches 批)';
+  }
+
+  @override
+  String sanitizedAppliedWithRemoved(int changes, int batches, int removed) {
+    return '已規整並套用 $changes 項變更($batches 批),已移除 $removed 項不支援的設定';
   }
 
   @override
@@ -5262,13 +5436,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get rollbackRuntime => '切換至上一版 Runtime';
+  String get rollbackRuntime => '切換至上一版執行環境';
 
   @override
   String get rollbackRuntimePrompt => '將暫停任務並切換執行環境；實例設定會保留。是否繼續？';
 
   @override
-  String get noPreviousRuntime => '沒有可用的上一版 Runtime';
+  String get noPreviousRuntime => '沒有可用的上一版執行環境';
 
   @override
   String get enterFraction => '請輸入 0 到 1 之間的小數';

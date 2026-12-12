@@ -683,7 +683,7 @@ abstract class AppLocalizations {
   /// No description provided for @installRuntime.
   ///
   /// In zh, this message translates to:
-  /// **'安装 Runtime'**
+  /// **'安装运行环境'**
   String get installRuntime;
 
   /// No description provided for @runtimeInstallPageTitle.
@@ -727,12 +727,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已解包 {n} 项'**
   String runtimeInstallEntries(int n);
-
-  /// No description provided for @runtimeInstallBundled.
-  ///
-  /// In zh, this message translates to:
-  /// **'使用安装包内置的运行环境，无需联网下载'**
-  String get runtimeInstallBundled;
 
   /// No description provided for @runtimeInstallDone.
   ///
@@ -809,13 +803,13 @@ abstract class AppLocalizations {
   /// No description provided for @startRuntime.
   ///
   /// In zh, this message translates to:
-  /// **'启动 Runtime'**
+  /// **'启动运行环境'**
   String get startRuntime;
 
   /// No description provided for @stopRuntime.
   ///
   /// In zh, this message translates to:
-  /// **'停止 Runtime'**
+  /// **'停止运行环境'**
   String get stopRuntime;
 
   /// No description provided for @instances.
@@ -1007,8 +1001,56 @@ abstract class AppLocalizations {
   /// No description provided for @importConfig.
   ///
   /// In zh, this message translates to:
-  /// **'导入/规整配置'**
+  /// **'导入配置'**
   String get importConfig;
+
+  /// No description provided for @importInvalidJson.
+  ///
+  /// In zh, this message translates to:
+  /// **'配置文件无效：请选择有效的 AzurPilot JSON 配置文件'**
+  String get importInvalidJson;
+
+  /// No description provided for @importDisclaimerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'免责声明'**
+  String get importDisclaimerTitle;
+
+  /// No description provided for @importDisclaimerBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入配置将自动覆盖当前部分设置，并可能因版本或设备差异导致异常。建议优先在应用内手动配置，确认继续导入吗？'**
+  String get importDisclaimerBody;
+
+  /// No description provided for @continueImport.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续导入'**
+  String get continueImport;
+
+  /// No description provided for @resetConfig.
+  ///
+  /// In zh, this message translates to:
+  /// **'重置配置'**
+  String get resetConfig;
+
+  /// No description provided for @resetConfigConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定将当前配置恢复为默认设置吗？'**
+  String get resetConfigConfirm;
+
+  /// No description provided for @resetConfigDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'已重置 {count} 项配置'**
+  String resetConfigDone(int count);
+
+  /// No description provided for @exportedConfigFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导出配置文件：{name}'**
+  String exportedConfigFile(String name);
 
   /// No description provided for @exportConfig.
   ///
@@ -1019,8 +1061,20 @@ abstract class AppLocalizations {
   /// No description provided for @importHint.
   ///
   /// In zh, this message translates to:
-  /// **'粘贴 AzurPilot（含桌面版）导出的 JSON 配置，将自动规整日期、数值区间与 Android 控制器参数。'**
+  /// **'选择 AzurPilot（含桌面版）导出的 JSON 配置文件（仅支持文件导入，不可手动填写），将自动规整日期、数值区间，并移除手机端不支持的配置。'**
   String get importHint;
+
+  /// No description provided for @importPickFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择配置文件'**
+  String get importPickFile;
+
+  /// No description provided for @importSelectedFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'已选择文件：{name}'**
+  String importSelectedFile(String name);
 
   /// No description provided for @importPatchCurrent.
   ///
@@ -1037,7 +1091,7 @@ abstract class AppLocalizations {
   /// No description provided for @startupRemember.
   ///
   /// In zh, this message translates to:
-  /// **'随 Runtime 自启动'**
+  /// **'随运行环境自启动'**
   String get startupRemember;
 
   /// No description provided for @statsTitle.
@@ -1163,7 +1217,7 @@ abstract class AppLocalizations {
   /// No description provided for @manageUpdates.
   ///
   /// In zh, this message translates to:
-  /// **'Runtime 与应用更新'**
+  /// **'运行环境与应用更新'**
   String get manageUpdates;
 
   /// No description provided for @manageMirrors.
@@ -1211,7 +1265,7 @@ abstract class AppLocalizations {
   /// No description provided for @testSampleOcr.
   ///
   /// In zh, this message translates to:
-  /// **'实测样本截图 (sample.png)'**
+  /// **'测试'**
   String get testSampleOcr;
 
   /// No description provided for @ocrHardwareAcceleration.
@@ -1532,6 +1586,18 @@ abstract class AppLocalizations {
   /// **'未运行'**
   String get statusNotRunning;
 
+  /// No description provided for @privilegeRequiredChip.
+  ///
+  /// In zh, this message translates to:
+  /// **'未授权'**
+  String get privilegeRequiredChip;
+
+  /// No description provided for @privilegeRequiredHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'未配置 Shizuku 等特权权限，点击前往授权'**
+  String get privilegeRequiredHint;
+
   /// No description provided for @statusUpdating.
   ///
   /// In zh, this message translates to:
@@ -1637,13 +1703,13 @@ abstract class AppLocalizations {
   /// No description provided for @saveApPassword.
   ///
   /// In zh, this message translates to:
-  /// **'保存 AP 访问密码'**
+  /// **'设置密码'**
   String get saveApPassword;
 
   /// No description provided for @apPasswordHint.
   ///
   /// In zh, this message translates to:
-  /// **'AzurPilot 访问密码（留空保持原值）'**
+  /// **'请输入新密码'**
   String get apPasswordHint;
 
   /// No description provided for @passwordSavedRestart.
@@ -1669,6 +1735,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前状态：{state}'**
   String cfCurrentState(String state);
+
+  /// No description provided for @lanAccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网访问'**
+  String get lanAccess;
+
+  /// No description provided for @lanAccessHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许同一网络的设备使用访问密码打开 WebUI，重启运行环境后生效。'**
+  String get lanAccessHint;
 
   /// No description provided for @cfRemoteAccess.
   ///
@@ -1787,8 +1865,62 @@ abstract class AppLocalizations {
   /// No description provided for @embeddedShizukuTitle.
   ///
   /// In zh, this message translates to:
-  /// **'内置 Shizuku'**
+  /// **'权限管理'**
   String get embeddedShizukuTitle;
+
+  /// No description provided for @privilegeBackendTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'特权后端'**
+  String get privilegeBackendTitle;
+
+  /// No description provided for @startLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动'**
+  String get startLabel;
+
+  /// No description provided for @openDeveloperOptions.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开开发者选项'**
+  String get openDeveloperOptions;
+
+  /// No description provided for @oneTapPair.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键配对'**
+  String get oneTapPair;
+
+  /// No description provided for @pcAdbAuthTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'电脑 ADB 授权'**
+  String get pcAdbAuthTitle;
+
+  /// No description provided for @copyAdbCommand.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制'**
+  String get copyAdbCommand;
+
+  /// No description provided for @copiedAdbCommand.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制电脑授权指令'**
+  String get copiedAdbCommand;
+
+  /// No description provided for @authorizeRoot.
+  ///
+  /// In zh, this message translates to:
+  /// **'授权 Root'**
+  String get authorizeRoot;
+
+  /// No description provided for @rootGrantedLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'Root 已授权'**
+  String get rootGrantedLabel;
 
   /// No description provided for @connectingShort.
   ///
@@ -2219,14 +2351,26 @@ abstract class AppLocalizations {
   /// No description provided for @virtualDisplaySection.
   ///
   /// In zh, this message translates to:
-  /// **'虚拟屏与显示'**
+  /// **'控制方式'**
   String get virtualDisplaySection;
 
   /// No description provided for @keepAliveSection.
   ///
   /// In zh, this message translates to:
-  /// **'后台与保活'**
+  /// **'安全与运行'**
   String get keepAliveSection;
+
+  /// No description provided for @extrasSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'附加内容'**
+  String get extrasSection;
+
+  /// No description provided for @primaryScreen720pHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'必须将主屏幕分辨率设置为 720P 才可使用主屏模式'**
+  String get primaryScreen720pHint;
 
   /// No description provided for @updatesMirrorsSection.
   ///
@@ -2495,7 +2639,7 @@ abstract class AppLocalizations {
   /// No description provided for @hostVersion.
   ///
   /// In zh, this message translates to:
-  /// **'宿主版本'**
+  /// **'App版本'**
   String get hostVersion;
 
   /// No description provided for @currentVersion.
@@ -2537,8 +2681,14 @@ abstract class AppLocalizations {
   /// No description provided for @updateRuntime.
   ///
   /// In zh, this message translates to:
-  /// **'更新 Runtime'**
+  /// **'更新运行环境'**
   String get updateRuntime;
+
+  /// No description provided for @updateNetworkError.
+  ///
+  /// In zh, this message translates to:
+  /// **'网络连接失败，请检查网络或切换下载源后重试'**
+  String get updateNetworkError;
 
   /// No description provided for @runtimeUpdatePrompt.
   ///
@@ -2983,6 +3133,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已规整并应用 {changes} 项改动（{batches} 批）'**
   String sanitizedApplied(int changes, int batches);
+
+  /// No description provided for @sanitizedAppliedWithRemoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已规整并应用 {changes} 项改动（{batches} 批），已移除 {removed} 项不支持的配置'**
+  String sanitizedAppliedWithRemoved(int changes, int batches, int removed);
 
   /// No description provided for @importPresetNameHint.
   ///
@@ -5070,7 +5226,7 @@ abstract class AppLocalizations {
   /// No description provided for @rollbackRuntime.
   ///
   /// In zh, this message translates to:
-  /// **'切换到上一版 Runtime'**
+  /// **'切换到上一版运行环境'**
   String get rollbackRuntime;
 
   /// No description provided for @rollbackRuntimePrompt.
@@ -5082,7 +5238,7 @@ abstract class AppLocalizations {
   /// No description provided for @noPreviousRuntime.
   ///
   /// In zh, this message translates to:
-  /// **'没有可用的上一版 Runtime'**
+  /// **'没有可用的上一版运行环境'**
   String get noPreviousRuntime;
 
   /// No description provided for @enterFraction.

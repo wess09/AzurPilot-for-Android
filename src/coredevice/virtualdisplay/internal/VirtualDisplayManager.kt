@@ -5,6 +5,7 @@ import android.hardware.display.VirtualDisplay
 import android.os.Build
 import android.view.Display
 import android.view.Surface
+import com.azurpilot.ghio.coredevice.bridge.InputControlUtils
 import com.azurpilot.ghio.coredevice.bridge.NativeBridgeLib
 import com.azurpilot.ghio.constant.AndroidVersions
 import com.azurpilot.ghio.constant.DefaultDisplayConfig
@@ -251,8 +252,15 @@ object VirtualDisplayManager {
         }
     }
 
+    internal fun touchDisplay(): VirtualDisplay? = virtualDisplay.get()?.takeIf {
+        state.get() == STATE_CAPTURING && displayId.get() > 0 && it.display.isValid
+    }
+
     private fun releaseResources() {
-        displayId.set(DISPLAY_NONE)
+        synchronized(InputControlUtils) {
+            BridgeTouch.cancel()
+            displayId.set(DISPLAY_NONE)
+        }
         try {
             virtualDisplay.get()?.let { vd ->
                 vd.release()

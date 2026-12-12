@@ -43,13 +43,12 @@ class ReleaseDeliveryTest {
         put("apkUrl", "$base/universal.apk")
     }
 
-    @Test fun `selects per ABI update packages and rewrites both release sources`() {
-        val parsed = ReleaseCatalog.parse(manifest(ReleaseSource.GITHUB.base.trimEnd('/'), image()), "x86_64", ReleaseSource.CNB)
+    @Test fun `selects per ABI update packages and keeps release source urls`() {
+        val parsed = ReleaseCatalog.parse(manifest(ReleaseSource.GITHUB.base.trimEnd('/'), image()), "x86_64", ReleaseSource.GITHUB)
         assertEquals(123, parsed.versionCode); assertEquals("x86-runtime", parsed.runtime.version)
-        assertEquals(ReleaseSource.CNB.base + "x86.tar.xz", parsed.runtime.url)
-        assertEquals(ReleaseSource.CNB.base + "x86.apk", parsed.app.url)
+        assertEquals(ReleaseSource.GITHUB.base + "x86.tar.xz", parsed.runtime.url)
         assertEquals(ReleaseSource.GITHUB.base + "x86.apk", ReleaseSource.GITHUB.artifactUrl(parsed.app.url))
-        assertFails { ReleaseCatalog.parse(manifest("https://example.invalid", image()), "unsupported", ReleaseSource.CNB) }
+        assertFails { ReleaseCatalog.parse(manifest("https://example.invalid", image()), "unsupported", ReleaseSource.GITHUB) }
     }
 
     @Test fun `slim deployment fetches manifest verifies download and installs runtime`(): Unit = runBlocking {
@@ -63,7 +62,7 @@ class ReleaseDeliveryTest {
             val bytes = image()
             server.enqueue(MockResponse.Builder().body(manifest(server.url("/").toString().trimEnd('/'), bytes).toString()).build())
             server.enqueue(MockResponse.Builder().body(Buffer().write(bytes)).build())
-            val artifact = ReleaseClient(client) { server.url("/latest.json").toString() }.read(ReleaseSource.CNB, "x86_64").runtime
+            val artifact = ReleaseClient(client) { server.url("/latest.json").toString() }.read(ReleaseSource.GITHUB, "x86_64").runtime
             val downloaded = ArtifactDownloader(home.resolve("downloads"), client).download(artifact.url, artifact.sha256, artifact.size)
             val installer = RuntimeInstaller(home.resolve("runtime"))
             installer.install(artifact.version) { downloaded.inputStream() }

@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
  *
  * 服务仅绑定回环地址 `127.0.0.1:22301`。请求与常规响应均为一行 JSON；`screencap` 成功时，
  * 元数据 JSON 行之后立即写入 `length` 字节的原始 BGR 数据。当前端点为 `ping`、`screencap`、
- * `click`、`swipe`、`equipment_code_read`、`equipment_code_input`、`app_prepare`、`app_focus` 和
+ * `click`、`swipe`、`touch`、`equipment_code_read`、`equipment_code_input`、`app_prepare`、`app_focus` 和
  * `shell`，
  * 每个响应都会回显请求的 `id`。协议的兼容性以此实现和
  * `doc/privileged-bridge-protocol.md` 为准，不应凭不存在的历史脚本或未固定的上游补丁推断。
@@ -49,7 +49,7 @@ import kotlin.math.roundToInt
  *
  * The service binds only `127.0.0.1:22301`. Requests and ordinary responses are one JSON line;
  * after a successful `screencap` metadata line it immediately writes `length` bytes of raw BGR data.
- * Current endpoints are `ping`, `screencap`, `click`, `swipe`, `equipment_code_read`,
+ * Current endpoints are `ping`, `screencap`, `click`, `swipe`, `touch`, `equipment_code_read`,
  * `equipment_code_input`, `app_prepare`, `app_start`, `app_focus`, and `shell`, and every response echoes
  * the request `id`. Compatibility is defined by this implementation and
  * `doc/privileged-bridge-protocol.md`; do not infer it from absent historical scripts or an
@@ -343,6 +343,7 @@ object BridgeServer {
         SharedFrameServer.stop()
         val socket = serverSocket ?: return
         serverSocket = null
+        BridgeTouch.cancel()
         runCatching { socket.close() }
             .onFailure { Ln.w("$TAG: close server socket failed: ${it.message}") }
         Ln.i("$TAG: stopped")
@@ -363,12 +364,12 @@ object BridgeServer {
                 continue
             }
             val no = clientCounter.incrementAndGet()
-            thread(isDaemon = true, name = "azurpilot-client-$no") { serveClient(client, no) }
+            thread(isDaemon = true, name = "azurpilot-client-$no") { serveClient(client, no, socket) }
         }
     }
 
-    private fun serveClient(socket: Socket, clientNo: Int) {
-        val conn = Conn(socket)
+    private fun serveClient(socket: Socket, clientNo: Int, listener: ServerSocket) {
+        val conn = Conn(socket, listener)
         Ln.i("$TAG: client #$clientNo connected from ${socket.remoteSocketAddress}")
         try {
             while (true) {
@@ -397,6 +398,7 @@ object BridgeServer {
             Ln.e("$TAG: client #$clientNo unexpected error", e)
         } finally {
             Ln.i("$TAG: client #$clientNo disconnected")
+            BridgeTouch.cancel(conn)
             conn.close()
         }
     }
@@ -412,16 +414,19 @@ object BridgeServer {
 
         try {
             when (method) {
-                "ping" -> reply(
-                    JSONObject()
-                        .put("ok", true)
-                        .put("pong", true)
-                        .put("capabilities", JSONObject().put("inputText", true)
-                            .put("appFocus", true)
-                            .put("appStart", true)
-                            .put("equipmentCode", true)
-                            .put("nativeGameResolution", true)
-                            .put("sharedMemoryScreencap", SharedFrameServer.isRunning()))
+                "ping" -> {
+                    val flags = JSONObject().put("inputText", true)
+                        .put("appFocus", true)
+                        .put("appStart", true)
+                        .put("equipmentCode", true)
+                        .put("nativeGameResolution", true)
+                        .put("sharedMemoryScreencap", SharedFrameServer.isRunning())
+                    val names = JSONArray()
+                    for (key in flags.keys()) if (flags.getBoolean(key)) names.put(key)
+                    if (BridgeTouch.available()) names.put("touch_v1")
+                    reply(ok().put("pong", true)
+                        .put("capabilities", names)
+                        .put("capabilityFlags", flags)
                         .put("sharedFrameSocket", SharedFrameServer.SOCKET_NAME)
                         .put("displayId", VirtualDisplayManager.getDisplayId())
                         .put("loginOnPrimary", ChannelLoginHandoff.isPending(
@@ -429,8 +434,10 @@ object BridgeServer {
                         ))
                         .put("capture", if (NativeBridgeLib.LOADED) NativeBridgeLib.getCaptureDiagnostics() else "native not loaded")
                         .put("uptime", (SystemClock.elapsedRealtime() - startedAtMs) / 1000.0)
-                )
+                    )
+                }
 
+                "touch" -> reply(BridgeTouch.handle(conn, request) { serverSocket === conn.listener })
                 "screencap" -> handleScreencap(conn, ::reply)
                 "click" -> handleClick(request, ::reply)
                 "swipe" -> handleSwipe(request, ::reply)
@@ -465,10 +472,12 @@ object BridgeServer {
                 }
                 else -> reply(err(if (method == null) "unknown method: None" else "unknown method: '$method'"))
             }
+        } catch (e: IOException) {
+            throw e
         } catch (e: Exception) {
             // 单请求失败不能拖垮服务：记日志 + 错误帧，连接保持
             Ln.e("$TAG: request '$method' failed", e)
-            runCatching { reply(err(e.message ?: e.toString())) }
+            reply(err(e.message ?: e.toString()))
         }
     }
 
@@ -481,11 +490,11 @@ object BridgeServer {
      * the budget is exhausted.
      */
     private fun handleScreencap(conn: Conn, reply: (JSONObject) -> Unit) {
-        DEVICE_LOCK.withLock {
-            if (!NativeBridgeLib.LOADED) {
-                reply(err("native bridge not loaded"))
-                return@withLock
-            }
+        if (!NativeBridgeLib.LOADED) {
+            reply(err("native bridge not loaded"))
+            return
+        }
+        val (header, frame) = DEVICE_LOCK.withLock {
             val deadline = SystemClock.uptimeMillis() + SCREENCAP_RETRY_BUDGET_MS
             var attempts = 0
             var bytes: ByteArray? = null
@@ -525,23 +534,21 @@ object BridgeServer {
             }
             if (bytes == null) {
                 // 预算耗尽仍失败：保持既有错误文案与 diagnostics 内容，客户端依赖其排障
-                reply(err(mismatch ?: ("no frame available: display=${VirtualDisplayManager.getDisplayId()} " +
-                    NativeBridgeLib.getCaptureDiagnostics())))
-                return@withLock
+                return@withLock err(mismatch ?: ("no frame available: display=${VirtualDisplayManager.getDisplayId()} " +
+                    NativeBridgeLib.getCaptureDiagnostics())) to null
             }
-            reply(
-                JSONObject()
-                    .put("ok", true)
-                    .put("width", cfg.width)
-                    .put("height", cfg.height)
-                    .put("channels", 3)
-                    .put("length", bytes.size)
-                    // 本轮帧缓冲生命周期内的帧序号：客户端比对相邻 screencap 的值即可识别
-                    // 画面冻结（进程被 ROM 冻结时值不再增长）
-                    .put("frames", NativeBridgeLib.getFrameCount())
-            )
-            conn.sendRaw(bytes)
+            JSONObject()
+                .put("ok", true)
+                .put("width", cfg.width)
+                .put("height", cfg.height)
+                .put("channels", 3)
+                .put("length", bytes.size)
+                // 本轮帧缓冲生命周期内的帧序号：客户端比对相邻 screencap 的值即可识别
+                // 画面冻结（进程被 ROM 冻结时值不再增长）
+                .put("frames", NativeBridgeLib.getFrameCount()) to bytes
         }
+        reply(header)
+        if (frame != null) conn.sendRaw(frame)
     }
 
     /**
@@ -572,6 +579,10 @@ object BridgeServer {
         val x = request.getInt("x")
         val y = request.getInt("y")
         DEVICE_LOCK.withLock {
+            BridgeTouch.busy()?.let {
+                reply(it)
+                return@withLock
+            }
             val displayId = VirtualDisplayManager.getDisplayId()
             if (displayId == VirtualDisplayManager.DISPLAY_NONE) {
                 reply(err("no active virtual display"))
@@ -597,6 +608,10 @@ object BridgeServer {
         val y2 = request.getInt("y2")
         val durationMs = request.optLong("duration", DEFAULT_SWIPE_MS).coerceAtLeast(0)
         DEVICE_LOCK.withLock {
+            BridgeTouch.busy()?.let {
+                reply(it)
+                return@withLock
+            }
             val displayId = VirtualDisplayManager.getDisplayId()
             if (displayId == VirtualDisplayManager.DISPLAY_NONE) {
                 reply(err("no active virtual display"))
@@ -731,7 +746,7 @@ object BridgeServer {
      * (ocr was dropped), so only line reads are needed; BufferedInputStream underneath keeps
      * the byte position naturally aligned should a frame-reading endpoint be added later.
      */
-    private class Conn(private val socket: Socket) {
+    private class Conn(private val socket: Socket, val listener: ServerSocket) {
 
         private val input = BufferedInputStream(socket.getInputStream(), BUFFER_SIZE)
         private val output = BufferedOutputStream(socket.getOutputStream(), BUFFER_SIZE)

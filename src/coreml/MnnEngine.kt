@@ -117,6 +117,7 @@ class MnnEngine(private val context: Context) : AutoCloseable {
         put("worker_process_isolated", true)
         put("worker_pid", android.os.Process.myPid())
         put("models", JsonArray(models.values.toList()))
+        put("weights_available", weightsAvailable())
         put("active_sessions", sessions.size)
         put("backend", "cpu")
         put("threads", configuredThreads)
@@ -211,13 +212,33 @@ class MnnEngine(private val context: Context) : AutoCloseable {
         if (target.isFile && digest(target) == hash) return target
         val temporary = File(directory, "$hash.partial")
         try {
-            context.assets.open("ocr/" + spec.getValue("asset").jsonPrimitive.content).use { input ->
+            // 纯净 APK 不内置权重：模型由 RuntimeManager 在安装 Runtime 时按 manifest
+            // 的 sha256 复制进本目录（哈希即文件名）；两处都没有说明 Runtime 未就绪。
+            // Pure APKs ship no weights: RuntimeManager copies manifest-verified models
+            // into this directory at install time (hash as filename); missing in both
+            // places means the runtime is not ready yet.
+            val asset = spec.getValue("asset").jsonPrimitive.content
+            val source = runCatching { context.assets.open("ocr/$asset") }.getOrNull()
+                ?: throw IllegalStateException(
+                    "OCR 模型未就绪：请安装或更新 Runtime（模型随 Runtime 分发，安装时复制到本机）" +
+                        " / OCR weights unavailable: install or update the runtime first")
+            source.use { input ->
                 temporary.outputStream().use { input.copyTo(it) }
             }
             check(digest(temporary) == hash) { "MNN model checksum mismatch" }
             android.system.Os.rename(temporary.absolutePath, target.absolutePath)
         } finally { temporary.delete() }
         return target
+    }
+
+    /** 六个模型是否全部可解析（APK 资产或已复制进本目录的副本），供诊断与状态上报。 / Whether all six models resolve (APK assets or local copies), for diagnostics and status. */
+    @Synchronized
+    fun weightsAvailable(): Boolean = models.values.all { spec ->
+        val conversion = spec.jsonObject.getValue("mnn").jsonObject
+        val asset = conversion.getValue("asset").jsonPrimitive.content
+        val hash = conversion.getValue("sha256").jsonPrimitive.content
+        runCatching { context.assets.open("ocr/$asset") }.isSuccess ||
+            File(directory, "$hash.mnn").isFile
     }
 
     /** 服务停止后释放所有原生资源。 / Releases native resources after the server stops. */

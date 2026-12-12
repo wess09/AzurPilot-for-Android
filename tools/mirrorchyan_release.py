@@ -19,9 +19,9 @@ SOURCE_REPO = "wess09/AzurPilot-for-Android"
 
 
 def resolve(manifest: dict, release: dict) -> dict:
-    """校验五个 APK 和两个 rootfs，并用归档哈希区分同版本的 rootfs 重建。
+    """校验纯净 APK 与双架构 Runtime，并用归档哈希区分同版本的 rootfs 重建。
 
-    Validates five APKs and two rootfs archives, distinguishing rootfs rebuilds by archive hash.
+    Validates the pure APKs and two runtime archives, distinguishing rootfs rebuilds by archive hash.
     """
     if release["tag_name"] != cnb.RELEASE_TAG or release.get("draft"):
         raise ValueError("MirrorChyan must use the published rolling release")
@@ -30,16 +30,12 @@ def resolve(manifest: dict, release: dict) -> dict:
         raise ValueError("Missing per-ABI update APK metadata")
 
     packages = []
-    for rid, field in (
-        ("AzurPilotAndroid", "fullApks"),
-        ("AzurPilotAndroidUpdate", "updateApks"),
-    ):
-        for abi in cnb.ABIS:
-            entry = manifest[field][abi]
-            packages.append({"rid": rid, "os": "android",
-                             "arch": "arm64" if abi == "arm64-v8a" else abi,
-                             "filename": unquote(entry["url"].rsplit("/", 1)[-1]),
-                             "sha256": entry["sha256"], "size": entry["size"]})
+    for abi in cnb.ABIS:
+        entry = manifest["updateApks"][abi]
+        packages.append({"rid": "AzurPilotAndroidUpdate", "os": "android",
+                         "arch": "arm64" if abi == "arm64-v8a" else abi,
+                         "filename": unquote(entry["url"].rsplit("/", 1)[-1]),
+                         "sha256": entry["sha256"], "size": entry["size"]})
     packages.append({"rid": "AzurPilotAndroidUpdate", "os": "android", "arch": "",
                      "filename": unquote(manifest["apkUrl"].rsplit("/", 1)[-1]),
                      "sha256": manifest["apkSha256"], "size": manifest["apkSize"]})

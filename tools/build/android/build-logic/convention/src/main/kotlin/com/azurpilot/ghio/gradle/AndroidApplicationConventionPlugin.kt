@@ -13,13 +13,13 @@ import org.gradle.kotlin.dsl.register
 /**
  * 随包发布的 ABI 列表；debug 构建可用 build.debugAbi 收窄到单个 ABI 以缩短构建时间
  *
- * 内置 rootfs 的架构必须与之匹配：release CI 用 -Pazurpilot.releaseAbi 按架构收窄，
- * 且只打包该架构的 rootfs（PRoot 不做指令模拟）。
+ * APK 不再内置 Runtime 或 OCR 权重；release CI 用 -Pazurpilot.releaseAbi 按架构收窄
+ * 原生库（PRoot 不做指令模拟）。
  *
  * The ABIs that ship; a debug build can narrow to one via build.debugAbi to save build time.
  *
- * The bundled rootfs must match: release CI narrows per arch with -Pazurpilot.releaseAbi
- * and bundles that arch's rootfs (proot does not emulate).
+ * The APK bundles neither the runtime nor OCR weights; release CI narrows native
+ * libraries per arch with -Pazurpilot.releaseAbi (proot does not emulate).
  */
 private val SHIPPED_ABIS = listOf("arm64-v8a", "x86_64")
 
@@ -188,7 +188,7 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
             }
 
             val debugAbis = listSetting("build.debugAbi").ifEmpty { SHIPPED_ABIS }
-            // 完整包与轻量更新包共用架构参数；无签名 CI 的 debug 包也必须按同一规则收窄。
+            // 更新包与按架构包共用架构参数；无签名 CI 的 debug 包也必须按同一规则收窄。
             val releaseAbi = providers.gradleProperty("azurpilot.releaseAbi").orNull?.trim().orEmpty()
             require(releaseAbi.isEmpty() || releaseAbi in SHIPPED_ABIS) {
                 "azurpilot.releaseAbi must be one of $SHIPPED_ABIS, got \"$releaseAbi\""

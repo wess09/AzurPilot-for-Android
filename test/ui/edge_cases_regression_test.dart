@@ -885,6 +885,150 @@ void main() {
   });
 
   group('Overview initial translation loading', () {
+    testWidgets('home keeps status and navigation while the three data cards load', (tester) async {
+      tester.view.physicalSize = const Size(390, 1350);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final host = _RegressionHost({'loaded': false});
+      final ready = {
+        ..._baseState(),
+        'installed': true,
+        'runtime': 'running',
+        'topics': {
+          'overview': {
+            'resources': [
+              {'name': 'Oil', 'label': 'Oil', 'value': 123},
+            ],
+            'tasks': <dynamic>[],
+          },
+          'logs': {'entries': <dynamic>[]},
+        },
+      };
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+      for (final snapshot in [
+        {'loaded': false},
+        {...ready, 'runtime': 'starting'},
+        {...ready, 'connection': 'connecting'},
+        {...ready, 'overviewLoading': true},
+      ]) {
+        host.update(snapshot);
+        await tester.pump();
+        expect(find.text('AzurPilot'), findsOneWidget);
+        expect(find.text('正在启动'), findsOneWidget);
+        expect(find.text('加载中…'), findsNWidgets(3));
+        for (final text in ['概览', '管理', '状态', '资源概览', '任务计划', '实时日志']) {
+          expect(find.text(text), findsWidgets);
+        }
+        for (final text in ['已就绪', '自定义', '石油', '123']) {
+          expect(find.text(text), findsNothing);
+        }
+      }
+      host.update({...ready, 'overviewLoading': false});
+      await tester.pumpAndSettle();
+      expect(find.text('石油'), findsOneWidget);
+      expect(find.text('管理'), findsOneWidget);
+      host.update({...ready, 'connection': 'connecting'});
+      await tester.pump();
+      expect(find.text('石油'), findsNothing);
+      host.update({...ready, 'connection': 'failed', 'runtime': 'failed',
+        'runtimeError': '测试启动失败', 'topics': <String, dynamic>{}});
+      await tester.pumpAndSettle();
+      expect(find.text('加载中…'), findsNothing);
+      expect(find.text('管理'), findsOneWidget);
+      expect(find.text('测试启动失败'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('remote status ignores local runtime and supports reconnect', (tester) async {
+      final remote = {
+        ..._baseState(local: false, connected: false),
+        'name': 'PC',
+        'runtime': 'starting',
+        'runtimeError': '本机错误',
+        'installation': 'Extracting',
+        'connection': 'connecting',
+      };
+      final host = _RegressionHost(remote);
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+      await tester.pumpAndSettle();
+      expect(find.text('远程 · PC'), findsOneWidget);
+      expect(find.text('正在连接'), findsOneWidget);
+      expect(find.text('本机错误'), findsNothing);
+      expect(find.text('正在启动'), findsNothing);
+      host.update({...remote, 'connection': 'connected', 'overviewLoading': true});
+      await tester.pumpAndSettle();
+      expect(find.text('已连接'), findsOneWidget);
+      host.update({...remote, 'connection': 'failed'});
+      await tester.pumpAndSettle();
+      expect(find.text('连接失败'), findsOneWidget);
+      expect(find.text('重新连接'), findsOneWidget);
+      await tester.tap(find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == 'MorphToggleButton',
+      ));
+      await tester.pumpAndSettle();
+      expect(host.commandCalls.any((call) => call.$1 == 'reconnect'), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('overview stays localized before schema, after English replies and on reconnect', (tester) async {
+      tester.view.physicalSize = const Size(390, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final state = _baseState();
+      state['topics'] = const {
+        'overview': {
+          'resources': [
+            {'name': 'Oil', 'label': 'Oil', 'value': 0},
+            {'name': 'Pt', 'label': 'Event PT', 'value': 0},
+            {'name': 'YellowCoin', 'label': 'OpSi Coins', 'value': 0},
+            {'name': 'Core', 'label': 'Core Data', 'value': 0},
+          ],
+          'tasks': [
+            {'name': 'Commission', 'title': 'Commission', 'state': 'waiting'},
+          ],
+        },
+      };
+      final host = _RegressionHost(state);
+      final reply = Completer<Map<String, dynamic>>();
+      host.onApi = (method, params) async {
+        if (method != 'schema.get') return {};
+        if (reply.isCompleted) throw StateError('offline');
+        return reply.future;
+      };
+      void checkChinese() {
+        for (final label in ['石油', '活动PT', '大世界黄币', '核心数据', '委托', '等待中']) {
+          expect(find.text(label), findsOneWidget);
+        }
+        expect(find.text('Oil'), findsNothing);
+        expect(find.text('Commission'), findsNothing);
+      }
+
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+      await tester.pumpAndSettle();
+      checkChinese();
+      reply.complete({
+        'translations': {
+          'Gui': {'Overview': {'Oil': 'Oil'}},
+          'Task': {'Commission': {'name': 'Commission'}},
+        },
+      });
+      await tester.pumpAndSettle();
+      checkChinese();
+      host.update({...state, 'connection': 'disconnected'});
+      await tester.pumpAndSettle();
+      host.update(state);
+      await tester.pumpAndSettle();
+      checkChinese();
+      await tester.tap(find.text('自定义'));
+      await tester.pumpAndSettle();
+      expect(find.text('活动PT'), findsWidgets);
+      expect(find.text('Event PT'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets(
       'Overview fetches schema translations when host connects after initial mount',
       (tester) async {

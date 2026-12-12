@@ -29,7 +29,12 @@ SHA = re.compile(r"[0-9a-f]{40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 FRONTEND = re.compile(r"frontend-[0-9a-f]{40}\.tar\.xz")
 VERSIONED_APK = re.compile(
-    r"AzurPilot-Android-\d+\.\d+\.\d+-((?:(?:arm64-v8a|x86_64)-)?(?:full|update))-[0-9a-f]{16}\.apk"
+    r"AzurPilot-Android-\d+\.\d+\.\d+-((?:(?:arm64-v8a|x86_64)-)?update)-[0-9a-f]{16}\.apk"
+)
+# 内置 Runtime 的 full APK 已停发；仅用于识别并清理历史残留，绝不保留。
+# Full APKs with the bundled runtime are retired; matched only to purge leftovers.
+RETIRED_FULL_APK = re.compile(
+    r"AzurPilot-Android-\d+\.\d+\.\d+-.*-full(-[0-9a-f]{16})?\.apk"
 )
 VERSIONED_RUNTIME = re.compile(r"(rootfs-(?:arm64-v8a|x86_64))-[0-9a-f]{16}\.tar\.xz")
 # avp2.<abi>.<序号>.<commit>.<image>：第三段序号决定整包更新，其余段仅作记录。
@@ -51,10 +56,10 @@ def digest(path: Path, algorithm: str = "sha256") -> str:
 
 
 def asset_entries(manifest: dict) -> list[tuple[dict, str]]:
-    """要求正式 APK 与双架构 Runtime 齐全，兼容尚未提供按架构更新包的旧发布。
+    """要求纯净 APK 与双架构 Runtime 齐全，兼容尚未提供按架构更新包的旧发布。
 
-    Requires signed APKs and both runtime architectures, supporting older releases without
-    per-ABI update APKs.
+    Requires the pure APKs and both runtime architectures, supporting older releases without
+    per-ABI update APKs. Full APKs are retired and never appear in a current manifest.
     """
     version = manifest["versionName"]
     if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
@@ -71,9 +76,10 @@ def asset_entries(manifest: dict) -> list[tuple[dict, str]]:
     if "updateApks" in manifest and (not isinstance(manifest["updateApks"], dict)
                                      or any(abi not in manifest["updateApks"] for abi in ABIS)):
         raise ValueError("Missing per-ABI update APK metadata")
+    if "fullApks" in manifest:
+        raise ValueError("fullApks is retired; pure APKs ship without the bundled runtime")
     for abi in ABIS:
         entries.append((manifest["runtimes"][abi], f"rootfs-{abi}.tar.xz"))
-        entries.append((manifest["fullApks"][abi], f"AzurPilot-Android-{version}-{abi}-full.apk"))
         if "updateApks" in manifest:
             entries.append((manifest["updateApks"][abi], f"AzurPilot-Android-{version}-{abi}-update.apk"))
     resolved = []
@@ -106,13 +112,16 @@ def validate_source_urls(manifest: dict, github_repo: str, github_tag: str) -> N
 def retained_payload_names(assets: list[dict], current: set[str]) -> set[str]:
     """保留当前下载载荷、每种带哈希附件的最近两份旧文件及最近三版旧式 APK。
 
-    Keeps the current payloads, two recent hash-named predecessors per kind and three legacy APK versions.
+    Keeps the current payloads, two recent hash-named predecessors per kind and three legacy
+    APK versions. Retired full APKs are never retained.
     """
     retained = set(current)
     previous_by_kind = {}
     legacy_by_version = {}
     for asset in assets:
         name = asset["name"]
+        if RETIRED_FULL_APK.fullmatch(name):
+            continue
         match = VERSIONED_APK.fullmatch(name) or VERSIONED_RUNTIME.fullmatch(name)
         if match:
             if name not in current:

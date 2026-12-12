@@ -36,14 +36,14 @@ class MirrorChyanReleaseTest(unittest.TestCase):
                          "runtimeVersion": 12,
                          "appCommit": "a" * 40, "androidHostCommit": "b" * 40,
                          "azurpilotCommit": "c" * 40, "runtimes": {},
-                         "fullApks": {}, "updateApks": {}}
+                         "updateApks": {}}
         apk = entry(f"AzurPilot-Android-{version}-update.apk")
         self.manifest.update(apkUrl=apk["url"], apkSha256=apk["sha256"], apkSize=apk["size"])
         for abi in mirror.cnb.ABIS:
             self.manifest["runtimes"][abi] = {
                 "version": runtime_version(abi, "a" * 64), **entry(f"rootfs-{abi}.tar.xz")}
-            for kind, field in (("full", "fullApks"), ("update", "updateApks")):
-                self.manifest[field][abi] = entry(f"AzurPilot-Android-{version}-{abi}-{kind}.apk")
+            self.manifest["updateApks"][abi] = entry(
+                f"AzurPilot-Android-{version}-{abi}-update.apk")
         self.release = {"tag_name": mirror.cnb.RELEASE_TAG, "draft": False, "body": "更新说明\nRelease notes",
                         "assets": [{"name": filename, "state": "uploaded", "size": item["size"]}
                                    for item, filename in mirror.cnb.asset_entries(self.manifest)]}
@@ -53,13 +53,11 @@ class MirrorChyanReleaseTest(unittest.TestCase):
                                             "state": "uploaded", "size": 100})
         result = mirror.resolve(self.manifest, self.release)
         packages = json.loads(result["matrix"])["include"]
-        self.assertEqual(len(packages), 7)
+        self.assertEqual(len(packages), 5)
         self.assertTrue(all("1.3.238" in package["filename"] for package in packages
                             if package["filename"].endswith(".apk")))
         self.assertEqual({(package["rid"], package["os"], package["arch"]) for package in packages},
-                         {("AzurPilotAndroid", "android", "arm64"),
-                          ("AzurPilotAndroid", "android", "x86_64"),
-                          ("AzurPilotAndroidUpdate", "android", "arm64"),
+                         {("AzurPilotAndroidUpdate", "android", "arm64"),
                           ("AzurPilotAndroidUpdate", "android", "x86_64"),
                           ("AzurPilotAndroidUpdate", "android", ""),
                           ("AzurPilotAndroidRootfs", "", "arm64"),
@@ -77,7 +75,7 @@ class MirrorChyanReleaseTest(unittest.TestCase):
             self.release["assets"].append({**asset, "name": immutable})
 
         packages = json.loads(mirror.resolve(self.manifest, self.release)["matrix"])["include"]
-        self.assertEqual(len(packages), 7)
+        self.assertEqual(len(packages), 5)
         for package in packages:
             self.assertIn(f"-{package['sha256'][:16]}.", package["filename"])
 
@@ -118,7 +116,7 @@ class MirrorChyanReleaseTest(unittest.TestCase):
         self.assertEqual(mirror.resolve(self.manifest, self.release)["version"], "1.3.238")
         self.release["assets"].reverse()
         self.release["body"] = "Edited notes"
-        self.manifest["fullApks"]["arm64-v8a"]["sha256"] = "b" * 64
+        self.manifest["updateApks"]["arm64-v8a"]["sha256"] = "b" * 64
         self.assertEqual(mirror.resolve(self.manifest, self.release)["version"], "1.3.238")
 
     def test_rootfs_uploads_and_release_notes_use_each_archive_hash(self):
