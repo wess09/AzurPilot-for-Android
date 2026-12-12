@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
 
@@ -13,6 +14,11 @@ SPEC = importlib.util.spec_from_file_location(
 )
 stage_ocr_models = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(stage_ocr_models)
+VERIFY_SPEC = importlib.util.spec_from_file_location(
+    'verify_ocr_assets', REPO / 'tools/android/verify_ocr_assets.py'
+)
+verify_ocr_assets = importlib.util.module_from_spec(VERIFY_SPEC)
+VERIFY_SPEC.loader.exec_module(verify_ocr_assets)
 
 
 class StageOcrModelsTest(unittest.TestCase):
@@ -48,6 +54,28 @@ class StageOcrModelsTest(unittest.TestCase):
                                  item['sha256'])
             self.assertEqual((rootfs / 'ocr-models/manifest.json').read_text(encoding='utf-8'),
                              json.dumps(manifest))
+
+            def verify_archive(prefix):
+                archive = base / 'rootfs.tar.xz'
+                with tarfile.open(archive, 'w:xz') as bundle:
+                    bundle.add(rootfs, arcname=prefix)
+                verify_ocr_assets.verify_runtime_archive(archive, assets / 'manifest.json')
+
+            (rootfs / 'opt/azurpilot/node_modules/.bin').mkdir(parents=True)
+            verify_archive('')  # ocr-models/...
+            verify_archive('.')  # tar -C "$ROOTFS_DIR" -cJf ... .
+            raw = rootfs / 'opt/azurpilot/weights.bin'
+            raw.write_bytes(b'raw')
+            with self.assertRaisesRegex(ValueError, 'Raw OCR weights'):
+                verify_archive('.')
+            raw.unlink()
+            target = rootfs / 'ocr-models/mnn/model-0.mnn'
+            target.write_bytes(b'corrupt')
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                verify_archive('.')
+            target.unlink()
+            with self.assertRaisesRegex(ValueError, 'Missing merged OCR model'):
+                verify_archive('.')
 
     def test_rejects_checksum_mismatch_and_escaping_assets(self):
         with tempfile.TemporaryDirectory() as temporary:

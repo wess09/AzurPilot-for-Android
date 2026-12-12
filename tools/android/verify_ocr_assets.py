@@ -58,28 +58,38 @@ def verify_apk(archive):
 
 def verify_runtime_archive(archive_path, manifest_path):
     """合并归档：ocr-models/ 与 APK 侧 manifest.json 的 sha256 逐一对应。 / Merged archive: ocr-models/ entries must match the APK-side manifest.json."""
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_bytes = manifest_path.read_bytes()
+    manifest = json.loads(manifest_bytes)
     verify_manifest(manifest)
-    expected = {"ocr-models/manifest.json"}
-    with tarfile.open(archive_path) as bundle:
-        names = set(bundle.getnames())
-        for model in manifest["models"]:
-            asset = model["mnn"]["asset"]
-            entry = f"ocr-models/{asset}"
-            expected.add(entry)
-            if entry not in names:
-                raise ValueError(f"Missing merged OCR model: {entry}")
+    expected = {f"ocr-models/{model['mnn']['asset']}": model["mnn"]["sha256"]
+                for model in manifest["models"]}
+    manifest_entry = "ocr-models/manifest.json"
+    expected[manifest_entry] = hashlib.sha256(manifest_bytes).hexdigest()
+    seen = set()
+    weights = []
+    # Read the compressed rootfs once. GNU tar -C "$ROOTFS_DIR" ... . prefixes names with ./.
+    with tarfile.open(archive_path, "r|*") as bundle:
+        for member in bundle:
+            entry = member.name.removeprefix("./")
+            if entry not in expected:
+                if (not member.isdir() and not entry.startswith("ocr-models/")
+                        and entry.endswith((".onnx", ".bin", ".param", ".params"))):
+                    weights.append(entry)
+                continue
+            if not member.isfile() or entry in seen:
+                raise ValueError(f"Invalid or duplicate OCR entry: {entry}")
+            seen.add(entry)
             digest = hashlib.sha256()
-            with bundle.extractfile(entry) as stream:
+            with bundle.extractfile(member) as stream:
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(chunk)
-            if digest.hexdigest() != model["mnn"]["sha256"]:
+            if digest.hexdigest() != expected[entry]:
+                if entry == manifest_entry:
+                    raise ValueError("Merged manifest copy does not match the APK-side manifest")
                 raise ValueError(f"OCR model checksum mismatch: {entry}")
-        if bundle.extractfile("ocr-models/manifest.json").read() != manifest_path.read_bytes():
-            raise ValueError("Merged manifest copy does not match the APK-side manifest")
-    weights = [name for name in names
-               if name.endswith((".onnx", ".bin", ".param", ".params"))
-               and not name.startswith("ocr-models/")]
+    for entry in expected:
+        if entry not in seen:
+            raise ValueError(f"Missing merged OCR model: {entry}")
     if weights:
         raise ValueError(f"Raw OCR weights must stay retired outside ocr-models/: {sorted(weights)[:5]}")
 
