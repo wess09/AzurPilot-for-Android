@@ -448,7 +448,7 @@ class _ConfigurationState extends State<Configuration> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final pagePadding = fl.pageListPadding(context);
-        final wide = constraints.maxWidth >= 720;
+        final wide = constraints.maxWidth >= 600;
         if (!wide) {
           return ListView(
             padding: pagePadding,
@@ -953,7 +953,7 @@ class _TaskSubPageState extends State<_TaskSubPage> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           final pagePadding = fl.pageListPadding(context);
-          if (constraints.maxWidth < 720) {
+          if (constraints.maxWidth < 600) {
             return ListView(padding: pagePadding, children: groupSections);
           }
           final left = <Widget>[];
@@ -1171,7 +1171,12 @@ Widget _buildSettingListItem({
   final isBoolean = type == 'checkbox' || type == 'bool' || value is bool;
   final isNumber =
       mode != 'text' &&
-      (value is num || type == 'int' || type == 'number' || type == 'float');
+      (value is num || metadata['value'] is num || metadata['default'] is num ||
+          type == 'int' || type == 'number' || type == 'float');
+  // The schema's type wins over an incorrectly stored integer value.
+  final repairFraction = fieldKey == 'RepairPackThreshold';
+  final decimalNumber = repairFraction || type == 'float' ||
+      metadata['value'] is double || metadata['default'] is double || value is double;
   final isMultiline =
       isFilter || isYaml || type == 'textarea' || value is Map || value is List;
 
@@ -1440,19 +1445,22 @@ Widget _buildSettingListItem({
         : TextInputType.text,
     validator: (input) {
       final text = input ?? '';
-      if (value is int && int.tryParse(text) == null) {
+      if (value is int && !decimalNumber && int.tryParse(text) == null) {
         return AppLocalizations.of(context).enterInteger;
       }
-      if (value is num && value is! int) {
+      if ((value is num && value is! int) || decimalNumber) {
         final parsed = double.tryParse(text);
         if (parsed == null || !parsed.isFinite) return AppLocalizations.of(context).enterNumber;
+        if (repairFraction && (parsed < 0 || parsed > 1)) return AppLocalizations.of(context).enterFraction;
       }
       return null;
     },
     onChanged: (next) {
       if (next == null || disabled) return;
       dynamic parsed = next;
-      if (value is int) {
+      if (decimalNumber) {
+        parsed = double.tryParse(next.trim());
+      } else if (value is int) {
         parsed = int.tryParse(next.trim());
       } else if (value is num || isNumber) {
         final t = next.trim();
@@ -1671,7 +1679,9 @@ Future<void> _openDatetimeDialog({
                     p.PopupMenuItem(
                       label: AppLocalizations.of(context).runNow,
                       onPressed: () {
-                        controller.text = '';
+                        // An overdue timestamp is immediately due; an empty
+                        // string fails the Runtime's datetime validation.
+                        controller.text = '2020-01-01 00:00:00';
                         Navigator.of(dialogContext).pop(true);
                       },
                     ),

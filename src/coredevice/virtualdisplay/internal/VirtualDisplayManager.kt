@@ -98,10 +98,10 @@ object VirtualDisplayManager {
     private val requestedRefreshRate = AtomicReference(0f)
 
     /**
-     * 设定期刷新率，下次建（重）建屏生效；0 表示交给系统默认
+     * 设定刷新率，下次建（重）建屏生效；0 表示跟随当前物理屏刷新率
      *
-     * Sets the desired refresh rate, effective on the next display (re)creation; 0 leaves it
-     * to the system default.
+     * Sets the desired refresh rate, effective on the next display (re)creation; 0 follows
+     * the current physical display refresh rate where the platform supports it.
      *
      * @throws IllegalArgumentException rate 非有限值或为负 / when the rate is not finite or is negative
      */

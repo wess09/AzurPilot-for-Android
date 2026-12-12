@@ -5066,6 +5066,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{score} 分'**
   String scorePointsNum(Object score);
+
+  /// No description provided for @rollbackRuntime.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换到上一版 Runtime'**
+  String get rollbackRuntime;
+
+  /// No description provided for @rollbackRuntimePrompt.
+  ///
+  /// In zh, this message translates to:
+  /// **'将暂停任务并切换运行环境；实例配置会保留。是否继续？'**
+  String get rollbackRuntimePrompt;
+
+  /// No description provided for @noPreviousRuntime.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有可用的上一版 Runtime'**
+  String get noPreviousRuntime;
+
+  /// No description provided for @enterFraction.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入 0 到 1 之间的小数'**
+  String get enterFraction;
 }
 
 class _AppLocalizationsDelegate

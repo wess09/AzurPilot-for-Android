@@ -394,4 +394,111 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('run now saves an overdue datetime and closes only the editor', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = _TestHost();
+    final schema = jsonDecode(jsonEncode(_sampleSchema())) as Map<String, dynamic>;
+    final config = jsonDecode(jsonEncode(_sampleConfig())) as Map<String, dynamic>;
+    schema['args']['Alas']['Scheduler']['NextRun'] = {
+      'type': 'datetime', 'value': '2020-01-01 00:00:00',
+    };
+    config['values']['Alas']['Scheduler']['NextRun'] = '2099-01-01 00:00:00';
+    final patches = <Map<String, dynamic>>[];
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      if (call.method == 'api') {
+        final args = jsonDecode(call.arguments as String) as Map;
+        if (args['method'] == 'config.patch') {
+          patches.add(Map<String, dynamic>.from(args['params'] as Map));
+          return jsonEncode(config);
+        }
+      }
+      return 'null';
+    });
+    host.respond = (method, params) async => switch (method) {
+      'schema.get' => schema,
+      'config.get' => config,
+      'startup.get' => {'enabled': false, 'remember': false},
+      _ => <String, dynamic>{},
+    };
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('配置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('task_open_Alas')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('field_NextRun'));
+    await tester.ensureVisible(field);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('快捷时间'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('立即运行'));
+    await tester.pumpAndSettle();
+    expect(patches, hasLength(1));
+    expect(patches.single['changes'], [
+      {'path': 'Alas.Scheduler.NextRun', 'value': '2020-01-01 00:00:00'},
+    ]);
+    expect(find.byType(EditableText), findsNothing);
+    expect(field, findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('repair fraction accepts decimals despite a previously stored integer', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = _TestHost();
+    final schema = jsonDecode(jsonEncode(_sampleSchema())) as Map<String, dynamic>;
+    final config = jsonDecode(jsonEncode(_sampleConfig())) as Map<String, dynamic>;
+    schema['args']['Alas']['Optimization'] = {
+      'RepairPackThreshold': {'type': 'input', 'value': 0.9},
+    };
+    config['values']['Alas']['Optimization'] = {'RepairPackThreshold': 40};
+    final patches = <Map<String, dynamic>>[];
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      if (call.method == 'api') {
+        final args = jsonDecode(call.arguments as String) as Map;
+        if (args['method'] == 'config.patch') {
+          patches.add(Map<String, dynamic>.from(args['params'] as Map));
+          return jsonEncode(config);
+        }
+      }
+      return 'null';
+    });
+    host.respond = (method, params) async => switch (method) {
+      'schema.get' => schema,
+      'config.get' => config,
+      'startup.get' => {'enabled': false, 'remember': false},
+      'config.patch' => () { patches.add(params); return config; }(),
+      _ => <String, dynamic>{},
+    };
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('配置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('task_open_Alas')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('field_RepairPackThreshold'));
+    await tester.ensureVisible(field);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).last, '40');
+    await tester.tap(find.text('保存').last);
+    await tester.pumpAndSettle();
+    expect(patches, isEmpty);
+    expect(find.text('请输入 0 到 1 之间的小数'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText).last, '0.3');
+    await tester.tap(find.text('保存').last);
+    await tester.pumpAndSettle();
+    expect(patches, hasLength(1));
+    expect(jsonEncode(patches.single), contains('0.3'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
 }

@@ -2625,6 +2625,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String scorePointsNum(Object score) {
     return '$score 分';
   }
+
+  @override
+  String get rollbackRuntime => '切换到上一版 Runtime';
+
+  @override
+  String get rollbackRuntimePrompt => '将暂停任务并切换运行环境；实例配置会保留。是否继续？';
+
+  @override
+  String get noPreviousRuntime => '没有可用的上一版 Runtime';
+
+  @override
+  String get enterFraction => '请输入 0 到 1 之间的小数';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -5248,4 +5260,16 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String scorePointsNum(Object score) {
     return '$score 分';
   }
+
+  @override
+  String get rollbackRuntime => '切換至上一版 Runtime';
+
+  @override
+  String get rollbackRuntimePrompt => '將暫停任務並切換執行環境；實例設定會保留。是否繼續？';
+
+  @override
+  String get noPreviousRuntime => '沒有可用的上一版 Runtime';
+
+  @override
+  String get enterFraction => '請輸入 0 到 1 之間的小數';
 }

@@ -203,8 +203,8 @@ class DisplayManager private constructor(private val manager: Any) {
      * 经真实 `DisplayManager` 实例创建独立（非镜像）虚拟显示器
      *
      * 隐藏 `DisplayManager(Context)` 构造器 + 公开 createVirtualDisplay；
-     * API 34+ 走 [VirtualDisplayConfig] 构建器，把请求刷新率钳到物理屏上限
-     * （超出会被系统拒），读不到物理屏时交给系统取默认值。宽高单位为像素，
+     * API 34+ 走 [VirtualDisplayConfig] 构建器，默认跟随当前物理屏刷新率，
+     * 显式请求不再由应用限帧；读不到物理屏时交给系统取默认值。宽高单位为像素，
      * dpi 为逻辑密度。
      *
      * Creates a standalone (non-mirroring) virtual display via a real
@@ -212,9 +212,9 @@ class DisplayManager private constructor(private val manager: Any) {
      *
      * Hidden `DisplayManager(Context)` constructor plus the public
      * createVirtualDisplay; on API 34+ goes through the [VirtualDisplayConfig]
-     * builder, clamping the requested refresh rate to the physical display's
-     * maximum (the system rejects higher values) and deferring to the system
-     * default when the physical display cannot be read. Width/height are in
+     * builder. Automatic refresh follows the physical display's current rate;
+     * explicit requests are passed to Android without an application-imposed cap.
+     * When the physical display cannot be read, Android chooses the rate. Width/height are in
      * pixels, dpi is the logical density.
      *
      * @throws Exception 反射调用失败 / the reflective call failed
@@ -236,9 +236,10 @@ class DisplayManager private constructor(private val manager: Any) {
         val dm = ctor.newInstance(FakeContext.get())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val physical = dm.getDisplay(Display.DEFAULT_DISPLAY)
-            val maximum = physical?.refreshRate ?: 0f
-            // 无法读取物理屏时交给系统；始终在创建时重新检查上限。
-            val requested = if (maximum > 0f) minOf(refreshRate, maximum) else 0f
+            val physicalRate = physical?.refreshRate ?: 0f
+            // 0 表示跟随当前物理屏，而非使用虚拟屏常见的 60 Hz 默认值。
+            val requested = if (refreshRate > 0f) refreshRate
+                else physicalRate.takeIf { it.isFinite() && it > 0f } ?: 0f
             val config = VirtualDisplayConfig.Builder(name, width, height, dpi)
                 .setSurface(surface)
                 .setFlags(flags)

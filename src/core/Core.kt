@@ -78,6 +78,7 @@ class Core(
     // A startup failure must stay in the published state; a notice alone would leave
     // the UI on "not running" with no visible reason.
     private var runtimeFailure: String? = null
+    private var runtimeSwitchRevision = 0L
 
     /** 首启只加载宿主配置和连接目标，远程目标不会启动本机 Runtime、ML 或设备。 / Startup loads host settings and connects targets; remote targets never start local services. */
     @OptIn(FlowPreview::class)
@@ -214,7 +215,7 @@ class Core(
         val tracksBusy = method in setOf(
             "connectLocal", "connectSaved", "forgetTarget", "pairQr", "reconnect",
             "selectInstance", "refresh",
-            "installRuntime", "startRuntime", "stopRuntime",
+            "installRuntime", "startRuntime", "stopRuntime", "rollbackRuntime",
             "startRunner", "stopRunner",
             "startDevice", "stopDevice",
             "updateRuntime", "updateApp", "hotUpdateApply",
@@ -288,6 +289,28 @@ class Core(
                 if (manager.installer.installed) runCatching { startLocalRuntime() }
             }
             "startRuntime" -> startLocalRuntime()
+            "rollbackRuntime" -> operationMutex.withLock {
+                requireLocal()
+                check(!hotUpdateBusy) { "请等待热更新结束后再切换 Runtime" }
+                check(manager.installer.previousVersion() != null &&
+                    args["version"]?.jsonPrimitive?.contentOrNull == manager.installer.previousVersion() &&
+                    args["revision"]?.jsonPrimitive?.longOrNull == runtimeSwitchRevision) {
+                    "上一版 Runtime 已改变，请刷新后重试"
+                }
+                communication.disconnect()
+                try {
+                    manager.switchToPrevious(serviceEnvironment())
+                    runtimeSwitchRevision++
+                    runtimeFailure = null
+                    hotUpdateStatus = null
+                    hotUpdateError = null
+                } finally {
+                    if (runtime.state.value == RuntimeState.Ready) {
+                        communication.connect(Endpoint(target, manager.localEndpoint, local = true))
+                    }
+                    publish()
+                }
+            }
             "stopRuntime" -> operationMutex.withLock {
                 if (preferences.state.value.local) communication.disconnect()
                 manager.stop(); withContext(Dispatchers.IO) { models.stop() }
@@ -883,6 +906,9 @@ class Core(
             put("autoHotUpdateEnabled", config.autoHotUpdateEnabled)
             put("updateNotifyEnabled", config.updateNotifyEnabled)
             manager.installer.installedVersion()?.let { put("runtimeVersion", it) }
+            put("hasPreviousRuntime", manager.installer.hasPrevious)
+            put("runtimeSwitchRevision", runtimeSwitchRevision)
+            manager.installer.previousVersion()?.let { put("previousRuntimeVersion", it) }
             put("targets", buildJsonArray { config.targets.forEach { saved -> add(buildJsonObject {
                 put("id", saved.id); put("name", saved.name); put("entry", saved.entry)
                 put("active", !config.local && config.endpoint == saved.entry)

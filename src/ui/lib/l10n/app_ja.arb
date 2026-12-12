@@ -826,5 +826,9 @@
   "doneLabel": "完了",
   "pointsCount": "{n} 点",
   "nextPageOf": "次へ ({pos}/{total})",
-  "scorePointsNum": "{score} 点"
+  "scorePointsNum": "{score} 点",
+  "rollbackRuntime": "前の Runtime に切り替え",
+  "rollbackRuntimePrompt": "タスクを一時停止して実行環境を切り替えます。インスタンス設定は保持されます。続行しますか？",
+  "noPreviousRuntime": "前の Runtime はありません",
+  "enterFraction": "0 から 1 までの数値を入力してください"
 }

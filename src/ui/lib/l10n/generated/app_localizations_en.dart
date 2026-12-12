@@ -2708,4 +2708,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String scorePointsNum(Object score) {
     return '$score pts';
   }
+
+  @override
+  String get rollbackRuntime => 'Switch to previous Runtime';
+
+  @override
+  String get rollbackRuntimePrompt =>
+      'Tasks will pause while switching runtimes. Instance settings will be retained. Continue?';
+
+  @override
+  String get noPreviousRuntime => 'No previous Runtime is available';
+
+  @override
+  String get enterFraction => 'Enter a number between 0 and 1';
 }

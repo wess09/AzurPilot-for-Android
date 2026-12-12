@@ -1,12 +1,12 @@
 // 可选 Surface 预览的异步渲染器。
 //
 // 采集回调只移交最新 AImage，独立渲染线程复制到 Kotlin 设置的预览 Surface。队列至多
-// 保留一个待渲染帧，并以约 30 FPS 限速，避免预览反压拖慢自动化采集链路。
+// 保留一个待渲染帧，按采集帧到达的节奏显示；不施加额外帧率限制。
 //
 // Asynchronous renderer for the optional Surface preview.
 // Capture callbacks hand off only the newest AImage; a dedicated render thread copies it
-// to the preview Surface set by Kotlin. The queue keeps at most one pending frame and is
-// throttled to roughly 30 FPS so preview backpressure cannot slow the automation capture path.
+// to the preview Surface set by Kotlin. The queue keeps at most one pending frame and
+// follows incoming capture frames without imposing an additional frame-rate limit.
 
 #include "bridge_preview.h"
 
@@ -15,7 +15,6 @@
 #include <media/NdkImage.h>
 
 #include <atomic>
-#include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
@@ -42,7 +41,6 @@ static std::atomic<bool> g_renderThreadRunning{false};
 static ANativeWindow *g_pendingWindow = nullptr;
 static bool g_captureActive = false;
 static bool g_rendering = false;
-static std::chrono::steady_clock::time_point g_lastDispatchTime;
 
 // 删除队列中仍归预览器所有的 AImage；调用方必须持有 g_renderMutex。
 // Deletes AImages still owned by the preview queue; callers must hold g_renderMutex.
@@ -234,7 +232,6 @@ void SetPreviewSurface(JNIEnv *env, jobject jSurface) {
             {
                 std::lock_guard<std::mutex> queueLock(g_renderMutex);
                 g_pendingWindow = window;
-                g_lastDispatchTime = {};
                 g_renderThreadRunning.store(true, std::memory_order_release);
             }
             g_renderThread = std::thread(RenderLoop);
@@ -257,12 +254,12 @@ bool IsPreviewEnabled() {
 
 // 尝试将图像所有权转交给预览队列。
 //
-// 为了不影响自动化采集，派发间隔不得小于 33 ms，队列中旧帧会被删除。返回 true 后调用方
+// 不限帧；队列中旧帧会被最新帧替换，避免慢预览积压。返回 true 后调用方
 // 不得再删除 image；返回 false 时所有权仍属于调用方。
 //
 // Attempts to transfer image ownership to the preview queue.
-// To protect automation capture, dispatches are at least 33 ms apart and an old queued frame is
-// deleted. After true, the caller must not delete image; after false, ownership stays with caller.
+// No frame-rate cap: replace an old queued frame with the latest one to avoid backlog.
+// After true, the caller must not delete image; after false, ownership stays with caller.
 bool DispatchPreview(AImage *image) {
     if (!image || !g_renderThreadRunning.load(std::memory_order_acquire)) {
         return false;
@@ -270,12 +267,9 @@ bool DispatchPreview(AImage *image) {
 
     {
         std::lock_guard<std::mutex> lock(g_renderMutex);
-        const auto now = std::chrono::steady_clock::now();
-        if (!g_captureActive || !g_renderThreadRunning.load(std::memory_order_acquire) ||
-            now - g_lastDispatchTime < std::chrono::milliseconds(33)) {
+        if (!g_captureActive || !g_renderThreadRunning.load(std::memory_order_acquire)) {
             return false;
         }
-        g_lastDispatchTime = now;
         DrainPreviewQueueLocked();
         g_renderQueue.push(image);
     }
@@ -288,7 +282,6 @@ bool DispatchPreview(AImage *image) {
 void SetPreviewCaptureActive(bool active) {
     std::unique_lock<std::mutex> lock(g_renderMutex);
     g_captureActive = active;
-    g_lastDispatchTime = {};
     if (!active) {
         DrainPreviewQueueLocked();
         g_renderCv.wait(lock, [] { return !g_rendering; });

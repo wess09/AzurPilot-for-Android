@@ -90,6 +90,34 @@ class RuntimeManager(
         try { runtime.stop() } finally { HostService.stop(context) }
     }
 
+    /** Switch complete images while keeping user configuration outside both images. */
+    suspend fun switchToPrevious(serviceEnvironment: Map<String, String>) = transaction.withLock {
+        check(installer.hasPrevious) { "没有可切换的上一版 Runtime" }
+        val wasRunning = runtime.state.value == RuntimeState.Ready
+        suspendGuestInstances()
+        runtime.stop()
+        var switched = false
+        try {
+            withContext(Dispatchers.IO) { installer.killOrphansReferencingHome() }
+            installer.rollback()
+            switched = true
+            if (wasRunning) {
+                prepareGuestEnvironment()
+                runtime.start(spec(serviceEnvironment))
+            }
+        } catch (failure: Exception) {
+            runtime.stop()
+            if (switched) installer.rollback()
+            if (wasRunning) {
+                prepareGuestEnvironment()
+                runtime.start(spec(serviceEnvironment))
+            }
+            throw failure
+        } finally {
+            if (!wasRunning) HostService.stop(context)
+        }
+    }
+
     /** 任务暂停交给容器内的 AP 自己处理，宿主只负责在停容器前通知一次。 */
     private suspend fun suspendGuestInstances() = withContext(Dispatchers.IO) {
         if (runtime.state.value != RuntimeState.Ready) return@withContext

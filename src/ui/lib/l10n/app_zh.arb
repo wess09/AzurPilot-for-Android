@@ -1137,5 +1137,9 @@
   "doneLabel": "完成",
   "pointsCount": "{n} 点",
   "nextPageOf": "下一页 ({pos}/{total})",
-  "scorePointsNum": "{score} 分"
+  "scorePointsNum": "{score} 分",
+  "rollbackRuntime": "切换到上一版 Runtime",
+  "rollbackRuntimePrompt": "将暂停任务并切换运行环境；实例配置会保留。是否继续？",
+  "noPreviousRuntime": "没有可用的上一版 Runtime",
+  "enterFraction": "请输入 0 到 1 之间的小数"
 }

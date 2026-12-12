@@ -826,5 +826,9 @@
   "doneLabel": "Done",
   "pointsCount": "{n} points",
   "nextPageOf": "Next ({pos}/{total})",
-  "scorePointsNum": "{score} pts"
+  "scorePointsNum": "{score} pts",
+  "rollbackRuntime": "Switch to previous Runtime",
+  "rollbackRuntimePrompt": "Tasks will pause while switching runtimes. Instance settings will be retained. Continue?",
+  "noPreviousRuntime": "No previous Runtime is available",
+  "enterFraction": "Enter a number between 0 and 1"
 }

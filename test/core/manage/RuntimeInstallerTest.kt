@@ -40,12 +40,46 @@ class RuntimeInstallerTest {
     @Test fun `health rollback restores previous version`(): Unit = runBlocking {
         val home = Files.createTempDirectory("runtime-rollback").toFile()
         try {
+            val config = home.resolve("user-data/ap.json").apply { parentFile.mkdirs(); writeText("user settings") }
             val installer = RuntimeInstaller(home)
             installer.install("one") { ByteArrayInputStream(image("one")) }
             installer.install("two") { ByteArrayInputStream(image("two")) }
             installer.rollback()
             assertEquals("one", installer.current.resolve(".host-installation").readText())
             assertEquals("one", installer.current.resolve("opt/azurpilot/gui.py").readText())
+            assertEquals("two", installer.previousVersion())
+            installer.rollback()
+            assertEquals("two", installer.installedVersion())
+            assertEquals("one", installer.previousVersion())
+            assertEquals("user settings", config.readText())
+        } finally { home.deleteRecursively() }
+    }
+    @Test fun `interrupted switch recovers without losing either image`(): Unit = runBlocking {
+        val home = Files.createTempDirectory("runtime-interrupted").toFile()
+        try {
+            val installer = RuntimeInstaller(home)
+            installer.install("one") { ByteArrayInputStream(image("one")) }
+            installer.install("two") { ByteArrayInputStream(image("two")) }
+            Files.move(home.resolve("current").toPath(), home.resolve("switching").toPath())
+            assertEquals("two", RuntimeInstaller(home).installedVersion())
+            assertEquals("one", RuntimeInstaller(home).previousVersion())
+            Files.move(home.resolve("current").toPath(), home.resolve("switching").toPath())
+            Files.move(home.resolve("previous").toPath(), home.resolve("current").toPath())
+            assertEquals("one", RuntimeInstaller(home).installedVersion())
+            assertEquals("two", RuntimeInstaller(home).previousVersion())
+        } finally { home.deleteRecursively() }
+    }
+    @Test fun `incompatible previous image does not replace current`(): Unit = runBlocking {
+        val home = Files.createTempDirectory("runtime-incompatible").toFile()
+        try {
+            val installer = RuntimeInstaller(home)
+            installer.install("one") { ByteArrayInputStream(image("one")) }
+            installer.install("two") { ByteArrayInputStream(image("two")) }
+            home.resolve("previous/opt/azurpilot/.runtime-contract.json").writeText("{}")
+            assertFails { installer.rollback() }
+            assertEquals("two", installer.installedVersion())
+            assertTrue(installer.installed)
+            assertEquals("two", installer.current.resolve("opt/azurpilot/gui.py").readText())
         } finally { home.deleteRecursively() }
     }
     @Test fun `tar traversal cannot escape staging`(): Unit = runBlocking {

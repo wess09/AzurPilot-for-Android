@@ -18,6 +18,8 @@
 #include <media/NdkImage.h>
 #include <media/NdkImageReader.h>
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
 #include <sstream>
 
 // 当前采集器的单一所有者。
@@ -49,6 +51,33 @@ static NativeCapturer *g_capturer = nullptr;
 static std::atomic<bool> g_reader_ready{false};
 static std::atomic<int64_t> g_callbacks{0}, g_acquired{0}, g_written{0};
 static std::atomic<int> g_acquire_status{0}, g_setup_status{0};
+static std::mutex g_callbackMutex;
+static std::condition_variable g_callbacksIdle;
+static size_t g_activeCallbacks = 0;
+
+// Removing the listener does not finish a callback already in flight. Gate new
+// callbacks and finish image access before AImageReader_delete takes its internal
+// lock and joins the callback looper (which otherwise can be stuck in AImage_delete).
+class CaptureCallbackLease {
+    bool active = false;
+public:
+    explicit CaptureCallbackLease(AImageReader *reader) {
+        std::lock_guard<std::mutex> lock(g_callbackMutex);
+        if (g_reader_ready.load() && g_capturer && g_capturer->reader == reader) {
+            ++g_activeCallbacks;
+            active = true;
+        }
+    }
+    ~CaptureCallbackLease() {
+        if (active) {
+            std::lock_guard<std::mutex> lock(g_callbackMutex);
+            if (--g_activeCallbacks == 0) g_callbacksIdle.notify_all();
+        }
+    }
+    explicit operator bool() const { return active; }
+    CaptureCallbackLease(const CaptureCallbackLease &) = delete;
+    CaptureCallbackLease &operator=(const CaptureCallbackLease &) = delete;
+};
 
 // 返回 reader 初始化状态及图像回调、获取和写入的原子计数快照。
 // Returns a snapshot of reader setup state and atomic callback, acquisition, and write counts.
@@ -72,6 +101,8 @@ std::string GetCaptureDiagnostics() {
 // not handed to the preview thread must be deleted on this thread.
 static void onImageAvailable(void *context, AImageReader *reader) {
     (void) context;
+    CaptureCallbackLease callback(reader);
+    if (!callback) return;
     g_callbacks.fetch_add(1);
 
     AImage *image = nullptr;
@@ -156,26 +187,35 @@ jobject SetupNativeCapturer(JNIEnv *env, int width, int height) {
     }
 
     jobject surface = ANativeWindow_toSurface(env, g_capturer->window);
-    g_reader_ready.store(surface != nullptr);
+    {
+        std::lock_guard<std::mutex> lock(g_callbackMutex);
+        g_reader_ready.store(surface != nullptr);
+    }
     SetPreviewCaptureActive(surface != nullptr);
     return surface;
 }
 
 // 停止帧交付并释放当前采集器拥有的资源。
 //
-// 删除 AImageReader 前先解除 listener，防止回调在存储拆除过程中交付新图像。
+// 删除 AImageReader 前停止接入、解除 listener 并等待进行中的回调归还图像。
 //
 // Stops frame delivery and releases resources owned by the active capturer.
-// The listener is removed before deleting AImageReader so callbacks cannot deliver new images
-// while backing storage is being torn down.
+// Stop admission, remove the listener, and finish in-flight callbacks before deleting the reader.
 void ReleaseNativeCapturer() {
-    g_reader_ready.store(false);
-    SetPreviewCaptureActive(false);
+    {
+        std::lock_guard<std::mutex> lock(g_callbackMutex);
+        g_reader_ready.store(false);
+    }
 
     if (g_capturer) {
         if (g_capturer->reader) {
             AImageReader_setImageListener(g_capturer->reader, nullptr);
         }
+        {
+            std::unique_lock<std::mutex> lock(g_callbackMutex);
+            g_callbacksIdle.wait(lock, [] { return g_activeCallbacks == 0; });
+        }
+        SetPreviewCaptureActive(false);
         if (g_capturer->reader) {
             AImageReader_delete(g_capturer->reader);
         }
@@ -183,6 +223,8 @@ void ReleaseNativeCapturer() {
         delete g_capturer;
         g_capturer = nullptr;
         LOGI("NativeCapturer released");
+    } else {
+        SetPreviewCaptureActive(false);
     }
 
     ReleaseFrameBuffers();

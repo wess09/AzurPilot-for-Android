@@ -24,6 +24,7 @@ import 'configuration.dart';
 import 'data.dart';
 import 'device.dart';
 import 'host.dart';
+import 'safe_prism_app.dart';
 import 'l10n.dart';
 import 'management.dart';
 import 'oobe.dart';
@@ -174,7 +175,7 @@ class _AzurPilotState extends State<AzurPilot> {
         ? const Locale('zh', 'CN')
         : L10n.resolveLocale(localeTag);
 
-    return p.PrismApp(
+    return SafePrismApp(
       title: 'AzurPilot',
       debugShowCheckedModeBanner: false,
       liquidGlass: liquidGlassQuality,
@@ -531,7 +532,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     );
 
     final width = MediaQuery.sizeOf(context).width;
-    final sidebar = width >= 840;
+    final size = MediaQuery.sizeOf(context);
+    final sidebar = width >= 840 || (size.width > size.height && width >= 600);
     final showLeftRail = sidebar || (selected == 3 && width >= 420);
     final workspace = KeyedSubtree(key: const ValueKey('active-page'), child: page);
     final cs = p.Theme.of(context).colorScheme;

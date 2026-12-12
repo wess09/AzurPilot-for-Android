@@ -2637,4 +2637,17 @@ class AppLocalizationsJa extends AppLocalizations {
   String scorePointsNum(Object score) {
     return '$score 点';
   }
+
+  @override
+  String get rollbackRuntime => '前の Runtime に切り替え';
+
+  @override
+  String get rollbackRuntimePrompt =>
+      'タスクを一時停止して実行環境を切り替えます。インスタンス設定は保持されます。続行しますか？';
+
+  @override
+  String get noPreviousRuntime => '前の Runtime はありません';
+
+  @override
+  String get enterFraction => '0 から 1 までの数値を入力してください';
 }

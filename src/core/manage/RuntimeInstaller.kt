@@ -38,8 +38,23 @@ class RuntimeInstaller(private val home: File) {
     private val previous: File get() = File(home, "previous")
     /** 备份位存在才能回滚；首次安装失败时没有可回滚对象。 */
     val hasPrevious: Boolean get() = previous.isDirectory
-    @Volatile private var verifiedInstallation = verifyCurrentInstallation()
+    @Volatile private var verifiedInstallation = run {
+        recoverInterruptedSwitch()
+        verifyCurrentInstallation()
+    }
     val installed: Boolean get() = verifiedInstallation
+    private fun recoverInterruptedSwitch() {
+        val switching = File(home, "switching")
+        if (!Files.exists(switching.toPath(), NOFOLLOW_LINKS)) return
+        check(!Files.isSymbolicLink(home.toPath()) && !Files.isSymbolicLink(switching.toPath()))
+        when {
+            !Files.exists(current.toPath(), NOFOLLOW_LINKS) ->
+                Files.move(switching.toPath(), current.toPath(), ATOMIC_MOVE)
+            !Files.exists(previous.toPath(), NOFOLLOW_LINKS) ->
+                Files.move(switching.toPath(), previous.toPath(), ATOMIC_MOVE)
+            else -> error("Runtime switch recovery is ambiguous")
+        }
+    }
     private fun verifyCurrentInstallation(): Boolean = runCatching {
         if (!File(current, ".host-installation").isFile) return@runCatching false
         val contract = Json.parseToJsonElement(File(current, "opt/azurpilot/.runtime-contract.json").readText()).jsonObject
@@ -49,6 +64,10 @@ class RuntimeInstaller(private val home: File) {
     /** 读取安装时写入的 avp2 版本串；不读 BUILD_MANIFEST，旧格式标记交由比较逻辑判定迁移。 / Reads the avp2 string written at install time; BUILD_MANIFEST is untouched, legacy markers are migrated via the comparison. */
     fun installedVersion(): String? =
         File(current, ".host-installation").takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun previousVersion(): String? = runCatching {
+        File(previous, ".host-installation").readText().trim().takeIf { it.isNotEmpty() }
+    }.getOrNull()
 
     /** 签名 APK 内的资产由 APK 签名保障；网络包必须先提供并校验 SHA-256。 / Signed APK assets inherit APK integrity; network archives require a verified SHA-256. */
     suspend fun install(version: String, totalBytes: Long? = null, openArchive: () -> InputStream) = mutex.withLock {
@@ -157,8 +176,24 @@ class RuntimeInstaller(private val home: File) {
     /** 新运行环境探活失败时，由 Manage 明确回滚。 / Manage explicitly rolls back if the new runtime fails health checks. */
     suspend fun rollback() = mutex.withLock { withContext(Dispatchers.IO) {
         check(previous.isDirectory) { "No previous runtime" }
-        clearOwnedTree(current)
-        Files.move(previous.toPath(), current.toPath(), ATOMIC_MOVE)
+        check(!Files.isSymbolicLink(previous.toPath()) && !Files.isSymbolicLink(current.toPath()))
+        val contract = Json.parseToJsonElement(File(previous, "opt/azurpilot/.runtime-contract.json").readText()).jsonObject
+        check(previousVersion() != null && contract["format"]?.jsonPrimitive?.intOrNull == 1 &&
+            contract["inference"]?.jsonPrimitive?.contentOrNull == "kserve-v2") { "Previous runtime is incompatible" }
+        val switching = File(home, "switching")
+        check(!switching.exists()) { "An interrupted runtime switch needs recovery" }
+        val hadCurrent = current.exists()
+        if (hadCurrent) Files.move(current.toPath(), switching.toPath(), ATOMIC_MOVE)
+        try {
+            Files.move(previous.toPath(), current.toPath(), ATOMIC_MOVE)
+            if (hadCurrent) Files.move(switching.toPath(), previous.toPath(), ATOMIC_MOVE)
+        } catch (failure: Exception) {
+            if (hadCurrent && switching.exists()) {
+                if (current.exists()) Files.move(current.toPath(), previous.toPath(), ATOMIC_MOVE)
+                Files.move(switching.toPath(), current.toPath(), ATOMIC_MOVE)
+            }
+            throw failure
+        }
         verifiedInstallation = verifyCurrentInstallation()
         _state.value = InstallationState.Installed(File(current, ".host-installation").readText())
     } }
