@@ -2,7 +2,6 @@ package com.azurpilot.ghio.core.manage
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -16,7 +15,6 @@ import java.net.PortUnreachableException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
@@ -165,7 +163,7 @@ class UpdateManager(
         } finally { archive.delete() }
     }
 
-    /** 下载安装包，四重校验后交给系统安装器。 */
+    /** 验证下载文件、包名和版本号后交给系统安装器。 */
     suspend fun updateApp() = transaction {
         if (!canInstallPackages()) {
             _state.value = state.value.copy(needsInstallPermission = true)
@@ -179,14 +177,11 @@ class UpdateManager(
         _state.value = _state.value.copy(phase = UpdateState.PHASE_INSTALLING)
         withContext(Dispatchers.IO) {
             val packageInfo = requireNotNull(
-                context.packageManager.getPackageArchiveInfo(archive.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES),
+                context.packageManager.getPackageArchiveInfo(archive.absolutePath, 0),
             ) { "更新文件不是有效 APK" }
             require(packageInfo.packageName == context.packageName) { "更新包名不一致" }
-            val installed = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val installed = context.packageManager.getPackageInfo(context.packageName, 0)
             require(packageInfo.longVersionCode > installed.longVersionCode) { "更新版本没有提高" }
-            fun certificates(info: android.content.pm.PackageInfo) = info.signingInfo?.apkContentsSigners.orEmpty()
-                .map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).toList() }.toSet()
-            require(certificates(installed).isNotEmpty() && certificates(installed) == certificates(packageInfo)) { "更新签名不一致" }
         }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".updates", archive)
         withContext(Dispatchers.Main) {
