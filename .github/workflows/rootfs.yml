@@ -688,24 +688,12 @@ jobs:
           AWS_DEFAULT_REGION: us-east-005
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-          PACK_PASSWORD: ${{ secrets.B2_PACK_PASSWORD }}
           B2_BUCKET: ${{ secrets.B2_BUCKET }}
           B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
           CDN_BASE: https://cdn-afa.azurpilot.com
           ROOTFS_FRESH: ${{ steps.rootfs.outputs.fresh }}
           APK_BUILT: ${{ needs.apk.result == 'success' }}
-        run: |
-          set +x
-          tmp="$(mktemp -d)"
-          trap 'rm -rf "$tmp"' EXIT
-          # 脚本以加密包形式入库；全程不输出日志，失败只给一行提示。
-          if openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:PACK_PASSWORD -in tools/ci/b2-publish.tgz.enc 2>/dev/null | tar -xz -C "$tmp" 2>/dev/null \
-             && bash "$tmp/b2-upload.sh" >/dev/null 2>&1; then
-            echo 'done'
-          else
-            echo '::error::publish step failed'
-            exit 1
-          fi
+        run: bash tools/ci/b2-upload.sh
       - name: Trigger MirrorChyan upload
         if: ${{ github.repository == 'wess09/AzurPilot-for-Android' && github.ref == 'refs/heads/main' }}
         continue-on-error: true

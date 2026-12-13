@@ -1287,26 +1287,6 @@ CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE."""
 
-LICENSE_MIT = """MIT License
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE."""
-
 LICENSE_PUBLIC_DOMAIN = """XZ for Java - Public Domain Notice
 
 XZ for Java is in the public domain.
@@ -1592,28 +1572,6 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."""
 
-LICENSE_USEANIMATIONS_MIT = """MIT License
-
-Copyright (c) 2018-2026 useAnimations (https://useanimations.com)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE."""
-
 LICENSES_CATALOG = {
     'MIT-BouncyCastle': {
         'name': 'Bouncy Castle MIT License',
@@ -1628,13 +1586,6 @@ LICENSES_CATALOG = {
         "text": LICENSE_BORINGSSL.strip(),
     },
 
-    'MIT-UseAnimations': {
-        'name': 'useAnimations MIT License',
-        'spdxId': 'MIT',
-        'url': 'https://github.com/useAnimations/react-useanimations/blob/88b845d9a4330b95bc7f456a17f32ce54157b32f/LICENSE',
-        "text": LICENSE_USEANIMATIONS_MIT.strip(),
-    },
-    "MIT-MaterialKolor": {'name': 'MaterialKolor MIT License', 'spdxId': 'MIT', 'url': 'https://github.com/jordond/MaterialKolor/blob/main/LICENSE', 'text': 'MIT License\n\nCopyright (c) 2025 Jordon de Hoog\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the "Software"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.'},
     "Apache-2.0": {
         "name": "Apache License 2.0",
         "spdxId": "Apache-2.0",
@@ -1670,12 +1621,6 @@ LICENSES_CATALOG = {
         "spdxId": "BSD-3-Clause",
         "url": "https://opensource.org/licenses/BSD-3-Clause",
         "text": LICENSE_BSD_3_CLAUSE.strip()
-    },
-    "MIT": {
-        "name": "MIT License",
-        "spdxId": "MIT",
-        "url": "https://opensource.org/licenses/MIT",
-        "text": LICENSE_MIT.strip()
     },
     "Public-Domain": {
         "name": "Public Domain / Dedicated Notice",
@@ -1713,38 +1658,7 @@ COMPONENTS_DATA = [
         'tomlAlias': 'adb-boringssl',
     },
 
-    {
-        'id': 'lottie-compose',
-        'name': 'Lottie Compose',
-        'group': 'com.airbnb.android',
-        'artifact': 'lottie-compose',
-        'version': '6.7.1',
-        'licenseId': 'Apache-2.0',
-        'url': 'https://github.com/airbnb/lottie-android',
-        'description': 'Native Compose playback for bundled animated transfer icons',
-        'category': 'android_lib',
-        'isCore': False,
-        'tomlAlias': 'lottie-compose',
-    },
-    {
-        'id': 'useanimations-icons',
-        'name': 'useAnimations Icons',
-        'group': 'useAnimations',
-        'artifact': 'icons',
-        'version': '88b845d9a4330b95bc7f456a17f32ce54157b32f',
-        'licenseId': 'MIT-UseAnimations',
-        'url': 'https://github.com/useAnimations/react-useanimations',
-        'description': 'Animated icons for app navigation, settings, actions, and transfer stages',
-        'category': 'android_lib',
-        'isCore': False,
-    },
-
 {'id': 'hidden-api-bypass', 'name': 'Android Hidden API Bypass', 'group': 'org.lsposed.hiddenapibypass', 'artifact': 'hiddenapibypass', 'version': '6.1', 'licenseId': 'Apache-2.0', 'url': 'https://github.com/LSPosed/AndroidHiddenApiBypass', 'description': 'KernelSU predictive-back preference bridge', 'category': 'android_lib', 'isCore': False, 'tomlAlias': 'hidden-api-bypass'},
-{'id': 'kernelsu-ui', 'name': 'KernelSU Manager UI', 'group': 'me.weishu.kernelsu', 'artifact': 'manager-ui', 'version': '6e38604', 'licenseId': 'GPL-3.0', 'url': 'https://github.com/tiann/KernelSU', 'description': 'Material and Miuix manager UI source transplants; business adapters are documented', 'category': 'core', 'isCore': True},
-{'id': 'miuix-runtime', 'name': 'Miuix UI / Preference / Blur / Shader', 'group': 'top.yukonga.miuix.kmp', 'artifact': 'miuix-runtime', 'version': '0.9.4 (39c40f9)', 'licenseId': 'Apache-2.0', 'url': 'https://github.com/compose-miuix-ui/miuix', 'description': 'Pinned upstream UI sources compiled for JVM 17', 'category': 'core', 'isCore': True},
-{'id': 'material-kolor', 'name': 'MaterialKolor', 'group': 'com.materialkolor', 'artifact': 'material-kolor', 'version': '5.0.1', 'licenseId': 'MIT-MaterialKolor', 'url': 'https://github.com/jordond/MaterialKolor', 'description': 'KSU theme and responsive UI dependency', 'category': 'android_lib', 'isCore': False, 'tomlAlias': 'material-kolor'},
-{'id': 'material-color-utilities', 'name': 'Material Color Utilities', 'group': 'com.materialkolor', 'artifact': 'material-color-utilities', 'version': '5.0.1', 'licenseId': 'MIT-MaterialKolor', 'url': 'https://github.com/jordond/MaterialKolor', 'description': 'KSU theme and responsive UI dependency', 'category': 'android_lib', 'isCore': False, 'tomlAlias': 'material-color-utilities'},
-{'id': 'androidx-material3-window-size-class', 'name': 'AndroidX Material 3 Window Size Class', 'group': 'androidx.compose.material3', 'artifact': 'material3-window-size-class', 'version': '1.5.0-alpha28', 'licenseId': 'Apache-2.0', 'url': 'https://developer.android.com/jetpack/androidx/releases/compose-material3', 'description': 'KSU theme and responsive UI dependency', 'category': 'android_lib', 'isCore': False, 'tomlAlias': 'androidx-material3-window-size'},
     {'id': 'mnn',
      'name': 'Alibaba MNN',
      'group': 'com.alibaba.mnn',
@@ -1755,60 +1669,6 @@ COMPONENTS_DATA = [
      'description': 'Lightweight deep learning inference engine used for on-device OCR',
      'category': 'core',
      'isCore': True},
-    {'id': 'miuix-nav',
-     'name': 'Miuix Navigation',
-     'group': 'top.yukonga.miuix.kmp',
-     'artifact': 'miuix-nav',
-     'version': '0.9.4 (39c40f9)',
-     'licenseId': 'Apache-2.0',
-     'url': 'https://github.com/compose-miuix-ui/miuix',
-     'description': 'Navigation runtime built from pinned upstream sources for JVM 17',
-     'category': 'core',
-     'isCore': True},
-    {'id': 'miuix-squircle',
-     'name': 'Miuix Squircle',
-     'group': 'top.yukonga.miuix.kmp',
-     'artifact': 'miuix-squircle-android',
-     'version': '0.9.4',
-     'licenseId': 'Apache-2.0',
-     'url': 'https://github.com/compose-miuix-ui/miuix',
-     'description': 'Smooth corner clipping for navigation transitions',
-     'category': 'android_lib',
-     'isCore': False,
-     'tomlAlias': 'miuix-squircle'},
-    {'id': 'androidx-navigationevent-compose',
-     'name': 'AndroidX Navigation Event Compose',
-     'group': 'androidx.navigationevent',
-     'artifact': 'navigationevent-compose',
-     'version': '1.1.2',
-     'licenseId': 'Apache-2.0',
-     'url': 'https://developer.android.com/jetpack/androidx/releases/navigationevent',
-     'description': 'System back progress and navigation event dispatch for Compose',
-     'category': 'android_lib',
-     'isCore': False,
-     'tomlAlias': 'androidx-navigationevent-compose'},
-    {'id': 'androidx-foundation',
-     'name': 'Jetpack Compose Foundation',
-     'group': 'androidx.compose.foundation',
-     'artifact': 'foundation',
-     'version': 'Compose BOM 2026.05.01',
-     'licenseId': 'Apache-2.0',
-     'url': 'https://developer.android.com/jetpack/androidx/releases/compose-foundation',
-     'description': 'Compose gesture, scrolling, and layout primitives',
-     'category': 'android_lib',
-     'isCore': False,
-     'tomlAlias': 'androidx-foundation'},
-    {'id': 'kotlinx-collections-immutable',
-     'name': 'Kotlinx Immutable Collections',
-     'group': 'org.jetbrains.kotlinx',
-     'artifact': 'kotlinx-collections-immutable',
-     'version': '0.5.1',
-     'licenseId': 'Apache-2.0',
-     'url': 'https://github.com/Kotlin/kotlinx.collections.immutable',
-     'description': 'Immutable collections used by the navigation runtime',
-     'category': 'android_lib',
-     'isCore': False,
-     'tomlAlias': 'kotlinx-collections-immutable'},
 
     # 核心与内嵌组件 (Core & Bundled)
     {
@@ -1961,58 +1821,6 @@ COMPONENTS_DATA = [
         "tomlAlias": "androidx-lifecycle-runtime-ktx"
     },
     {
-        "id": "androidx-lifecycle-runtime-compose",
-        "name": "AndroidX Lifecycle Runtime Compose",
-        "group": "androidx.lifecycle",
-        "artifact": "lifecycle-runtime-compose",
-        "version": "2.11.0",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle",
-        "description": "Compose integrations for Android lifecycle states",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-lifecycle-runtime-compose"
-    },
-    {
-        "id": "androidx-lifecycle-viewmodel-compose",
-        "name": "AndroidX Lifecycle ViewModel Compose",
-        "group": "androidx.lifecycle",
-        "artifact": "lifecycle-viewmodel-compose",
-        "version": "2.11.0",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle",
-        "description": "ViewModel integration for Jetpack Compose",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-lifecycle-viewmodel-compose"
-    },
-    {
-        "id": "androidx-lifecycle-process",
-        "name": "AndroidX Lifecycle Process",
-        "group": "androidx.lifecycle",
-        "artifact": "lifecycle-process",
-        "version": "2.11.0",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle",
-        "description": "Process-wide lifecycle monitoring for Android",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-lifecycle-process"
-    },
-    {
-        "id": "androidx-activity-compose",
-        "name": "AndroidX Activity Compose",
-        "group": "androidx.activity",
-        "artifact": "activity-compose",
-        "version": "1.13.0",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/jetpack/androidx/releases/activity",
-        "description": "Jetpack Compose integration for Activity APIs",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-activity-compose"
-    },
-    {
         "id": "androidx-appcompat",
         "name": "AndroidX AppCompat",
         "group": "androidx.appcompat",
@@ -2078,58 +1886,6 @@ COMPONENTS_DATA = [
         "tomlAlias": "androidx-ui-graphics"
     },
     {
-        "id": "androidx-ui-tooling-preview",
-        "name": "Jetpack Compose UI Tooling Preview",
-        "group": "androidx.compose.ui",
-        "artifact": "ui-tooling-preview",
-        "version": "1.8.0",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/jetpack/compose",
-        "description": "Compose tooling support for live layout previews",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-ui-tooling-preview"
-    },
-    {
-        "id": "androidx-material3",
-        "name": "Jetpack Compose Material 3",
-        "group": "androidx.compose.material3",
-        "artifact": "material3",
-        "version": "1.5.0-alpha28",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3",
-        "description": "Material Design 3 components for Jetpack Compose",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-material3"
-    },
-    {
-        "id": "androidx-material-icons-core",
-        "name": "Material Icons Core",
-        "group": "androidx.compose.material",
-        "artifact": "material-icons-core",
-        "version": "1.7.8",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/jetpack/compose",
-        "description": "Core Material Design icon set for Compose",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-material-icons-core"
-    },
-    {
-        "id": "androidx-material-icons-extended",
-        "name": "Material Icons Extended",
-        "group": "androidx.compose.material",
-        "artifact": "material-icons-extended",
-        "version": "1.7.8",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/jetpack/compose",
-        "description": "Comprehensive extended Material Design icon set",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-material-icons-extended"
-    },
-    {
         "id": "androidx-glance",
         "name": "AndroidX Glance",
         "group": "androidx.glance",
@@ -2169,58 +1925,6 @@ COMPONENTS_DATA = [
         "tomlAlias": "androidx-glance-material3"
     },
     {
-        "id": "androidx-datastore",
-        "name": "AndroidX DataStore",
-        "group": "androidx.datastore",
-        "artifact": "datastore",
-        "version": "1.2.1",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/topic/libraries/architecture/datastore",
-        "description": "Asynchronous transactional key-value data storage",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-datastore"
-    },
-    {
-        "id": "androidx-datastore-preferences",
-        "name": "AndroidX DataStore Preferences",
-        "group": "androidx.datastore",
-        "artifact": "datastore-preferences",
-        "version": "1.2.1",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/topic/libraries/architecture/datastore",
-        "description": "Preferences DataStore for typed and reactive settings",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-datastore-preferences"
-    },
-    {
-        "id": "androidx-window",
-        "name": "AndroidX Window",
-        "group": "androidx.window",
-        "artifact": "window",
-        "version": "1.5.1",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/jetpack/androidx/releases/window",
-        "description": "Window metrics and multi-window posture detection",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-window"
-    },
-    {
-        "id": "androidx-browser",
-        "name": "AndroidX Browser",
-        "group": "androidx.browser",
-        "artifact": "browser",
-        "version": "1.10.0",
-        "licenseId": "Apache-2.0",
-        "url": "https://developer.android.com/jetpack/androidx/releases/browser",
-        "description": "Custom Tabs and browser intent integration",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "androidx-browser"
-    },
-    {
         "id": "okhttp",
         "name": "OkHttp",
         "group": "com.squareup.okhttp3",
@@ -2245,19 +1949,6 @@ COMPONENTS_DATA = [
         "category": "android_lib",
         "isCore": False,
         "tomlAlias": "koin-android"
-    },
-    {
-        "id": "koin-androidx-compose",
-        "name": "Koin Compose",
-        "group": "io.insert-koin",
-        "artifact": "koin-androidx-compose",
-        "version": "4.2.1",
-        "licenseId": "Apache-2.0",
-        "url": "https://insert-koin.io/",
-        "description": "Jetpack Compose injection extensions for Koin",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "koin-androidx-compose"
     },
     {
         "id": "timber",
@@ -2325,45 +2016,6 @@ COMPONENTS_DATA = [
         "tomlAlias": "libsu"
     },
     {
-        "id": "xx-permissions",
-        "name": "XXPermissions",
-        "group": "com.github.getActivity",
-        "artifact": "XXPermissions",
-        "version": "28.0",
-        "licenseId": "Apache-2.0",
-        "url": "https://github.com/getActivity/XXPermissions",
-        "description": "Android runtime and special system permissions requester framework",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "xx-permissions"
-    },
-    {
-        "id": "floatingx",
-        "name": "FloatingX",
-        "group": "io.github.petterpx",
-        "artifact": "floatingx",
-        "version": "2.3.7",
-        "licenseId": "Apache-2.0",
-        "url": "https://github.com/Petterpx/FloatingX",
-        "description": "Android floating window and overlay control framework",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "floatingx"
-    },
-    {
-        "id": "floatingx-compose",
-        "name": "FloatingX Compose",
-        "group": "io.github.petterpx",
-        "artifact": "floatingx-compose",
-        "version": "2.3.7",
-        "licenseId": "Apache-2.0",
-        "url": "https://github.com/Petterpx/FloatingX",
-        "description": "Jetpack Compose view support for FloatingX overlays",
-        "category": "android_lib",
-        "isCore": False,
-        "tomlAlias": "floatingx-compose"
-    },
-    {
         "id": "commons-compress",
         "name": "Apache Commons Compress",
         "group": "org.apache.commons",
@@ -2427,6 +2079,19 @@ COMPONENTS_DATA = [
         "category": "android_lib",
         "isCore": False,
         "tomlAlias": "okhttp-dnsoverhttps"
+    },
+    {
+        "id": "stream-webrtc-android",
+        "name": "WebRTC Android by Stream",
+        "group": "io.getstream",
+        "artifact": "stream-webrtc-android",
+        "version": "1.3.10",
+        "licenseId": "Apache-2.0",
+        "url": "https://github.com/GetStream/webrtc-android",
+        "description": "Pre-compiled WebRTC Android library for low-latency screen streaming",
+        "category": "android_lib",
+        "isCore": False,
+        "tomlAlias": "stream-webrtc-android"
     },
     {
         "id": "androidx-camera-camera2",
@@ -2594,11 +2259,8 @@ def check_licenses_json(json_path: Path, toml_libs: dict[str, dict[str, str]]) -
     covered_toml_aliases = set()
 
     IGNORED_TOML_ALIASES = {
-        "junit", "mockk", "kotlinx-coroutines-test", "androidx-junit", "androidx-espresso-core",
-        "androidx-ui-test-junit4", "androidx-ui-test-manifest", "androidx-ui-tooling",
-        "androidx-test-runner",
-        "android-gradlePlugin", "kotlin-gradlePlugin", "snakeyaml-engine",
-        "kotlinpoet", "kotlinpoet-ksp", "symbol-processing-api"
+        "junit", "androidx-junit", "androidx-test-runner",
+        "android-gradlePlugin", "kotlin-gradlePlugin", "snakeyaml-engine"
     }
 
     for comp in components:

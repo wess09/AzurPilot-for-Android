@@ -315,7 +315,6 @@ class RuntimeManager(
             "TZ" to effectiveTimeZone(root),
             "PROOT_LOADER" to File(native, "libproot-loader.so").absolutePath,
             "PROOT_TMP_DIR" to temporary.absolutePath,
-            "PROOT_NO_SECCOMP" to "1",
             "LD_LIBRARY_PATH" to native.absolutePath,
             "PYTHONUNBUFFERED" to "1",
             "PYTHONDONTWRITEBYTECODE" to "1",

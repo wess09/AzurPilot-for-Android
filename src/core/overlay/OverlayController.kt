@@ -7,6 +7,7 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -64,6 +65,7 @@ class OverlayController(
     private var savedBallX: Int? = null
     private var savedBallY: Int? = null
     private var latestSnapshot: JsonObject = JsonObject(emptyMap())
+    private var primaryScreenLock: PowerManager.WakeLock? = null
 
     fun setup() {
         if (observeJob != null) return
@@ -76,6 +78,8 @@ class OverlayController(
                 val floatEnabled = HostSnapshotReader.bool(snapshot, "floatingBallEnabled")
                 val borderEnabled = HostSnapshotReader.bool(snapshot, "borderOverlayEnabled")
                 val running = HostSnapshotReader.isRunnerRunning(snapshot)
+
+                keepPrimaryScreenOn(isPrimaryCapture && running)
 
                 if (isPrimaryCapture) {
                     hideBall()
@@ -97,6 +101,27 @@ class OverlayController(
                 updatePanelContent(snapshot)
             }
         }
+    }
+
+    /**
+     * 主屏（无障碍截图）模式下 Runner 运行期间持有 SCREEN_DIM_WAKE_LOCK，保持主屏亮屏；
+     * 游戏拥有前台窗口，Activity 的 KEEP_SCREEN_ON 无法保证任务等待期间不熄屏。条件不满足时释放。
+     * Holds SCREEN_DIM_WAKE_LOCK while the runner is active in primary-display mode, because the
+     * game owns the foreground window and cannot be relied on to keep the screen lit while waiting.
+     */
+    @Suppress("DEPRECATION")
+    private fun keepPrimaryScreenOn(needed: Boolean) {
+        if (!needed) {
+            primaryScreenLock?.let { if (it.isHeld) it.release() }
+            primaryScreenLock = null
+            return
+        }
+        if (primaryScreenLock?.isHeld == true) return
+        val power = context.getSystemService(PowerManager::class.java)
+        if (!power.isInteractive) return
+        primaryScreenLock = runCatching {
+            power.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "${context.packageName}:primary").apply { acquire() }
+        }.onFailure { Timber.w(it, "Could not keep the primary display on") }.getOrNull()
     }
 
     /** 音量+/- 组合键召唤：若息屏黑幕开着则先退出息屏，否则切换操作面板显隐。 / Volume-combo action. */

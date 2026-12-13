@@ -6,6 +6,35 @@ import 'package:flutter/services.dart';
 
 import 'data.dart';
 
+/// 单次二维码识别结果：包含协议文本、屏幕归一化位置与裁剪图像。
+class QrDetection {
+  const QrDetection({
+    required this.payload,
+    this.left,
+    this.top,
+    this.right,
+    this.bottom,
+    this.angle = 0.0,
+    this.image,
+  });
+
+  final String payload;
+  final double? left;
+  final double? top;
+  final double? right;
+  final double? bottom;
+  final double angle;
+  final Uint8List? image;
+
+  bool get hasBounds =>
+      left != null &&
+      top != null &&
+      right != null &&
+      bottom != null &&
+      right! > left! &&
+      bottom! > top!;
+}
+
 /// GUI 只消费 Core 的状态和命令；不建立 AP 连接或修改本地 AP 文件。
 /// GUI consumes Core states and commands without AP connections or local AP file writes.
 class Host extends ChangeNotifier {
@@ -44,8 +73,10 @@ class Host extends ChangeNotifier {
   int get stateRevision => _stateRevision;
 
   final _qrCodes = StreamController<String>.broadcast();
+  final _qrDetections = StreamController<QrDetection>.broadcast();
   final _shortcuts = StreamController<String>.broadcast();
   Stream<String> get qrCodes => _qrCodes.stream;
+  Stream<QrDetection> get qrDetections => _qrDetections.stream;
   Stream<String> get shortcuts => _shortcuts.stream;
 
   Future<void> attach() async {
@@ -53,8 +84,30 @@ class Host extends ChangeNotifier {
     _attached = true;
     channel.setMethodCallHandler((call) async {
       if (_disposed) return;
-      if (call.method == 'qr.detected' && call.arguments is String) {
-        _qrCodes.add(call.arguments as String);
+      if (call.method == 'qr.detected') {
+        final args = call.arguments;
+        if (args is String) {
+          _qrCodes.add(args);
+          _qrDetections.add(QrDetection(payload: args));
+        } else if (args is Map) {
+          final payload = args['payload'];
+          if (payload is String) {
+            double? numAt(String key) => (args[key] as num?)?.toDouble();
+            final rawImage = args['image'];
+            _qrCodes.add(payload);
+            _qrDetections.add(
+              QrDetection(
+                payload: payload,
+                left: numAt('left'),
+                top: numAt('top'),
+                right: numAt('right'),
+                bottom: numAt('bottom'),
+                angle: numAt('angle') ?? 0.0,
+                image: rawImage is Uint8List ? rawImage : null,
+              ),
+            );
+          }
+        }
       } else if (call.method == 'shortcut.navigate' &&
           call.arguments is String) {
         _shortcuts.add(call.arguments as String);
@@ -316,6 +369,7 @@ class Host extends ChangeNotifier {
     _disposed = true;
     channel.setMethodCallHandler(null);
     unawaited(_qrCodes.close());
+    unawaited(_qrDetections.close());
     unawaited(_shortcuts.close());
     unawaited(_subscription?.cancel());
     super.dispose();

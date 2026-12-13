@@ -23,7 +23,7 @@ internal fun guestClient(context: Context, source: String, models: ModelService?
         environment().putAll(mapOf(
             "PATH" to "/opt/azurpilot/.venv/bin:/usr/local/bin:/usr/bin:/bin", "HOME" to "/root",
             "LD_LIBRARY_PATH" to native.path, "PROOT_LOADER" to native.resolve("libproot-loader.so").path,
-            "PROOT_TMP_DIR" to context.cacheDir.resolve("proot").path, "PROOT_NO_SECCOMP" to "1",
+            "PROOT_TMP_DIR" to context.cacheDir.resolve("proot").path,
             "PYTHONDONTWRITEBYTECODE" to "1", "PYTHONUNBUFFERED" to "1", "AZURPILOT_ANDROID" to "1",
             "PYTHONPATH" to "/opt/azurpilot/android_overlays:/opt/azurpilot",
         ))

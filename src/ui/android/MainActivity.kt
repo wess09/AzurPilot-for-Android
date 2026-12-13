@@ -152,6 +152,7 @@ class MainActivity : FlutterFragmentActivity() {
             entry.release()
         }
     }
+    private var qrViewFactory: CameraQrViewFactory? = null
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permission?.success(granted); permission = null
     }
@@ -204,9 +205,11 @@ class MainActivity : FlutterFragmentActivity() {
                 override fun onCancel(arguments: Any?) { stream?.cancel(); stream = null }
             })
         }
-        flutterEngine.platformViewsController.registry.registerViewFactory("azurpilot/qr", CameraQrViewFactory(this, this) { payload ->
+        val factory = CameraQrViewFactory(this, this) { payload ->
             channel?.invokeMethod("qr.detected", payload)
-        })
+        }
+        qrViewFactory = factory
+        flutterEngine.platformViewsController.registry.registerViewFactory("azurpilot/qr", factory)
     }
     private fun command(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -308,6 +311,35 @@ class MainActivity : FlutterFragmentActivity() {
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) result.success(true)
                 else if (permission == null) { permission = result; cameraPermission.launch(Manifest.permission.CAMERA) }
                 else result.error("BUSY", "正在申请相机权限", null)
+                return
+            }
+            "camera.torch" -> {
+                val enabled = call.arguments as? Boolean ?: false
+                result.success(qrViewFactory?.setTorch(enabled) ?: false)
+                return
+            }
+            "camera.zoom" -> {
+                val ratio = (call.arguments as? Number)?.toFloat() ?: 1.0f
+                result.success(qrViewFactory?.setZoom(ratio) ?: 1.0)
+                return
+            }
+            "camera.zoomRange" -> {
+                result.success(qrViewFactory?.getZoomRange())
+                return
+            }
+            "camera.focus" -> {
+                val nx = call.argument<Number>("x")?.toFloat() ?: 0.5f
+                val ny = call.argument<Number>("y")?.toFloat() ?: 0.5f
+                result.success(qrViewFactory?.focusAt(nx, ny) ?: false)
+                return
+            }
+            "camera.exposure" -> {
+                val idx = (call.arguments as? Number)?.toInt() ?: 0
+                result.success(qrViewFactory?.setExposure(idx) ?: 0)
+                return
+            }
+            "camera.exposureRange" -> {
+                result.success(qrViewFactory?.getExposureRange())
                 return
             }
             "config.pickFile" -> {

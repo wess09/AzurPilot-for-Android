@@ -13,18 +13,6 @@
       "url": "https://github.com/google/boringssl/blob/571a7432a19592c620fa316abde47770dad4f82b/LICENSE",
       "text": "BoringSSL is a fork of OpenSSL. As such, large parts of it fall under OpenSSL\nlicensing. Files that are completely new have a Google copyright and an ISC\nlicense. This license is reproduced at the bottom of this file.\n\nContributors to BoringSSL are required to follow the CLA rules for Chromium:\nhttps://cla.developers.google.com/clas\n\nFiles in third_party/ have their own licenses, as described therein. The MIT\nlicense, for third_party/fiat, which, unlike other third_party directories, is\ncompiled into non-test libraries, is included below.\n\nThe OpenSSL toolkit stays under a dual license, i.e. both the conditions of the\nOpenSSL License and the original SSLeay license apply to the toolkit. See below\nfor the actual license texts. Actually both licenses are BSD-style Open Source\nlicenses. In case of any license issues related to OpenSSL please contact\nopenssl-core@openssl.org.\n\nThe following are Google-internal bug numbers where explicit permission from\nsome authors is recorded for use of their work. (This is purely for our own\nrecord keeping.)\n  27287199\n  27287880\n  27287883\n  263291445\n\n  OpenSSL License\n  ---------------\n\n/* ====================================================================\n * Copyright (c) 1998-2011 The OpenSSL Project.  All rights reserved.\n *\n * Redistribution and use in source and binary forms, with or without\n * modification, are permitted provided that the following conditions\n * are met:\n *\n * 1. Redistributions of source code must retain the above copyright\n *    notice, this list of conditions and the following disclaimer.\n *\n * 2. Redistributions in binary form must reproduce the above copyright\n *    notice, this list of conditions and the following disclaimer in\n *    the documentation and/or other materials provided with the\n *    distribution.\n *\n * 3. All advertising materials mentioning features or use of this\n *    software must display the following acknowledgment:\n *    \"This product includes software developed by the OpenSSL Project\n *    for use in the OpenSSL Toolkit. (http://www.openssl.org/)\"\n *\n * 4. The names \"OpenSSL Toolkit\" and \"OpenSSL Project\" must not be used to\n *    endorse or promote products derived from this software without\n *    prior written permission. For written permission, please contact\n *    openssl-core@openssl.org.\n *\n * 5. Products derived from this software may not be called \"OpenSSL\"\n *    nor may \"OpenSSL\" appear in their names without prior written\n *    permission of the OpenSSL Project.\n *\n * 6. Redistributions of any form whatsoever must retain the following\n *    acknowledgment:\n *    \"This product includes software developed by the OpenSSL Project\n *    for use in the OpenSSL Toolkit (http://www.openssl.org/)\"\n *\n * THIS SOFTWARE IS PROVIDED BY THE OpenSSL PROJECT ``AS IS'' AND ANY\n * EXPRESSED OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\n * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR\n * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE OpenSSL PROJECT OR\n * ITS CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\n * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT\n * NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\n * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\n * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,\n * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)\n * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED\n * OF THE POSSIBILITY OF SUCH DAMAGE.\n * ====================================================================\n *\n * This product includes cryptographic software written by Eric Young\n * (eay@cryptsoft.com).  This product includes software written by Tim\n * Hudson (tjh@cryptsoft.com).\n *\n */\n\n Original SSLeay License\n -----------------------\n\n/* Copyright (C) 1995-1998 Eric Young (eay@cryptsoft.com)\n * All rights reserved.\n *\n * This package is an SSL implementation written\n * by Eric Young (eay@cryptsoft.com).\n * The implementation was written so as to conform with Netscapes SSL.\n *\n * This library is free for commercial and non-commercial use as long as\n * the following conditions are aheared to.  The following conditions\n * apply to all code found in this distribution, be it the RC4, RSA,\n * lhash, DES, etc., code; not just the SSL code.  The SSL documentation\n * included with this distribution is covered by the same copyright terms\n * except that the holder is Tim Hudson (tjh@cryptsoft.com).\n *\n * Copyright remains Eric Young's, and as such any Copyright notices in\n * the code are not to be removed.\n * If this package is used in a product, Eric Young should be given attribution\n * as the author of the parts of the library used.\n * This can be in the form of a textual message at program startup or\n * in documentation (online or textual) provided with the package.\n *\n * Redistribution and use in source and binary forms, with or without\n * modification, are permitted provided that the following conditions\n * are met:\n * 1. Redistributions of source code must retain the copyright\n *    notice, this list of conditions and the following disclaimer.\n * 2. Redistributions in binary form must reproduce the above copyright\n *    notice, this list of conditions and the following disclaimer in the\n *    documentation and/or other materials provided with the distribution.\n * 3. All advertising materials mentioning features or use of this software\n *    must display the following acknowledgement:\n *    \"This product includes cryptographic software written by\n *     Eric Young (eay@cryptsoft.com)\"\n *    The word 'cryptographic' can be left out if the rouines from the library\n *    being used are not cryptographic related :-).\n * 4. If you include any Windows specific code (or a derivative thereof) from\n *    the apps directory (application code) you must include an acknowledgement:\n *    \"This product includes software written by Tim Hudson (tjh@cryptsoft.com)\"\n *\n * THIS SOFTWARE IS PROVIDED BY ERIC YOUNG ``AS IS'' AND\n * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\n * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE\n * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE\n * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\n * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS\n * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\n * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT\n * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY\n * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF\n * SUCH DAMAGE.\n *\n * The licence and distribution terms for any publically available version or\n * derivative of this code cannot be changed.  i.e. this code cannot simply be\n * copied and put under another distribution licence\n * [including the GNU Public Licence.]\n */\n\n\nISC license used for completely new code in BoringSSL:\n\n/* Copyright 2015 The BoringSSL Authors\n *\n * Permission to use, copy, modify, and/or distribute this software for any\n * purpose with or without fee is hereby granted, provided that the above\n * copyright notice and this permission notice appear in all copies.\n *\n * THE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES\n * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF\n * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY\n * SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES\n * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION\n * OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN\n * CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. */\n\n\nThe code in third_party/fiat carries the MIT license:\n\nCopyright (c) 2015-2016 the fiat-crypto authors (see\nhttps://github.com/mit-plv/fiat-crypto/blob/master/AUTHORS).\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n\n\nLicenses for support code\n-------------------------\n\nParts of the TLS test suite are under the Go license. This code is not included\nin BoringSSL (i.e. libcrypto and libssl) when compiled, however, so\ndistributing code linked against BoringSSL does not trigger this license:\n\nCopyright (c) 2009 The Go Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * Neither the name of Google Inc. nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n\n\nBoringSSL uses the Chromium test infrastructure to run a continuous build,\ntrybots etc. The scripts which manage this, and the script for generating build\nmetadata, are under the Chromium license. Distributing code linked against\nBoringSSL does not trigger this license.\n\nCopyright 2015 The Chromium Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * Neither the name of Google Inc. nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
     },
-    "MIT-UseAnimations": {
-      "name": "useAnimations MIT License",
-      "spdxId": "MIT",
-      "url": "https://github.com/useAnimations/react-useanimations/blob/88b845d9a4330b95bc7f456a17f32ce54157b32f/LICENSE",
-      "text": "MIT License\n\nCopyright (c) 2018-2026 useAnimations (https://useanimations.com)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
-    },
-    "MIT-MaterialKolor": {
-      "name": "MaterialKolor MIT License",
-      "spdxId": "MIT",
-      "url": "https://github.com/jordond/MaterialKolor/blob/main/LICENSE",
-      "text": "MIT License\n\nCopyright (c) 2025 Jordon de Hoog\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
-    },
     "Apache-2.0": {
       "name": "Apache License 2.0",
       "spdxId": "Apache-2.0",
@@ -61,12 +49,6 @@
       "url": "https://opensource.org/licenses/BSD-3-Clause",
       "text": "Copyright (c) 1997-2024 University of Cambridge\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n    * Redistributions of source code must retain the above copyright notice,\n      this list of conditions and the following disclaimer.\n\n    * Redistributions in binary form must reproduce the above copyright\n      notice, this list of conditions and the following disclaimer in the\n      documentation and/or other materials provided with the distribution.\n\n    * Neither the name of the University of Cambridge nor the names of its\n      contributors may be used to endorse or promote products derived from\n      this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE\nARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE\nLIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR\nCONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF\nSUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS\nINTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN\nCONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)\nARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE\nPOSSIBILITY OF SUCH DAMAGE."
     },
-    "MIT": {
-      "name": "MIT License",
-      "spdxId": "MIT",
-      "url": "https://opensource.org/licenses/MIT",
-      "text": "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
-    },
     "Public-Domain": {
       "name": "Public Domain / Dedicated Notice",
       "spdxId": "0BSD",
@@ -102,31 +84,6 @@
       "tomlAlias": "adb-boringssl"
     },
     {
-      "id": "lottie-compose",
-      "name": "Lottie Compose",
-      "group": "com.airbnb.android",
-      "artifact": "lottie-compose",
-      "version": "6.7.1",
-      "licenseId": "Apache-2.0",
-      "url": "https://github.com/airbnb/lottie-android",
-      "description": "Native Compose playback for bundled animated transfer icons",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "lottie-compose"
-    },
-    {
-      "id": "useanimations-icons",
-      "name": "useAnimations Icons",
-      "group": "useAnimations",
-      "artifact": "icons",
-      "version": "88b845d9a4330b95bc7f456a17f32ce54157b32f",
-      "licenseId": "MIT-UseAnimations",
-      "url": "https://github.com/useAnimations/react-useanimations",
-      "description": "Animated icons for app navigation, settings, actions, and transfer stages",
-      "category": "android_lib",
-      "isCore": false
-    },
-    {
       "id": "hidden-api-bypass",
       "name": "Android Hidden API Bypass",
       "group": "org.lsposed.hiddenapibypass",
@@ -140,69 +97,6 @@
       "tomlAlias": "hidden-api-bypass"
     },
     {
-      "id": "kernelsu-ui",
-      "name": "KernelSU Manager UI",
-      "group": "me.weishu.kernelsu",
-      "artifact": "manager-ui",
-      "version": "6e38604",
-      "licenseId": "GPL-3.0",
-      "url": "https://github.com/tiann/KernelSU",
-      "description": "Material and Miuix manager UI source transplants; business adapters are documented",
-      "category": "core",
-      "isCore": true
-    },
-    {
-      "id": "miuix-runtime",
-      "name": "Miuix UI / Preference / Blur / Shader",
-      "group": "top.yukonga.miuix.kmp",
-      "artifact": "miuix-runtime",
-      "version": "0.9.4 (39c40f9)",
-      "licenseId": "Apache-2.0",
-      "url": "https://github.com/compose-miuix-ui/miuix",
-      "description": "Pinned upstream UI sources compiled for JVM 17",
-      "category": "core",
-      "isCore": true
-    },
-    {
-      "id": "material-kolor",
-      "name": "MaterialKolor",
-      "group": "com.materialkolor",
-      "artifact": "material-kolor",
-      "version": "5.0.1",
-      "licenseId": "MIT-MaterialKolor",
-      "url": "https://github.com/jordond/MaterialKolor",
-      "description": "KSU theme and responsive UI dependency",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "material-kolor"
-    },
-    {
-      "id": "material-color-utilities",
-      "name": "Material Color Utilities",
-      "group": "com.materialkolor",
-      "artifact": "material-color-utilities",
-      "version": "5.0.1",
-      "licenseId": "MIT-MaterialKolor",
-      "url": "https://github.com/jordond/MaterialKolor",
-      "description": "KSU theme and responsive UI dependency",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "material-color-utilities"
-    },
-    {
-      "id": "androidx-material3-window-size-class",
-      "name": "AndroidX Material 3 Window Size Class",
-      "group": "androidx.compose.material3",
-      "artifact": "material3-window-size-class",
-      "version": "1.5.0-alpha28",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3",
-      "description": "KSU theme and responsive UI dependency",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-material3-window-size"
-    },
-    {
       "id": "mnn",
       "name": "Alibaba MNN",
       "group": "com.alibaba.mnn",
@@ -213,70 +107,6 @@
       "description": "Lightweight deep learning inference engine used for on-device OCR",
       "category": "core",
       "isCore": true
-    },
-    {
-      "id": "miuix-nav",
-      "name": "Miuix Navigation",
-      "group": "top.yukonga.miuix.kmp",
-      "artifact": "miuix-nav",
-      "version": "0.9.4 (39c40f9)",
-      "licenseId": "Apache-2.0",
-      "url": "https://github.com/compose-miuix-ui/miuix",
-      "description": "Navigation runtime built from pinned upstream sources for JVM 17",
-      "category": "core",
-      "isCore": true
-    },
-    {
-      "id": "miuix-squircle",
-      "name": "Miuix Squircle",
-      "group": "top.yukonga.miuix.kmp",
-      "artifact": "miuix-squircle-android",
-      "version": "0.9.4",
-      "licenseId": "Apache-2.0",
-      "url": "https://github.com/compose-miuix-ui/miuix",
-      "description": "Smooth corner clipping for navigation transitions",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "miuix-squircle"
-    },
-    {
-      "id": "androidx-navigationevent-compose",
-      "name": "AndroidX Navigation Event Compose",
-      "group": "androidx.navigationevent",
-      "artifact": "navigationevent-compose",
-      "version": "1.1.2",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/navigationevent",
-      "description": "System back progress and navigation event dispatch for Compose",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-navigationevent-compose"
-    },
-    {
-      "id": "androidx-foundation",
-      "name": "Jetpack Compose Foundation",
-      "group": "androidx.compose.foundation",
-      "artifact": "foundation",
-      "version": "Compose BOM 2026.05.01",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation",
-      "description": "Compose gesture, scrolling, and layout primitives",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-foundation"
-    },
-    {
-      "id": "kotlinx-collections-immutable",
-      "name": "Kotlinx Immutable Collections",
-      "group": "org.jetbrains.kotlinx",
-      "artifact": "kotlinx-collections-immutable",
-      "version": "0.5.1",
-      "licenseId": "Apache-2.0",
-      "url": "https://github.com/Kotlin/kotlinx.collections.immutable",
-      "description": "Immutable collections used by the navigation runtime",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "kotlinx-collections-immutable"
     },
     {
       "id": "azurpilot",
@@ -426,58 +256,6 @@
       "tomlAlias": "androidx-lifecycle-runtime-ktx"
     },
     {
-      "id": "androidx-lifecycle-runtime-compose",
-      "name": "AndroidX Lifecycle Runtime Compose",
-      "group": "androidx.lifecycle",
-      "artifact": "lifecycle-runtime-compose",
-      "version": "2.11.0",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle",
-      "description": "Compose integrations for Android lifecycle states",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-lifecycle-runtime-compose"
-    },
-    {
-      "id": "androidx-lifecycle-viewmodel-compose",
-      "name": "AndroidX Lifecycle ViewModel Compose",
-      "group": "androidx.lifecycle",
-      "artifact": "lifecycle-viewmodel-compose",
-      "version": "2.11.0",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle",
-      "description": "ViewModel integration for Jetpack Compose",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-lifecycle-viewmodel-compose"
-    },
-    {
-      "id": "androidx-lifecycle-process",
-      "name": "AndroidX Lifecycle Process",
-      "group": "androidx.lifecycle",
-      "artifact": "lifecycle-process",
-      "version": "2.11.0",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle",
-      "description": "Process-wide lifecycle monitoring for Android",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-lifecycle-process"
-    },
-    {
-      "id": "androidx-activity-compose",
-      "name": "AndroidX Activity Compose",
-      "group": "androidx.activity",
-      "artifact": "activity-compose",
-      "version": "1.13.0",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/activity",
-      "description": "Jetpack Compose integration for Activity APIs",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-activity-compose"
-    },
-    {
       "id": "androidx-appcompat",
       "name": "AndroidX AppCompat",
       "group": "androidx.appcompat",
@@ -543,58 +321,6 @@
       "tomlAlias": "androidx-ui-graphics"
     },
     {
-      "id": "androidx-ui-tooling-preview",
-      "name": "Jetpack Compose UI Tooling Preview",
-      "group": "androidx.compose.ui",
-      "artifact": "ui-tooling-preview",
-      "version": "1.8.0",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/compose",
-      "description": "Compose tooling support for live layout previews",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-ui-tooling-preview"
-    },
-    {
-      "id": "androidx-material3",
-      "name": "Jetpack Compose Material 3",
-      "group": "androidx.compose.material3",
-      "artifact": "material3",
-      "version": "1.5.0-alpha28",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3",
-      "description": "Material Design 3 components for Jetpack Compose",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-material3"
-    },
-    {
-      "id": "androidx-material-icons-core",
-      "name": "Material Icons Core",
-      "group": "androidx.compose.material",
-      "artifact": "material-icons-core",
-      "version": "1.7.8",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/compose",
-      "description": "Core Material Design icon set for Compose",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-material-icons-core"
-    },
-    {
-      "id": "androidx-material-icons-extended",
-      "name": "Material Icons Extended",
-      "group": "androidx.compose.material",
-      "artifact": "material-icons-extended",
-      "version": "1.7.8",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/compose",
-      "description": "Comprehensive extended Material Design icon set",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-material-icons-extended"
-    },
-    {
       "id": "androidx-glance",
       "name": "AndroidX Glance",
       "group": "androidx.glance",
@@ -634,58 +360,6 @@
       "tomlAlias": "androidx-glance-material3"
     },
     {
-      "id": "androidx-datastore",
-      "name": "AndroidX DataStore",
-      "group": "androidx.datastore",
-      "artifact": "datastore",
-      "version": "1.2.1",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/topic/libraries/architecture/datastore",
-      "description": "Asynchronous transactional key-value data storage",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-datastore"
-    },
-    {
-      "id": "androidx-datastore-preferences",
-      "name": "AndroidX DataStore Preferences",
-      "group": "androidx.datastore",
-      "artifact": "datastore-preferences",
-      "version": "1.2.1",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/topic/libraries/architecture/datastore",
-      "description": "Preferences DataStore for typed and reactive settings",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-datastore-preferences"
-    },
-    {
-      "id": "androidx-window",
-      "name": "AndroidX Window",
-      "group": "androidx.window",
-      "artifact": "window",
-      "version": "1.5.1",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/window",
-      "description": "Window metrics and multi-window posture detection",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-window"
-    },
-    {
-      "id": "androidx-browser",
-      "name": "AndroidX Browser",
-      "group": "androidx.browser",
-      "artifact": "browser",
-      "version": "1.10.0",
-      "licenseId": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/browser",
-      "description": "Custom Tabs and browser intent integration",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "androidx-browser"
-    },
-    {
       "id": "okhttp",
       "name": "OkHttp",
       "group": "com.squareup.okhttp3",
@@ -710,19 +384,6 @@
       "category": "android_lib",
       "isCore": false,
       "tomlAlias": "koin-android"
-    },
-    {
-      "id": "koin-androidx-compose",
-      "name": "Koin Compose",
-      "group": "io.insert-koin",
-      "artifact": "koin-androidx-compose",
-      "version": "4.2.1",
-      "licenseId": "Apache-2.0",
-      "url": "https://insert-koin.io/",
-      "description": "Jetpack Compose injection extensions for Koin",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "koin-androidx-compose"
     },
     {
       "id": "timber",
@@ -790,45 +451,6 @@
       "tomlAlias": "libsu"
     },
     {
-      "id": "xx-permissions",
-      "name": "XXPermissions",
-      "group": "com.github.getActivity",
-      "artifact": "XXPermissions",
-      "version": "28.0",
-      "licenseId": "Apache-2.0",
-      "url": "https://github.com/getActivity/XXPermissions",
-      "description": "Android runtime and special system permissions requester framework",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "xx-permissions"
-    },
-    {
-      "id": "floatingx",
-      "name": "FloatingX",
-      "group": "io.github.petterpx",
-      "artifact": "floatingx",
-      "version": "2.3.7",
-      "licenseId": "Apache-2.0",
-      "url": "https://github.com/Petterpx/FloatingX",
-      "description": "Android floating window and overlay control framework",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "floatingx"
-    },
-    {
-      "id": "floatingx-compose",
-      "name": "FloatingX Compose",
-      "group": "io.github.petterpx",
-      "artifact": "floatingx-compose",
-      "version": "2.3.7",
-      "licenseId": "Apache-2.0",
-      "url": "https://github.com/Petterpx/FloatingX",
-      "description": "Jetpack Compose view support for FloatingX overlays",
-      "category": "android_lib",
-      "isCore": false,
-      "tomlAlias": "floatingx-compose"
-    },
-    {
       "id": "commons-compress",
       "name": "Apache Commons Compress",
       "group": "org.apache.commons",
@@ -892,6 +514,19 @@
       "category": "android_lib",
       "isCore": false,
       "tomlAlias": "okhttp-dnsoverhttps"
+    },
+    {
+      "id": "stream-webrtc-android",
+      "name": "WebRTC Android by Stream",
+      "group": "io.getstream",
+      "artifact": "stream-webrtc-android",
+      "version": "1.3.10",
+      "licenseId": "Apache-2.0",
+      "url": "https://github.com/GetStream/webrtc-android",
+      "description": "Pre-compiled WebRTC Android library for low-latency screen streaming",
+      "category": "android_lib",
+      "isCore": false,
+      "tomlAlias": "stream-webrtc-android"
     },
     {
       "id": "androidx-camera-camera2",
