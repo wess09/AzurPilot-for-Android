@@ -4,8 +4,24 @@ set -euo pipefail
 s3() { aws s3 "$@" --endpoint-url "$B2_ENDPOINT" --only-show-errors; }
 exists() { aws s3api head-object --bucket "$B2_BUCKET" --key "$1" --endpoint-url "$B2_ENDPOINT" >/dev/null; }
 
+sanitize_b2_detail() {
+  python3 -c '
+import os, re, sys
+s = sys.stdin.read()
+for k in ("B2_ENDPOINT", "B2_BUCKET"):
+    v = os.environ.get(k, "")
+    if v:
+        s = s.replace(v, f"[{k}]")
+        host = re.sub(r"^https?://", "", v).split("/")[0]
+        if host:
+            s = s.replace(host, "[B2_HOST]")
+s = re.sub(r"(https?|s3)://\S+", "[REDACTED_URL]", s)
+print(s.strip())
+'
+}
+
 retry_b2() {
-  local phase="$1" retries=0 max_retries=10 delay=2 detail code retryable
+  local phase="$1" retries=0 max_retries=10 delay=2 detail code retryable safe_detail
   shift
   while ! detail=$("$@" 2>&1); do
     retryable=true
@@ -21,18 +37,20 @@ retry_b2() {
       *'(502)'*) code=502 ;;
       *'(504)'*) code=504 ;;
       *timeout*|*'timed out'*|*Timeout*) code=timeout ;;
-      *'Could not connect'*|*'Connection '*|*'connection '*) code=network ;;
+      *'Could not connect'*|*'Connection '*|*'connection '*|*'Broken pipe'*|*'reset by peer'*) code=network ;;
       *)
         if [[ "$detail" =~ \(([45][0-9]{2})\) ]]; then
           code=${BASH_REMATCH[1]}
           [[ "$code" == 4* ]] && retryable=false
+        elif [[ "$detail" =~ An\ error\ occurred\ \(([A-Za-z0-9_]+)\) ]]; then
+          code=${BASH_REMATCH[1]}
         else
           code=unknown
         fi
         ;;
     esac
-    # Never print raw AWS/B2 output ($detail) so origin endpoint/bucket URLs cannot leak into logs.
-    echo "B2 $phase failed: error=$code (attempt $((retries + 1)), retryable=$retryable)" >&2
+    safe_detail="$(sanitize_b2_detail <<<"$detail")"
+    echo "B2 $phase failed: error=$code (attempt $((retries + 1)), retryable=$retryable): $safe_detail" >&2
     printf -- '- B2 %s: error %s, retries used %d/%d\n' "$phase" "$code" "$retries" "$max_retries" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
     if [[ "$retryable" == false ]] || (( retries >= max_retries )); then
       return 1
