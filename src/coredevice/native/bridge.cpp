@@ -15,7 +15,17 @@
 #include "bridge_preview.h"
 
 #include <android/sharedmem_jni.h>
+#include <algorithm>
+#include <cerrno>
 #include <cstdlib>
+#include <fcntl.h>
+#include <grp.h>
+#include <poll.h>
+#include <signal.h>
+#include <string>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
 
 // 返回固定库标记，供 Kotlin 侧确认 JNI 加载成功。
 // Returns the fixed library marker used by Kotlin to confirm JNI loading.
@@ -170,6 +180,125 @@ static jstring nativeGetCaptureDiagnostics(JNIEnv *env, jclass clazz) {
     return env->NewStringUTF(GetCaptureDiagnostics().c_str());
 }
 
+// Execute a host binary as shell UID 2000 (demoting from root when running as UID 0) and capture stdout.
+static jstring nativeExecAsShell(JNIEnv *env, jclass clazz, jobjectArray jArgv, jint timeoutMs) {
+    (void) clazz;
+    if (!jArgv) return nullptr;
+    const jsize argc = env->GetArrayLength(jArgv);
+    if (argc <= 0 || argc > 64) return nullptr;
+
+    std::vector<std::string> args;
+    args.reserve(static_cast<size_t>(argc));
+    for (jsize i = 0; i < argc; ++i) {
+        auto jStr = static_cast<jstring>(env->GetObjectArrayElement(jArgv, i));
+        if (!jStr) return nullptr;
+        const char *utf = env->GetStringUTFChars(jStr, nullptr);
+        if (!utf) {
+            env->DeleteLocalRef(jStr);
+            return nullptr;
+        }
+        args.emplace_back(utf);
+        env->ReleaseStringUTFChars(jStr, utf);
+        env->DeleteLocalRef(jStr);
+    }
+
+    int pipefd[2]{-1, -1};
+    if (pipe2(pipefd, O_CLOEXEC) != 0) {
+        return nullptr;
+    }
+
+    const pid_t pid = fork();
+    if (pid < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return nullptr;
+    }
+
+    if (pid == 0) {
+        close(pipefd[0]);
+        if (dup2(pipefd[1], STDOUT_FILENO) < 0) _exit(126);
+        close(pipefd[1]);
+        const int nullFd = open("/dev/null", O_RDWR);
+        if (nullFd >= 0) {
+            dup2(nullFd, STDIN_FILENO);
+            dup2(nullFd, STDERR_FILENO);
+            if (nullFd > STDERR_FILENO) close(nullFd);
+        }
+        if (geteuid() == 0) {
+            static constexpr gid_t kShellGids[] = {2000, 1007};
+            setgroups(2, kShellGids);
+            if (setresgid(2000, 2000, 2000) != 0 || setresuid(2000, 2000, 2000) != 0) {
+                _exit(126);
+            }
+        }
+        std::vector<char *> cArgs;
+        cArgs.reserve(args.size() + 1);
+        for (auto &arg : args) {
+            cArgs.push_back(const_cast<char *>(arg.c_str()));
+        }
+        cArgs.push_back(nullptr);
+        execvp(cArgs[0], cArgs.data());
+        _exit(127);
+    }
+
+    close(pipefd[1]);
+    constexpr size_t kMaxOutput = 64 * 1024;
+    const int clampedTimeout = timeoutMs < 100 ? 100 : (timeoutMs > 5000 ? 5000 : timeoutMs);
+    struct timespec startTs{};
+    clock_gettime(CLOCK_MONOTONIC, &startTs);
+    const auto elapsedMs = [&]() -> int64_t {
+        struct timespec now{};
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        return (now.tv_sec - startTs.tv_sec) * 1000LL + (now.tv_nsec - startTs.tv_nsec) / 1000000LL;
+    };
+
+    std::string output;
+    bool timedOut = false;
+    char buf[4096];
+    while (true) {
+        const int64_t remaining = clampedTimeout - elapsedMs();
+        if (remaining <= 0) {
+            timedOut = true;
+            break;
+        }
+        struct pollfd pfd{pipefd[0], POLLIN | POLLHUP, 0};
+        const int ready = poll(&pfd, 1, static_cast<int>(remaining));
+        if (ready == 0) {
+            timedOut = true;
+            break;
+        }
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            timedOut = true;
+            break;
+        }
+        const ssize_t n = read(pipefd[0], buf, sizeof(buf));
+        if (n == 0) break;
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (output.size() < kMaxOutput) {
+            const size_t keep = std::min(static_cast<size_t>(n), kMaxOutput - output.size());
+            output.append(buf, keep);
+        }
+    }
+    close(pipefd[0]);
+
+    if (timedOut) {
+        kill(pid, SIGKILL);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    if (timedOut || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        return nullptr;
+    }
+    for (char &ch : output) {
+        if (ch == '\0') ch = '\n';
+    }
+    return env->NewStringUTF(output.c_str());
+}
+
 // 将 NativeBridgeLib.kt 的 external 声明映射到 native 实现。
 // Maps NativeBridgeLib.kt external declarations to native implementations.
 static JNINativeMethod gMethods[] = {
@@ -185,6 +314,7 @@ static JNINativeMethod gMethods[] = {
         {"getFrameCount",         "()J",                         reinterpret_cast<void *>(nativeGetFrameCount)},
         {"getVisibleFrameNumber", "()J",                         reinterpret_cast<void *>(nativeGetVisibleFrameNumber)},
         {"getCaptureDiagnostics", "()Ljava/lang/String;",        reinterpret_cast<void *>(nativeGetCaptureDiagnostics)},
+        {"execAsShell",           "([Ljava/lang/String;I)Ljava/lang/String;", reinterpret_cast<void *>(nativeExecAsShell)},
 };
 
 // 这里保存的是斜杠分隔的 JNI 二进制类名，而非 Kotlin 源文件路径。R8 必须保留这两个类；

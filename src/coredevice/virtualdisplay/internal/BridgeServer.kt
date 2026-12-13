@@ -130,22 +130,51 @@ object BridgeServer {
     private fun validEquipmentCode(code: String): Boolean =
         code.isNotEmpty() && code.length <= MAX_EQUIPMENT_CODE_LENGTH && EQUIPMENT_CODE_PATTERN.matches(code)
 
+    private fun readClipboardAsShell(): String? {
+        if (!NativeBridgeLib.LOADED) return null
+        val sdk = android.os.Build.VERSION.SDK_INT
+        val serviceArgs = when {
+            sdk >= 33 -> arrayOf(
+                "/system/bin/service", "call", "clipboard", "4",
+                "s16", "com.android.shell", "s16", "", "i32", "0", "i32", "0"
+            )
+            sdk >= 31 -> arrayOf(
+                "/system/bin/service", "call", "clipboard", "2",
+                "s16", "com.android.shell", "s16", "", "i32", "0"
+            )
+            else -> arrayOf(
+                "/system/bin/service", "call", "clipboard", "2",
+                "s16", "com.android.shell", "i32", "0"
+            )
+        }
+        for (cmd in arrayOf(arrayOf("/system/bin/cmd", "clipboard", "get"), serviceArgs)) {
+            val out = runCatching { NativeBridgeLib.execAsShell(cmd, 2000) }.getOrNull() ?: continue
+            ClipboardParcelParser.extractFromClipboardOutput(out, MAX_EQUIPMENT_CODE_LENGTH)?.let { return it }
+        }
+        return null
+    }
+
     /**
      * 读取剪贴板首项装备码文本；非 Base64 或超长时按 null 返回，由服务端自行报错。
      *
      * Reads clipboard text as an equipment code; returns null if empty, oversized, or non-Base64.
      */
     private fun handleEquipmentCodeRead(reply: (JSONObject) -> Unit) = synchronized(DEVICE_LOCK) {
-        val clipboard = com.azurpilot.ghio.third.FakeContext.get()
-            .getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        val raw = runCatching { clipboard.primaryClip }
-            .getOrNull()
-            ?.takeIf { it.itemCount > 0 }
-            ?.getItemAt(0)
-            ?.text
-            ?.toString()
-            ?.trim()
-        val code = raw?.takeIf(::validEquipmentCode)
+        val code = if (android.os.Process.myUid() == com.azurpilot.ghio.third.FakeContext.ROOT_UID) {
+            // Root (UID 0) cannot read ClipboardManager as com.android.shell without Android wiping the clipboard.
+            readClipboardAsShell()
+        } else {
+            val clipboard = com.azurpilot.ghio.third.FakeContext.get()
+                .getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val raw = runCatching { clipboard.primaryClip }
+                .getOrNull()
+                ?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)
+                ?.text
+                ?.toString()
+                ?.trim()
+            raw?.takeIf(::validEquipmentCode)
+        }
         reply(JSONObject().put("ok", true).put("code", code ?: JSONObject.NULL))
     }
 

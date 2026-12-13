@@ -501,16 +501,25 @@ object InputControlUtils {
             addAll(keyPair(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON))
             addAll(keyPair(KeyEvent.KEYCODE_DEL))
             addAll(charEvents)
-            if (pressEnter) addAll(keyPair(KeyEvent.KEYCODE_ENTER))
         }
-        return injectKeySequence(events, displayId)
+        if (!injectKeySequence(events, displayId)) return false
+        if (!pressEnter) return true
+        // Wait briefly so the focused EditText commits the typed sequence before Enter submits it.
+        SystemClock.sleep(50)
+        return injectKeySequence(keyPair(KeyEvent.KEYCODE_ENTER), displayId)
     }
 
     fun inputText(text: String, displayId: Int): Boolean {
         require(text.length in 1..65536)
         val clipboard = com.azurpilot.ghio.third.FakeContext.get()
             .getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        val previous = runCatching { clipboard.primaryClip }.getOrNull()
+        // On Android 12+ when running as root (UID 0), reading ClipboardManager via FakeContext
+        // ("com.android.shell") fails attribution checks and causes ClipboardService to wipe the clip.
+        val previous = if (android.os.Process.myUid() == com.azurpilot.ghio.third.FakeContext.ROOT_UID) {
+            null
+        } else {
+            runCatching { clipboard.primaryClip }.getOrNull()
+        }
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AzurPilot", text))
         val events = keyPair(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON) +
             keyPair(KeyEvent.KEYCODE_DEL) + keyPair(KeyEvent.KEYCODE_PASTE)

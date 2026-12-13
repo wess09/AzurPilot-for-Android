@@ -170,4 +170,13 @@ object NativeBridgeLib {
      */
     @JvmStatic
     external fun getCaptureDiagnostics(): String?
+
+    /**
+     * 以 shell（UID 2000）身份执行命令并收集 stdout（超时或非零退出返回 null）。
+     *
+     * Executes a binary as shell UID 2000 (demoting from root when needed) and returns stdout,
+     * or null on timeout or non-zero exit.
+     */
+    @JvmStatic
+    external fun execAsShell(argv: Array<String>, timeoutMs: Int): String?
 }

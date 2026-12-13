@@ -53,8 +53,11 @@ class EquipmentAdapterTest(unittest.TestCase):
     def test_android_requires_explicit_host_capability(self):
         for response, expected in (
             ({'capabilities': {'equipmentCode': True}}, True),
+            ({'capabilities': ['equipmentCode']}, True),
+            ({'capabilityFlags': {'equipmentCode': True}}, True),
             ({'displayId': 4}, False),
             ({'capabilities': {'equipmentCode': False}}, False),
+            ({'capabilities': ['inputText']}, False),
         ):
             with self.subTest(response=response):
                 _, handler, originals = self.fixture()
@@ -68,9 +71,23 @@ class EquipmentAdapterTest(unittest.TestCase):
         code = 'AbCdEf012345+/=='
         self.assertTrue(handler._code_input_adb(' "' + code + '" '))
         handler.device._azurpilot_android_call_ok.assert_called_once_with(
-            {'method': 'equipment_code_input', 'code': code}
+            {'method': 'equipment_code_input', 'code': code, 'enter': True}
         )
         originals['_code_input_adb'].assert_not_called()
+
+    def test_input_with_preview_waits_for_focus_sends_enter_and_waits_preview(self):
+        module, handler, originals = self.fixture(modern=True)
+        handler.loop = Mock(return_value=range(2))
+        handler._code_wait_preview_loaded = Mock(return_value=True)
+        with patch.object(adapter.time, 'sleep') as sleep:
+            self.assertTrue(handler._code_input(CODE))
+        handler.device.click.assert_called_once_with(module.EQUIPMENT_CODE_TEXTBOX)
+        sleep.assert_called_once_with(0.35)
+        handler.device._azurpilot_android_call_ok.assert_called_once_with(
+            {'method': 'equipment_code_input', 'code': CODE, 'enter': True}
+        )
+        handler._code_wait_preview_loaded.assert_called_once_with()
+        originals['_code_input'].assert_not_called()
 
     def test_invalid_code_never_reaches_input_bridge(self):
         _, handler, _ = self.fixture()

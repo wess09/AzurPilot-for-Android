@@ -8,6 +8,7 @@ import functools
 import importlib.abc
 import importlib.machinery
 import sys
+import time
 
 
 def patch_ap_module(module):
@@ -39,7 +40,11 @@ def patch_ap_module(module):
 
     def supported(self):
         response = call(self, {'method': 'ping'}, {})
-        if response.get('capabilities', {}).get('equipmentCode') is True:
+        capabilities = response.get('capabilities')
+        flags = response.get('capabilityFlags')
+        if (isinstance(capabilities, dict) and capabilities.get('equipmentCode') is True) or (
+            isinstance(capabilities, list) and 'equipmentCode' in capabilities
+        ) or (isinstance(flags, dict) and flags.get('equipmentCode') is True):
             return True
         module.logger.warning('当前 Android 桥不支持装备码，请更新 APK 并重启应用')
         return False
@@ -48,7 +53,7 @@ def patch_ap_module(module):
         if not self._is_equipment_code(code):
             return False
         code = code.strip().strip('\'"')
-        response = call(self, {'method': 'equipment_code_input', 'code': code}, None)
+        response = call(self, {'method': 'equipment_code_input', 'code': code, 'enter': True}, None)
         return response is not None
 
     def read_code(self):
@@ -68,6 +73,7 @@ def patch_ap_module(module):
                     break
                 if click_timer.reached_and_reset():
                     self.device.click(module.EQUIPMENT_CODE_TEXTBOX)
+                    time.sleep(0.35)
                     textbox_clicked = True
             else:
                 continue
