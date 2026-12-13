@@ -695,7 +695,7 @@ jobs:
           APK_BUILT: ${{ needs.apk.result == 'success' }}
         run: bash tools/ci/b2-upload.sh
       - name: Trigger MirrorChyan upload
-        if: ${{ github.repository == 'wess09/AzurPilot-for-Android' && github.ref == 'refs/heads/main' }}
+        if: ${{ github.repository == 'wess09/AzurPilot-for-Android' && github.ref == 'refs/heads/main' && (steps.rootfs.outputs.fresh == 'true' || needs.apk.result == 'success') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
