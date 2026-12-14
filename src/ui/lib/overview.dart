@@ -412,7 +412,11 @@ class _OverviewState extends State<Overview> {
     final runtimeStarting = !loaded ||
         (host.local && runtimeState == 'starting') ||
         (host.connected && !loading && overviewStatus == 'starting');
-    final canReconnect = remote && !host.connected && !connecting;
+    final canReconnect =
+        (!host.connected &&
+            !connecting &&
+            (remote || (installed && runtimeState == 'running'))) ||
+        (host.connected && !loading && host.state['instance'] == null);
     final resources = loading || !host.connected ? const [] : dataList(host.overview['resources']);
     final tasks = loading || !host.connected ? const [] : dataList(host.overview['tasks']);
     final remoteInstances = dataList(host.state['instances']);

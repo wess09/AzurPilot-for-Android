@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
@@ -112,7 +113,7 @@ class AzurPilot extends StatefulWidget {
     super.key,
     this.host,
     this.diagnostics,
-    this.showStartupNotice = true,
+    this.showStartupNotice = kDebugMode,
   });
   final Host? host;
   final UiDiagnostics? diagnostics;
@@ -246,7 +247,7 @@ class Workspace extends StatefulWidget {
   const Workspace({
     super.key,
     required this.host,
-    this.showStartupNotice = true,
+    this.showStartupNotice = kDebugMode,
   });
   final Host host;
   final bool showStartupNotice;

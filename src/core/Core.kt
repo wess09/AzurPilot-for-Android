@@ -132,6 +132,9 @@ class Core(
             }
         }
         scope.launch { communication.state.collectLatest { state ->
+            if (state !is ConnectionState.Connected) {
+                refreshedConnection = null
+            }
             publish()
             if (state is ConnectionState.Connected) {
                 // The socket connects before the instance, overview and logs arrive.
