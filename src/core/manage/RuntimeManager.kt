@@ -177,8 +177,9 @@ class RuntimeManager(
     }
 
     private fun callAndroidThinApi(method: String, path: String, readTimeoutMs: Int = 5_000): JsonObject {
-        val conn = URL("http://127.0.0.1:$webuiPort$path").openConnection() as HttpURLConnection
+        val conn = URL("http://127.0.0.1:$webuiPort$path").openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection
         return try {
+            conn.instanceFollowRedirects = false
             conn.requestMethod = method
             conn.setRequestProperty("X-AzurPilot-Android-Token", AndroidControlAuth.get(context))
             conn.connectTimeout = 2_000
@@ -225,6 +226,13 @@ class RuntimeManager(
                     tmp.delete()
                 }
             }.onFailure { Timber.w(it, "sync overlay %s failed", name) }
+        }
+    }
+
+    suspend fun syncStoppedSource() = transaction.withLock {
+        if (installer.installed) withContext(Dispatchers.IO) {
+            check(runtime.state.value == RuntimeState.Stopped)
+            ensureDeployYaml()
         }
     }
 

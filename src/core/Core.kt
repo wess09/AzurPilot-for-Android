@@ -33,6 +33,7 @@ import kotlinx.serialization.json.*
  * Shared update-check cadence for host releases, the runtime, and incremental updates.
  */
 private const val UPDATE_CHECK_INTERVAL_MS = 10 * 60_000L
+private val SOURCE_KEYS = setOf("mirrorId", "value", "customMirror", "mirrorChyanEnabled", "mirrorChyanCdk")
 
 /**
  * 唯一应用协调入口。GUI、设备与 ML 不能自行启动 Runtime 或修改 AP 配置。
@@ -77,6 +78,7 @@ class Core(
     private var hotUpdateStatus: JsonObject? = null
     private var hotUpdateError: String? = null
     private var hotUpdateBusy = false
+    private var restartingForSource = false
     // 启动失败要留在状态里，只发通知的话界面会退回「未运行」而看不到原因。
     // A startup failure must stay in the published state; a notice alone would leave
     // the UI on "not running" with no visible reason.
@@ -203,7 +205,7 @@ class Core(
             while (currentCoroutineContext().isActive) {
                 delay(if (firstPass) 5_000L else 30_000L)
                 firstPass = false
-                if (!loaded || !preferences.state.value.local || !preferences.state.value.autoUpdateEnabled) continue
+                if (restartingForSource || !loaded || !preferences.state.value.local || !preferences.state.value.autoUpdateEnabled) continue
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (lastCheck != 0L && now - lastCheck < UPDATE_CHECK_INTERVAL_MS) continue
                 if (!operationMutex.tryLock()) continue
@@ -211,8 +213,9 @@ class Core(
                     lastCheck = now
                     updates.check()
                     val config = preferences.state.value
-                    if (pending == 0 && config.autoHotUpdateEnabled && canHotUpdate()) {
-                        runHotUpdate(apply = true)
+                    if (pending == 0 && config.autoHotUpdateEnabled && canHotUpdate() &&
+                        refreshedConnection != null && refreshedConnection === communication.state.value) {
+                        runHotUpdate(apply = true, automatic = true)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -235,7 +238,7 @@ class Core(
     fun submit(method: String, args: JsonObject = JsonObject(emptyMap())): Deferred<JsonElement> = scope.async {
         // 仅对连接/运行环境/调度器/设备/安装更新等独占生命周期命令标记 busy，
         // 避免普通 api、查询、输入或配置偏好命令把主页标记为忙碌并禁用调度器开关。
-        val tracksBusy = method in setOf(
+        val tracksBusy = (method == "setReleaseSource" && args.keys.any { it in SOURCE_KEYS }) || method in setOf(
             "connectLocal", "connectSaved", "forgetTarget", "pairQr", "reconnect",
             "selectInstance", "refresh",
             "installRuntime", "startRuntime", "stopRuntime", "rollbackRuntime",
@@ -766,37 +769,56 @@ class Core(
                 )
             }
             "setReleaseSource" -> {
-                val old = preferences.state.value
-                preferences.update { current ->
-                    val mirrorId = args["mirrorId"]?.jsonPrimitive?.contentOrNull
-                        ?: args["value"]?.jsonPrimitive?.contentOrNull?.let { raw ->
-                            if (raw == "CNB") ReleaseUrls.CDN else if (raw == "GITHUB") ReleaseUrls.DIRECT else raw
-                        }
-                        ?: current.mirrorId
-                    val sourceEnum = ReleaseSource.GITHUB
-                    current.copy(
-                        releaseSource = sourceEnum,
-                        mirrorId = mirrorId,
-                        customMirror = args["customMirror"]?.jsonPrimitive?.contentOrNull ?: current.customMirror,
-                        mirrorChyanEnabled = args["mirrorChyanEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.mirrorChyanEnabled,
-                        mirrorChyanCdk = args["mirrorChyanCdk"]?.jsonPrimitive?.contentOrNull ?: current.mirrorChyanCdk,
-                        autoUpdateEnabled = args["autoUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.autoUpdateEnabled,
-                        autoHotUpdateEnabled = args["autoHotUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.autoHotUpdateEnabled,
-                        updateNotifyEnabled = args["updateNotifyEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.updateNotifyEnabled,
-                    )
-                }
-                // 刚打开自动检查时立刻联网一次，否则用户要等到下一个 10 分钟节拍。
-                // Turning the switch on triggers one check instead of waiting for the cadence.
-                if (!old.autoUpdateEnabled && preferences.state.value.autoUpdateEnabled) {
-                    scope.launch { runCatching { updates.check() } }
-                }
-                // 渠道 / CDK 改动会在下次启动或整包更新时写进运行时的上游部署配置。
-                // Channel and CDK changes reach the runtime deploy config on next start or update.
+                val sourceChange = args.keys.any { it in SOURCE_KEYS }
+                if (sourceChange) operationMutex.withLock { saveReleaseSource(args, allowRestart = true) }
+                else saveReleaseSource(args, allowRestart = false)
             }
             "dismissNotice" -> notice = null
             else -> throw ApiException("UNKNOWN_COMMAND", "Unknown host command: $method")
         }
         return JsonNull
+    }
+
+    private suspend fun saveReleaseSource(args: JsonObject, allowRestart: Boolean) {
+        if (restartingForSource) return
+        val old = preferences.state.value
+        preferences.update { current ->
+            val mirrorId = args["mirrorId"]?.jsonPrimitive?.contentOrNull
+                ?: args["value"]?.jsonPrimitive?.contentOrNull?.let { raw ->
+                    if (raw == "CNB") ReleaseUrls.CDN else if (raw == "GITHUB") ReleaseUrls.DIRECT else raw
+                }
+                ?: current.mirrorId
+            val sourceEnum = ReleaseSource.GITHUB
+            current.copy(
+                releaseSource = sourceEnum,
+                mirrorId = mirrorId,
+                customMirror = args["customMirror"]?.jsonPrimitive?.contentOrNull ?: current.customMirror,
+                mirrorChyanEnabled = args["mirrorChyanEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.mirrorChyanEnabled,
+                mirrorChyanCdk = args["mirrorChyanCdk"]?.jsonPrimitive?.contentOrNull ?: current.mirrorChyanCdk,
+                autoUpdateEnabled = args["autoUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.autoUpdateEnabled,
+                autoHotUpdateEnabled = args["autoHotUpdateEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.autoHotUpdateEnabled,
+                updateNotifyEnabled = args["updateNotifyEnabled"]?.jsonPrimitive?.booleanOrNull ?: current.updateNotifyEnabled,
+            )
+        }
+        val saved = preferences.state.value
+        if (allowRestart && old.needsSourceRestart(saved)) {
+            restartingForSource = true
+            try {
+                // Stop the old guest before rewriting its deployment settings.
+                if (saved.local) communication.disconnect()
+                if (runtime.state.value != RuntimeState.Stopped) {
+                    manager.stop()
+                    withContext(Dispatchers.IO) { models.stop() }
+                }
+                manager.syncStoppedSource()
+                SourceRestartActivity.restart(context)
+            } catch (failure: Exception) {
+                restartingForSource = false
+                throw failure
+            }
+        } else if (!old.autoUpdateEnabled && saved.autoUpdateEnabled) {
+            scope.launch { runCatching { updates.check() } }
+        }
     }
 
     private fun requireLocal() = check(preferences.state.value.local) { "当前正在管理远程 AP，请先切回本机" }
@@ -805,41 +827,52 @@ class Core(
         runtime.state.value == RuntimeState.Ready && !updates.state.value.busy
 
     /** 与运行环境安装、停止和整包更新共用操作锁，重启间隙继续等候。 / Shares the runtime operation lock and keeps polling through restart. */
-    private suspend fun runHotUpdate(apply: Boolean): JsonObject {
+    private suspend fun runHotUpdate(apply: Boolean, automatic: Boolean = false): JsonObject {
         check(canHotUpdate()) { "请先启动本机运行环境，并等待其他更新完成" }
-        hotUpdateBusy = true
+        hotUpdateBusy = !automatic
         hotUpdateError = null
         publish()
         try {
-            val initial = readHotUpdateStatus()
+            val connection = communication.state.value
+            val initial = try {
+                readHotUpdateStatus()
+            } catch (timeout: TimeoutCancellationException) {
+                // A request timeout must not cancel the periodic check coroutine.
+                currentCoroutineContext().ensureActive()
+                throw IOException("查询热更新版本超时", timeout)
+            }
             if (!apply || initial["enabled"] != JsonPrimitive(true) || initial["available"] != JsonPrimitive(true) ||
                 initial["requiresRuntimeUpdate"] == JsonPrimitive(true)) return initial
-            val expectedHead = initial["upstreamHead"]
-            check(expectedHead is JsonPrimitive) { "运行环境未提供上游版本号，无法跟踪热更进度" }
-            // 只把开始请求发过去就撒手：容器内的 AP 自己暂停任务、编译前端、切换提交；
-            // WebUI 重启导致的断连是正常现象，无需确认送达。
-            // Just fire the start request: the in-container AP pauses tasks, rebuilds
-            // the frontend, and switches commits itself; WS drops are normal.
-            try { communication.request("updater.apply") } catch (_: Exception) { }
-            // 纯旁观轮询：localHead 追平 upstreamHead 即完成；断连继续等；
-            // 一小时无进展则取消更新计划并重启运行环境兜底。
-            // Observe localHead only: done when it catches up to upstreamHead.
-            // Disconnects just keep waiting; one silent hour cancels the plan.
-            var done: JsonObject? = null
-            withTimeoutOrNull(60 * 60_000L) {
+            if (automatic && (pending != 0 || !canHotUpdate() || connection !== communication.state.value ||
+                    !preferences.state.value.autoUpdateEnabled || !preferences.state.value.autoHotUpdateEnabled ||
+                    refreshedConnection == null || refreshedConnection !== communication.state.value ||
+                    initial["busy"] == JsonPrimitive(true))) return initial
+            val progress = HotUpdateProgress(initial)
+            hotUpdateBusy = true
+            publish()
+            // Restart can interrupt the acknowledgement. Never replay apply.
+            try {
+                communication.request("updater.apply")
+            } catch (failure: Exception) {
+                requireTransientDisconnect(failure)
+            }
+            var localOnly = initial["supportsLocalStatus"] == JsonPrimitive(true)
+            return withTimeoutOrNull(15 * 60_000L) {
+                var done: JsonObject? = null
                 while (done == null) {
                     delay(5_000L)
-                    val status = try { readHotUpdateStatus() } catch (_: Exception) { continue }
-                    if (status["localHead"] == expectedHead) done = status
+                    val status = try {
+                        readHotUpdateStatus(localOnly)
+                    } catch (failure: Exception) {
+                        if (localOnly && failure is ApiException && failure.code == "INVALID_PARAMS") {
+                            localOnly = false
+                        } else requireTransientDisconnect(failure)
+                        continue
+                    }
+                    if (progress.completed(status)) done = status
                 }
-            }
-            if (done == null) {
-                hotUpdateError = "热更新一小时无进展，已取消更新计划"
-                runCatching { runtime.stop() }
-                runCatching { startLocalRuntimeLocked() }
-                error("热更新一小时无进展，已取消更新计划并重启运行环境")
-            }
-            return done!!
+                done
+            } ?: error("热更新等待超时，请检查运行环境日志")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -858,16 +891,24 @@ class Core(
         }
     }
 
+    private suspend fun requireTransientDisconnect(failure: Exception) {
+        currentCoroutineContext().ensureActive()
+        if (failure is IOException || failure is TimeoutCancellationException) return
+        if (failure is ApiException && failure.code in setOf("OFFLINE", "DISCONNECTED", "HEARTBEAT_TIMEOUT")) return
+        throw failure
+    }
+
     /** 走 WebSocket `updater.status` 读取热更状态，并按宿主整包判断补充「需完整更新」。 */
-    private suspend fun readHotUpdateStatus(): JsonObject {
-        val raw = communication.request("updater.status").jsonObject
+    private suspend fun readHotUpdateStatus(localOnly: Boolean = false): JsonObject {
+        val params = buildJsonObject { if (localOnly) put("localOnly", true) }
+        val raw = communication.request("updater.status", params).jsonObject
         val requiresRuntime = updates.state.value.runtime != null
         val enriched = buildJsonObject {
             raw.forEach { (key, value) -> if (key != "enabled" && key != "requiresRuntimeUpdate") put(key, value) }
             put("enabled", true)
             put("requiresRuntimeUpdate", requiresRuntime)
         }
-        check(enriched["busy"] is JsonPrimitive) { "本机运行环境不支持热更新状态查询" }
+        check((enriched["busy"] as? JsonPrimitive)?.booleanOrNull != null) { "本机运行环境不支持热更新状态查询" }
         hotUpdateStatus = enriched
         publish()
         return enriched
@@ -875,7 +916,7 @@ class Core(
 
     private suspend fun startLocalRuntime() = operationMutex.withLock { startLocalRuntimeLocked() }
 
-    /** 调用方必须已持有操作锁；热更超时兜底重启走这条路避免自锁。 */
+    /** 调用方必须已持有操作锁。 */
     private suspend fun startLocalRuntimeLocked() {
         requireLocal()
         if (runtime.state.value == RuntimeState.Ready) return

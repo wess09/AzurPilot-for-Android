@@ -79,11 +79,8 @@ class WebSocketClient(
                     val selected = endpoint.resolve(failedRoutes.keys)
                     route = selected
                     ensureActive()
-                    val transport = when {
-                        selected.bypassProxy -> directClient
-                        endpoint.local -> client
-                        else -> remoteClient
-                    }
+                    // Loopback must work with a broken system proxy or an offline PAC server.
+                    val transport = if (endpoint.local || selected.bypassProxy) directClient else remoteClient
                     val socket = transport.newWebSocket(Request.Builder().url(selected.url).build(), listener(session))
                     session.socket = socket
                     try {

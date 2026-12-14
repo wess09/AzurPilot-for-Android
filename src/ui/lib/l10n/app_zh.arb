@@ -497,6 +497,7 @@
   "updateNotify": "新版本通知",
   "updateNotifyDesc": "在后台发现新版本时发送通知",
   "grantInstallPermission": "授予安装权限",
+  "sourceRestartHint": "切换下载源或更换 Mirror 酱 CDK 后，应用将自动重启，运行中的任务会暂停。",
   "downloadChannel": "下载渠道",
   "autoCheck": "自动检查",
   "dailyCheckUpdates": "自动检查更新",

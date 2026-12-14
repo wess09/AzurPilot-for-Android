@@ -33,6 +33,9 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <activity android:name="com.azurpilot.ghio.core.manage.SourceRestartActivity"
+            android:exported="false" android:process=":sourceRestart"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />
         <activity android:name="com.azurpilot.ghio.core.overlay.screensaver.ScreenSaverActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:excludeFromRecents="true" android:exported="false"

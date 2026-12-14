@@ -102,8 +102,9 @@ class RuntimeProcess(private val scope: CoroutineScope) : RuntimePort {
         withTimeout(spec.healthTimeoutMs) {
             while (child.isAlive) {
                 val healthy = runCatching {
-                    val connection = spec.health.toURL().openConnection() as HttpURLConnection
+                    val connection = spec.health.toURL().openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection
                     try {
+                        connection.instanceFollowRedirects = false
                         connection.connectTimeout = 750; connection.readTimeout = 750
                         connection.requestMethod = "GET"
                         connection.responseCode == 200

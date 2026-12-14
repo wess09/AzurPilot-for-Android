@@ -64,6 +64,12 @@ data class HostConfiguration(
     override fun toString() = "HostConfiguration(theme=$theme, local=$local, mirror=$mirrorId, mode=$deviceMode)"
 }
 
+internal fun HostConfiguration.needsSourceRestart(next: HostConfiguration): Boolean =
+    oobeCompleted && (mirrorChyanEnabled != next.mirrorChyanEnabled ||
+        mirrorId != next.mirrorId ||
+        (next.mirrorId == ReleaseUrls.CUSTOM && customMirror != next.customMirror) ||
+        (next.mirrorChyanEnabled && mirrorChyanCdk.trim() != next.mirrorChyanCdk.trim()))
+
 /** 已配对目标与本机切换独立保存，凭据不能出现在 GUI 快照。 / Saved targets survive local switching; credentials never appear in GUI snapshots. */
 class SavedTarget(val id: String, val name: String, val entry: String, internal val password: String?) {
     override fun toString() = "SavedTarget(id=$id)"

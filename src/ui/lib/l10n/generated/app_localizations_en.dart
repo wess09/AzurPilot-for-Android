@@ -1435,6 +1435,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get grantInstallPermission => 'Grant install permission';
 
   @override
+  String get sourceRestartHint =>
+      'Changing the download source or MirrorChyan CDK pauses running tasks and restarts the app automatically.';
+
+  @override
   String get downloadChannel => 'Download channel';
 
   @override

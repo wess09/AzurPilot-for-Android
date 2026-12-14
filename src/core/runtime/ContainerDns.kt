@@ -1,8 +1,10 @@
 package com.azurpilot.ghio.core.runtime
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -51,7 +53,10 @@ class ContainerDns {
                 "container dns: DoH pinned %d/%d hosts [%s]",
                 resolved.size, hosts.size, resolved.keys.sorted().joinToString(),
             )
-        }.onFailure { Timber.w(it, "container dns provision failed") }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Timber.w(it, "container dns provision failed")
+        }
     }
 
     private fun writeResolvConf(file: File) {
@@ -62,15 +67,15 @@ class ContainerDns {
         }
     }
 
-    private fun criticalHosts(rootfsDir: File, mirrorPrefix: String): List<String> {
+    internal fun criticalHosts(rootfsDir: File, mirrorPrefix: String): List<String> {
         val manifest = runCatching {
             Json.parseToJsonElement(File(rootfsDir, MANIFEST_REL).readText()).jsonObject
         }.getOrNull()
         val urls = listOf("azurpilot_update_repo", "azurpilot_repo").mapNotNull { key ->
             runCatching { manifest?.get(key)?.jsonPrimitive?.content }.getOrNull()
         }
-        return (urls + mirrorPrefix + STATIC_HOSTS)
-            .mapNotNull(::hostOf)
+        // Static entries are already hostnames. URI("ntp.aliyun.com").host is null.
+        return ((urls + mirrorPrefix).mapNotNull(::hostOf) + STATIC_HOSTS)
             .distinct()
             .take(MAX_HOSTS)
     }
@@ -82,7 +87,7 @@ class ContainerDns {
             coroutineScope {
                 hosts.forEach { host ->
                     launch(Dispatchers.IO) {
-                        resolveOne(host)?.let { resolved[host] = it }
+                        runInterruptible { resolveOne(host) }?.let { resolved[host] = it }
                     }
                 }
             }
@@ -94,6 +99,8 @@ class ContainerDns {
         for (resolver in resolvers) {
             try {
                 return resolver.lookup(host).firstOrNull()?.hostAddress ?: continue
+            } catch (interrupted: InterruptedException) {
+                throw interrupted
             } catch (error: Exception) {
                 Timber.d(error, "container dns: %s via %s failed", host, resolver.url.host)
             }
@@ -130,7 +137,7 @@ class ContainerDns {
         private const val CONNECT_TIMEOUT_MS = 1_500L
         private const val CALL_TIMEOUT_MS = 2_500L
         private const val RESOLVE_BUDGET_MS = 6_000L
-        private const val MAX_HOSTS = 12
+        private const val MAX_HOSTS = 14
         private const val MANIFEST_REL = "opt/azurpilot/BUILD_MANIFEST"
         private const val BEGIN_MARK = "# BEGIN azurpilot-doh (managed; rewritten every session start)"
         private const val END_MARK = "# END azurpilot-doh"
@@ -138,6 +145,8 @@ class ContainerDns {
             Regex(Regex.escape(BEGIN_MARK) + ".*" + Regex.escape(END_MARK) + "\\n?", RegexOption.DOT_MATCHES_ALL)
         private val STATIC_HOSTS = listOf(
             "cnb.cool",
+            "gitcode.com",
+            "mirrorchyan.com",
             "github.com",
             "ntp.aliyun.com",
             "ntp.tencent.com",
@@ -145,6 +154,7 @@ class ContainerDns {
             "pool.ntp.org",
             "cn.pool.ntp.org",
             "remote.azurpilot.com",
+            "api.azurpilot.com",
         )
     }
 }

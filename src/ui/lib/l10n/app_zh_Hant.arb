@@ -455,6 +455,7 @@
   "updateNotify": "新版本通知",
   "updateNotifyDesc": "在背景發現新版本時發送通知",
   "grantInstallPermission": "授予安裝權限",
+  "sourceRestartHint": "切換下載來源或更換 Mirror 醬 CDK 後，應用程式會自動重新啟動，執行中的任務會暫停。",
   "downloadChannel": "下載渠道",
   "autoCheck": "自動檢查",
   "dailyCheckUpdates": "自動檢查更新",

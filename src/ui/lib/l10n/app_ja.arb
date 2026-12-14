@@ -455,6 +455,7 @@
   "updateNotify": "新バージョンの通知",
   "updateNotifyDesc": "バックグラウンドで新バージョンを見つけたら通知します",
   "grantInstallPermission": "インストール権限を許可",
+  "sourceRestartHint": "ダウンロード元または MirrorChyan CDK を変更すると、実行中のタスクが一時停止し、アプリが自動的に再起動します。",
   "downloadChannel": "ダウンロードチャネル",
   "autoCheck": "自動確認",
   "dailyCheckUpdates": "自動で更新を確認",

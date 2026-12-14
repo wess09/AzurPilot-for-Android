@@ -1507,6 +1507,7 @@ class MirrorSourceSection extends StatelessWidget {
         final hasCdk = host.state['hasMirrorChyanCdk'] == true;
         return p.generateSection(
           title: l10n.downloadChannel,
+          footer: l10n.sourceRestartHint,
           items: [
             fl.ListItem<String>.options(
               leading: const Icon(Icons.public_rounded, size: 20),

@@ -2744,6 +2744,12 @@ abstract class AppLocalizations {
   /// **'授予安装权限'**
   String get grantInstallPermission;
 
+  /// No description provided for @sourceRestartHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换下载源或更换 Mirror 酱 CDK 后，应用将自动重启，运行中的任务会暂停。'**
+  String get sourceRestartHint;
+
   /// No description provided for @downloadChannel.
   ///
   /// In zh, this message translates to:

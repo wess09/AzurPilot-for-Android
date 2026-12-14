@@ -455,6 +455,7 @@
   "updateNotify": "Update notifications",
   "updateNotifyDesc": "Notify when a new release is found in the background",
   "grantInstallPermission": "Grant install permission",
+  "sourceRestartHint": "Changing the download source or MirrorChyan CDK pauses running tasks and restarts the app automatically.",
   "downloadChannel": "Download channel",
   "autoCheck": "Auto check",
   "dailyCheckUpdates": "Auto check for updates",

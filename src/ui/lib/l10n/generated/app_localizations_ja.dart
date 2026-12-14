@@ -1380,6 +1380,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get grantInstallPermission => 'インストール権限を許可';
 
   @override
+  String get sourceRestartHint =>
+      'ダウンロード元または MirrorChyan CDK を変更すると、実行中のタスクが一時停止し、アプリが自動的に再起動します。';
+
+  @override
   String get downloadChannel => 'ダウンロードチャネル';
 
   @override

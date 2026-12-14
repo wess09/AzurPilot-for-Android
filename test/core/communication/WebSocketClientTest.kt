@@ -198,6 +198,21 @@ class WebSocketClientTest {
         } }
     }
 
+    @Test fun localSessionIgnoresUnreachableProxy(): Unit = runBlocking {
+        Fixture().use { fixture ->
+            val blocked = java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", 1))
+            val http = fixture.http.newBuilder().proxy(blocked).build()
+            val client = WebSocketClient(fixture.scope, http, retryDelayMs = 50)
+            try {
+                client.connect(Endpoint("local", fixture.endpoint().url, local = true))
+                withTimeout(3000) { client.state.first { it is ConnectionState.Connected } }
+                assertEquals(buildJsonObject {}, client.request("system.ping"))
+            } finally {
+                client.disconnect()
+            }
+        }
+    }
+
     @Test fun rejectsNonLocalPlaintextWebSocket() {
         assertFailsWith<IllegalArgumentException> {
             Endpoint("lan", "ws://192.168.1.4:22267/api/v1/ws", null, local = false)
