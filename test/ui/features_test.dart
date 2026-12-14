@@ -311,18 +311,30 @@ void main() {
       }
       if (call.method == 'licenses.list') {
         return jsonEncode({
+          'licenses': {
+            'Apache-2.0': {
+              'name': 'Apache License 2.0',
+              'spdxId': 'Apache-2.0',
+              'text': 'Apache License 2.0 FULL TEXT',
+            },
+            'MIT': {
+              'name': 'MIT License',
+              'spdxId': 'MIT',
+              'text': 'MIT License FULL TEXT',
+            },
+          },
           'components': [
             {
               'name': 'MNN',
-              'license': 'Apache-2.0',
+              'licenseId': 'Apache-2.0',
               'category': 'core',
-              'licenseText': 'Apache License 2.0',
+              'description': 'Deep learning inference engine',
             },
             {
               'name': 'prism_ui',
-              'license': 'MIT',
+              'licenseId': 'MIT',
               'category': 'libs',
-              'licenseText': 'MIT License',
+              'description': 'UI library',
             },
           ],
         });
@@ -381,7 +393,7 @@ void main() {
     await tester.tap(find.text('OCR 引擎'));
     await tester.pumpAndSettle();
     expect(find.text('推理线程'), findsOneWidget);
-    Navigator.of(tester.element(find.text('OCR 引擎'))).pop();
+    Navigator.of(tester.element(find.text('OCR 引擎').last)).pop();
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('日志查看'));
@@ -391,7 +403,7 @@ void main() {
     expect(find.textContaining('BOOT OK MNN READY'), findsOneWidget);
     Navigator.of(tester.element(find.text('本地与崩溃日志'))).pop();
     await tester.pumpAndSettle();
-    Navigator.of(tester.element(find.text('日志查看'))).pop();
+    Navigator.of(tester.element(find.text('日志查看').last)).pop();
     await tester.pumpAndSettle();
 
     final licensesButton = find.text('开源组件与许可');
@@ -413,6 +425,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Apache-2.0'), findsOneWidget);
     expect(find.text('prism_ui'), findsNothing);
+
+    await tester.tap(find.text('Apache-2.0'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Apache License 2.0 FULL TEXT', findRichText: true),
+      findsOneWidget,
+    );
   });
 
   testWidgets('AppLock blocks workspace until authenticated and shortcuts navigate', (

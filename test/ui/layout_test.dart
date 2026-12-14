@@ -36,10 +36,19 @@ void main() {
           (_) async => null,
         );
   });
-  for (final width in [320.0, 390.0, 600.0, 840.0, 1440.0]) {
-    testWidgets('all pages fit width $width without overflow', (tester) async {
+  for (final size in const [
+    Size(320, 820),
+    Size(390, 820),
+    Size(600, 820),
+    Size(840, 820),
+    Size(1440, 820),
+    Size(853, 480),
+    Size(720, 800),
+    Size(480, 320),
+  ]) {
+    testWidgets('all pages fit size $size without overflow', (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(width, 820);
+      tester.view.physicalSize = size;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(const AzurPilot(showStartupNotice: false));
@@ -48,7 +57,7 @@ void main() {
       for (final page in ['配置', '统计', '设备', '管理', '概览']) {
         await tester.tap(find.bySemanticsLabel(page).hitTestable().last);
         await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull, reason: '$page at width $width');
+        expect(tester.takeException(), isNull, reason: '$page at size $size');
       }
     });
   }

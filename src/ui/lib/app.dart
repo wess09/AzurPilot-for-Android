@@ -263,6 +263,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   StreamSubscription<String>? shortcutSub;
   bool promptingLock = false;
   bool? _landscapeLocked;
+  bool _startedLandscape = false;
+  bool _allowNativeLandscape = false;
+  bool _orientationInitialized = false;
   String _shellSignature = '';
 
   Host get host => widget.host;
@@ -407,6 +410,42 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     _shellSignature = _computeShellSignature();
     host.addListener(_onHostChanged);
     shortcutSub = host.shortcuts.listen(_handleShortcut);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final size = MediaQuery.sizeOf(context);
+    if (size.isEmpty) return;
+    if (!_orientationInitialized) {
+      _orientationInitialized = true;
+      _startedLandscape = size.width > size.height;
+    }
+    _syncNativeLandscape(size);
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (!mounted || !_orientationInitialized) return;
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isEmpty) return;
+    final view = views.first;
+    final dpr = view.devicePixelRatio > 0 ? view.devicePixelRatio : 1.0;
+    final size = view.physicalSize / dpr;
+    if (!size.isEmpty) {
+      _syncNativeLandscape(size);
+    }
+  }
+
+  void _syncNativeLandscape(Size size) {
+    final allow = _startedLandscape || size.shortestSide >= 600;
+    if (allow != _allowNativeLandscape) {
+      _allowNativeLandscape = allow;
+      if (_landscapeLocked == false) {
+        _landscapeLocked = null;
+      }
+    }
     _updateOrientation();
   }
 
@@ -477,7 +516,14 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                 DeviceOrientation.landscapeLeft,
                 DeviceOrientation.landscapeRight,
               ]
+            : _allowNativeLandscape
+            ? const []
             : const [DeviceOrientation.portraitUp],
+      ),
+    );
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        locked ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
       ),
     );
   }

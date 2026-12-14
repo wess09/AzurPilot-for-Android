@@ -571,9 +571,16 @@ class _DevicePageState extends State<DevicePage> {
     final devW = rawW > 0 && rawW <= 16384 ? rawW : 1280;
     final devH = rawH > 0 && rawH <= 16384 ? rawH : 720;
 
+    final bottomInset = p.BottomInsetScope.of(context);
+    final bottomPad = bottomInset > 0 ? bottomInset + 6.0 : 6.0;
+
+    // 横屏设备页使用沉浸式隐藏系统栏，仅保留左右安全区避开挖孔与侧栏。
+    // Immersive mode hides system bars on the landscape device page; keep left/right insets for cutouts.
     return SafeArea(
+      top: false,
+      bottom: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+        padding: EdgeInsets.fromLTRB(6, 6, 6, bottomPad),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -753,68 +760,75 @@ class _DevicePageState extends State<DevicePage> {
   }) {
     final l10n = AppLocalizations.of(context);
     return SizedBox(
-      width: 44,
+      width: 48,
       child: Center(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AppIconButton(
-                tooltip: l10n.launchGame,
-                onPressed: _launchingGame
-                    ? null
-                    : () => unawaited(_launchGame()),
-                icon: Icon(
-                  Icons.play_arrow_rounded,
-                  size: 22,
-                  color: cs.primary,
-                ),
-              ),
-              AppIconButton(
-                tooltip: l10n.embeddedShizukuTitle,
-                icon: const Icon(Icons.shield_outlined, size: 22),
-                onPressed: () => Navigator.of(context).push(
-                  p.CardPageRoute<void>(
-                    builder: (_) => EmbeddedShizukuPage(host: host),
-                  ),
-                ),
-              ),
-              AppIconButton(
-                tooltip: device['loginOnPrimary'] == true ? l10n.backToVirtual : l10n.loginOnPrimary,
-                onPressed: _launchingGame
-                    ? null
-                    : () {
-                        final returning = device['loginOnPrimary'] == true;
-                        unawaited(
-                          _launchGame(
-                            primaryLogin: !returning,
-                            returnToVirtual: returning,
-                          ),
-                        );
-                      },
-                icon: const Icon(Icons.open_in_new_rounded, size: 20),
-              ),
-              if (ready)
+        child: DashCard(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 AppIconButton(
-                  tooltip: l10n.closeGame,
+                  tooltip: l10n.launchGame,
                   onPressed: _launchingGame
                       ? null
-                      : () => unawaited(_confirmStopGame()),
-                  icon: Icon(Icons.stop_rounded, size: 22, color: cs.error),
+                      : () => unawaited(_launchGame()),
+                  icon: Icon(
+                    Icons.play_arrow_rounded,
+                    size: 22,
+                    color: cs.primary,
+                  ),
                 ),
-              const SizedBox(height: 8),
-              AppIconButton(
-                tooltip: l10n.semiAuto,
-                onPressed: () => unawaited(_runToolTask('SemiAuto', l10n.semiAuto)),
-                icon: const Icon(Icons.touch_app_outlined, size: 20),
-              ),
-              const SizedBox(height: 8),
-              AppIconButton(
-                tooltip: l10n.eventStory,
-                onPressed: () => unawaited(_runToolTask('EventStory', l10n.eventStory)),
-                icon: const Icon(Icons.auto_stories_outlined, size: 20),
-              ),
-            ],
+                const SizedBox(height: 4),
+                AppIconButton(
+                  tooltip: l10n.embeddedShizukuTitle,
+                  icon: const Icon(Icons.shield_outlined, size: 22),
+                  onPressed: () => Navigator.of(context).push(
+                    p.CardPageRoute<void>(
+                      builder: (_) => EmbeddedShizukuPage(host: host),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                AppIconButton(
+                  tooltip: device['loginOnPrimary'] == true ? l10n.backToVirtual : l10n.loginOnPrimary,
+                  onPressed: _launchingGame
+                      ? null
+                      : () {
+                          final returning = device['loginOnPrimary'] == true;
+                          unawaited(
+                            _launchGame(
+                              primaryLogin: !returning,
+                              returnToVirtual: returning,
+                            ),
+                          );
+                        },
+                  icon: const Icon(Icons.open_in_new_rounded, size: 20),
+                ),
+                if (ready) ...[
+                  const SizedBox(height: 4),
+                  AppIconButton(
+                    tooltip: l10n.closeGame,
+                    onPressed: _launchingGame
+                        ? null
+                        : () => unawaited(_confirmStopGame()),
+                    icon: Icon(Icons.stop_rounded, size: 22, color: cs.error),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                AppIconButton(
+                  tooltip: l10n.semiAuto,
+                  onPressed: () => unawaited(_runToolTask('SemiAuto', l10n.semiAuto)),
+                  icon: const Icon(Icons.touch_app_outlined, size: 20),
+                ),
+                const SizedBox(height: 4),
+                AppIconButton(
+                  tooltip: l10n.eventStory,
+                  onPressed: () => unawaited(_runToolTask('EventStory', l10n.eventStory)),
+                  icon: const Icon(Icons.auto_stories_outlined, size: 20),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -841,33 +855,35 @@ class _DevicePageState extends State<DevicePage> {
         child: !isVirtualDisplay
             ? p.Card(
                 inert: true,
-                fill: DashColors.of(context).tone,
+                fill: DashColors.of(context).card,
                 padding: const EdgeInsets.all(20),
                 child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.touch_app_rounded,
-                        size: 36,
-                        color: cs.primary,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        l10n.primaryAccessibilityHint,
-                        textAlign: TextAlign.center,
-                        style: p.AppTextStyle.footnote
-                            .of(context)
-                            .copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ],
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.touch_app_rounded,
+                          size: 36,
+                          color: cs.primary,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          l10n.primaryAccessibilityHint,
+                          textAlign: TextAlign.center,
+                          style: p.AppTextStyle.footnote
+                              .of(context)
+                              .copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               )
             : !hasFeed
             ? p.Card(
                 inert: true,
-                fill: DashColors.of(context).tone,
+                fill: DashColors.of(context).card,
                 padding: const EdgeInsets.all(16),
                 child: Center(
                   child: SingleChildScrollView(

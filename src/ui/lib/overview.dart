@@ -461,24 +461,10 @@ class _OverviewState extends State<Overview> {
         ? (l10n.statusReady, DashChipTone.ok)
         : (l10n.statusNotRunning, DashChipTone.idle);
 
-    return Sheet(
-      title: l10n.navOverview,
-      subtitle: remote
-          ? '${l10n.remotePrefix} · ${host.state['name'] ?? 'AzurPilot'}'
-          : '',
-      // 扫码入口放页面顶栏右上角，避免在窄屏状态卡内挤占标题/状态。
-      // Keep the QR shortcut in the page toolbar so narrow status cards stay uncluttered.
-      trailing: CircleAction(
-        icon: Icons.qr_code_scanner_rounded,
-        onPressed: host.state['busy'] == true ? null : _scanPairQr,
-        size: 30,
-      ),
-      children: [
-        // Connection status is available before overview data, even for remote APs.
-        DashCard(
-          padding: EdgeInsets.zero,
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
+    final statusCard = DashCard(
+      padding: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
             children: [
               PositionedDirectional(
                 end: -60,
@@ -627,11 +613,13 @@ class _OverviewState extends State<Overview> {
               ),
             ],
           ),
-        ),
+        );
 
         // 2. 仅远程且存在多实例时显示实例切换（本机严格单实例）
-        if (remote && host.connected && remoteInstances.length > 1)
-          DashCard(
+        final instancesCard =
+            !(remote && host.connected && remoteInstances.length > 1)
+            ? null
+            : DashCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -663,11 +651,12 @@ class _OverviewState extends State<Overview> {
                 ),
               ],
             ),
-          ),
+          );
 
         // 4. 资源概览（WebUI i18n + 官方资源图标 + 可自定义显示；加载时展示占位骨架）
-        if (resources.isNotEmpty || loading)
-          DashCard(
+        final resourcesCard = !(resources.isNotEmpty || loading)
+            ? null
+            : DashCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -688,7 +677,13 @@ class _OverviewState extends State<Overview> {
                 if (resources.isEmpty)
                   LayoutBuilder(
                     builder: (context, constraints) {
-                      final columns = constraints.maxWidth >= 280 ? 2 : 1;
+                      final columns = constraints.maxWidth >= 820
+                          ? 4
+                          : constraints.maxWidth >= 560
+                          ? 3
+                          : constraints.maxWidth >= 280
+                          ? 2
+                          : 1;
                       final tileW =
                           (constraints.maxWidth - 10 * (columns - 1)) / columns;
                       return Wrap(
@@ -730,7 +725,13 @@ class _OverviewState extends State<Overview> {
                               .copyWith(color: cs.onSurfaceVariant),
                         );
                       }
-                      final columns = constraints.maxWidth >= 280 ? 2 : 1;
+                      final columns = constraints.maxWidth >= 820
+                          ? 4
+                          : constraints.maxWidth >= 560
+                          ? 3
+                          : constraints.maxWidth >= 280
+                          ? 2
+                          : 1;
                       final tileW =
                           (constraints.maxWidth - 10 * (columns - 1)) / columns;
                       return Wrap(
@@ -798,12 +799,15 @@ class _OverviewState extends State<Overview> {
                   ),
               ],
             ),
-          ),
+          );
 
         // 5. 系统公告
-        if (!loading && announcement != null &&
-            '${announcement!['content'] ?? ''}'.isNotEmpty)
-          DashCard(
+        final announcementCard =
+            !(!loading &&
+                announcement != null &&
+                '${announcement!['content'] ?? ''}'.isNotEmpty)
+            ? null
+            : DashCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -823,11 +827,12 @@ class _OverviewState extends State<Overview> {
                 p.SelectableText('${announcement!['content']}'),
               ],
             ),
-          ),
+          );
 
         // 6. 任务计划（中文任务名 + > 跳转设置，加载时展示占位骨架）
-        if (tasks.isNotEmpty || loading)
-          DashCard(
+        final tasksCard = !(tasks.isNotEmpty || loading)
+            ? null
+            : DashCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -859,37 +864,43 @@ class _OverviewState extends State<Overview> {
                 ] else
                   for (final task in tasks)
                     if (task is Map)
-                      p.PressSurface(
-                        fill: const Color(0x00000000),
-                        shape: p.AppShape.all(16),
-                        onPressed: widget.onOpenConfig,
-                        childFills: true,
-                        child: p.ListRow(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 8,
-                          ),
-                          title: Text(
-                            _taskLabel(task),
-                            style: p.AppTextStyle.subheadline.of(
-                              context,
-                              emphasized: true,
+                      Builder(
+                        builder: (context) {
+                          final taskTime = _taskTime(task);
+                          return p.PressSurface(
+                            fill: const Color(0x00000000),
+                            shape: p.AppShape.all(16),
+                            onPressed: widget.onOpenConfig,
+                            childFills: true,
+                            child: p.ListRow(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 8,
+                              ),
+                              title: Text(
+                                _taskLabel(task),
+                                style: p.AppTextStyle.subheadline.of(
+                                  context,
+                                  emphasized: true,
+                                ),
+                              ),
+                              subtitle:
+                                  taskTime.isEmpty ? null : Text(taskTime),
+                              trailing: Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                                color: cs.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                          subtitle: Text(_taskTime(task)),
-                          trailing: Icon(
-                            Icons.chevron_right_rounded,
-                            size: 20,
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
+                          );
+                        },
                       ),
               ],
             ),
-          ),
+          );
 
         // 7. 实时日志（定高滚动、清理重复前缀与长分隔线、按级别着色，启动时占位）
-        DashCard(
+        final logsCard = DashCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -926,6 +937,72 @@ class _OverviewState extends State<Overview> {
               ),
             ],
           ),
+        );
+
+    List<Widget> spaceCards(List<Widget> cards) => [
+      for (var i = 0; i < cards.length; i++) ...[
+        if (i > 0) const SizedBox(height: 12),
+        cards[i],
+      ],
+    ];
+
+    return Sheet(
+      title: l10n.navOverview,
+      subtitle: remote
+          ? '${l10n.remotePrefix} · ${host.state['name'] ?? 'AzurPilot'}'
+          : '',
+      // 扫码入口放页面顶栏右上角，避免在窄屏状态卡内挤占标题/状态。
+      // Keep the QR shortcut in the page toolbar so narrow status cards stay uncluttered.
+      trailing: CircleAction(
+        icon: Icons.qr_code_scanner_rounded,
+        onPressed: host.state['busy'] == true ? null : _scanPairQr,
+        size: 30,
+      ),
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth >= 700) {
+              final left = <Widget>[
+                statusCard,
+                if (instancesCard != null) instancesCard,
+                if (tasksCard != null) tasksCard,
+                if (announcementCard != null) announcementCard,
+              ];
+              final right = <Widget>[
+                if (resourcesCard != null) resourcesCard,
+                logsCard,
+              ];
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: spaceCards(left),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: spaceCards(right),
+                    ),
+                  ),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: spaceCards([
+                statusCard,
+                if (instancesCard != null) instancesCard,
+                if (resourcesCard != null) resourcesCard,
+                if (announcementCard != null) announcementCard,
+                if (tasksCard != null) tasksCard,
+                logsCard,
+              ]),
+            );
+          },
         ),
       ],
     );
@@ -1067,7 +1144,7 @@ class _LogLinesState extends State<LogLines> {
         scrollDirection: Axis.horizontal,
         child: SizedBox(
           width: 680,
-          height: 240,
+          height: 176,
           child: ListView.builder(
             controller: _scroll,
             itemCount: entries.length,

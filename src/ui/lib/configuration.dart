@@ -742,13 +742,41 @@ class _ConfigurationState extends State<Configuration> {
     );
   }
 
+  static int _columnCount(double maxWidth, int itemCount) =>
+      maxWidth >= 1000 && itemCount >= 3
+      ? 3
+      : maxWidth >= 600 && itemCount >= 2
+      ? 2
+      : 1;
+
+  static Widget _multiColumnGrid(List<Widget> items, int cols) {
+    final columns = List.generate(cols, (_) => <Widget>[]);
+    for (var i = 0; i < items.length; i++) {
+      columns[i % cols].add(items[i]);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var c = 0; c < cols; c++) ...[
+          if (c > 0) const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: columns[c],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildSectionGrid(BuildContext context, List<Widget> sections) {
     final cs = p.Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
         final pagePadding = fl.pageListPadding(context);
-        final wide = constraints.maxWidth >= 600;
-        if (!wide) {
+        final cols = _columnCount(constraints.maxWidth, sections.length);
+        if (cols == 1) {
           return _configList(pagePadding, _query, [
             if (feedback != null)
               Padding(
@@ -765,15 +793,6 @@ class _ConfigurationState extends State<Configuration> {
               ),
             ...sections,
           ]);
-        }
-        final left = <Widget>[];
-        final right = <Widget>[];
-        for (var i = 0; i < sections.length; i++) {
-          if (i.isEven) {
-            left.add(sections[i]);
-          } else {
-            right.add(sections[i]);
-          }
         }
         return SingleChildScrollView(
           padding: pagePadding,
@@ -793,24 +812,7 @@ class _ConfigurationState extends State<Configuration> {
                     style: TextStyle(color: cs.error),
                   ),
                 ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: left,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: right,
-                    ),
-                  ),
-                ],
-              ),
+              _multiColumnGrid(sections, cols),
             ],
           ),
         );
@@ -1236,40 +1238,16 @@ class _TaskSubPageState extends State<_TaskSubPage> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           final pagePadding = fl.pageListPadding(context);
-          if (constraints.maxWidth < 600) {
+          final cols = _ConfigurationState._columnCount(
+            constraints.maxWidth,
+            groupSections.length,
+          );
+          if (cols == 1) {
             return _configList(pagePadding, _query, groupSections);
-          }
-          final left = <Widget>[];
-          final right = <Widget>[];
-          var col = 0;
-          for (final w in groupSections) {
-            if (col.isEven) {
-              left.add(w);
-            } else {
-              right.add(w);
-            }
-            col++;
           }
           return SingleChildScrollView(
             padding: pagePadding,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: left,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: right,
-                  ),
-                ),
-              ],
-            ),
+            child: _ConfigurationState._multiColumnGrid(groupSections, cols),
           );
         },
       ),

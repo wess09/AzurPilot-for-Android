@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -15,6 +16,7 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.TypefaceSpan
 import android.view.Surface
+import android.view.WindowManager
 import android.widget.Toast
 import android.widget.ScrollView
 import android.widget.TextView
@@ -40,6 +42,9 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
@@ -159,6 +164,15 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         handleShortcutIntent(intent)
     }
     override fun onNewIntent(intent: Intent) {
@@ -199,7 +213,11 @@ class MainActivity : FlutterFragmentActivity() {
                 override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
                     stream?.cancel()
                     stream = lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        core.view.collect { sink.success(it.toString()) }
+                        // 整份状态(含最多 500 条日志)的 JSON 序列化放到后台线程，主线程只负责投递，
+                        // 避免高负载日志刷屏时 toString 占满主线程拖垮 Flutter 渲染。
+                        // Serialize the full snapshot off the main thread; main only delivers it.
+                        core.view.map { it.toString() }.flowOn(Dispatchers.Default).conflate()
+                            .collect { sink.success(it) }
                     } }
                 }
                 override fun onCancel(arguments: Any?) { stream?.cancel(); stream = null }

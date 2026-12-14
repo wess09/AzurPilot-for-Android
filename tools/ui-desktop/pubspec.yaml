@@ -1,0 +1,28 @@
+name: azurpilot_desktop
+description: Standalone Windows desktop runner for AzurPilot UI debugging and hot reload.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  azurpilot_ui:
+    path: ../../src/ui
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/resources/
+  fonts:
+    - family: MiSans
+      fonts:
+        - asset: assets/fonts/MiSans/MiSans/MiSans VF.ttf
+    - family: MiSansLatin
+      fonts:
+        - asset: assets/fonts/MiSans Latin/MiSans Latin/MiSans Latin VF.ttf
+    - family: MiSansTC
+      fonts:
+        - asset: assets/fonts/MiSans TC/MiSans TC/Misans TC VF.ttf

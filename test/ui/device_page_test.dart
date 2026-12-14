@@ -197,9 +197,12 @@ void main() {
 
       final previewCalls = <String>[];
       final orientations = <List<Object?>>[];
+      final uiModes = <String>[];
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
         if (call.method == 'SystemChrome.setPreferredOrientations') {
           orientations.add(List<Object?>.from(call.arguments as List));
+        } else if (call.method == 'SystemChrome.setEnabledSystemUIMode') {
+          uiModes.add('${call.arguments}');
         }
         return null;
       });
@@ -221,6 +224,7 @@ void main() {
       expect(orientations, [
         ['DeviceOrientation.portraitUp'],
       ]);
+      expect(uiModes, ['SystemUiMode.edgeToEdge']);
       await tester.tap(find.text('设备').last);
       await tester.pumpAndSettle();
 
@@ -231,6 +235,7 @@ void main() {
       expect(orientations.skip(1), [
         ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'],
       ]);
+      expect(uiModes.skip(1), ['SystemUiMode.immersiveSticky']);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
@@ -238,6 +243,7 @@ void main() {
         'DeviceOrientation.landscapeLeft',
         'DeviceOrientation.landscapeRight',
       ]);
+      expect(uiModes.last, 'SystemUiMode.immersiveSticky');
 
       await tester.tap(find.byTooltip('启动游戏').last);
       await tester.pumpAndSettle();
@@ -485,6 +491,91 @@ void main() {
       // Disposing widget cancels timers cleanly without exceptions.
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Native landscape screen does not force portrait on non-Device tabs and fits aspect ratios',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(853, 480);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final orientations = <List<Object?>>[];
+      final uiModes = <String>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          orientations.add(List<Object?>.from(call.arguments as List));
+        } else if (call.method == 'SystemChrome.setEnabledSystemUIMode') {
+          uiModes.add('${call.arguments}');
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final host = _DeviceTestHost(_deviceState());
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+      await tester.pumpAndSettle();
+
+      // Native landscape must not lock to portraitUp on Overview.
+      expect(orientations.last, isEmpty);
+      expect(uiModes.last, 'SystemUiMode.edgeToEdge');
+
+      await _tapNavTab(tester, '设备');
+      await tester.pumpAndSettle();
+      expect(orientations.last, [
+        'DeviceOrientation.landscapeLeft',
+        'DeviceOrientation.landscapeRight',
+      ]);
+      expect(uiModes.last, 'SystemUiMode.immersiveSticky');
+
+      for (final size in const [
+        Size(1024, 768), // 4:3
+        Size(853, 480), // 16:9
+        Size(960, 411), // 21:9
+        Size(360, 640), // narrow split-screen / portrait
+        Size(720, 640), // split-screen / foldable 1:1
+        Size(1280, 800), // tablet 16:10
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'DevicePage at $size');
+      }
+    },
+  );
+
+  testWidgets(
+    'Foldable unfolding from portrait phone to large screen releases portrait lock',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final orientations = <List<Object?>>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          orientations.add(List<Object?>.from(call.arguments as List));
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final host = _DeviceTestHost(_deviceState());
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+      await tester.pumpAndSettle();
+      expect(orientations.last, ['DeviceOrientation.portraitUp']);
+
+      // Unfold into near-square foldable inner display (shortestSide >= 600).
+      tester.view.physicalSize = const Size(720, 800);
+      await tester.pumpAndSettle();
+      expect(orientations.last, isEmpty);
       expect(tester.takeException(), isNull);
     },
   );

@@ -142,13 +142,9 @@ class _ManagementState extends State<Management> {
         ? '$connName · ${l10n.overviewConnected}'
         : '$connName · ${_connectionLabel(l10n, '${host.state['connection'] ?? 'disconnected'}')}';
 
-    return fl.Scaffold(
-      title: l10n.manageTitle,
-      body: ListView(
-        padding: fl.pageListPadding(context),
-        children: [
-          p.generateSection(
-            items: [
+    Widget buildConnectionsSection({String? title}) => p.generateSection(
+      title: title,
+      items: [
               fl.ListItem.open(
                 leading: const Icon(Icons.hub_outlined, size: 20),
                 title: Text(AppLocalizations.of(context).connectionsAndPairing),
@@ -166,10 +162,9 @@ class _ManagementState extends State<Management> {
                 builder: (_) => _StorageSubPage(host: host),
               ),
             ],
-          ),
-          const SizedBox(height: 14),
-          p.generateSection(
-            title: AppLocalizations.of(context).settingsLabel,
+          );
+    final settingsSection = p.generateSection(
+      title: AppLocalizations.of(context).settingsLabel,
             items: [
               if (host.local)
                 fl.ListItem.open(
@@ -238,10 +233,9 @@ class _ManagementState extends State<Management> {
                   builder: (_) => _OcrSubPage(host: host),
                 ),
             ],
-          ),
-          const SizedBox(height: 14),
-          p.generateSection(
-            title: AppLocalizations.of(context).others,
+          );
+    final othersSection = p.generateSection(
+      title: AppLocalizations.of(context).others,
             items: [
               fl.ListItem.open(
                 leading: const Icon(Icons.gavel_rounded, size: 20),
@@ -254,8 +248,44 @@ class _ManagementState extends State<Management> {
                 builder: (_) => _AboutSubPage(host: host),
               ),
             ],
-          ),
-        ],
+          );
+
+    return fl.Scaffold(
+      title: l10n.manageTitle,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 700;
+          return ListView(
+            padding: fl.pageListPadding(context),
+            children: wide
+                ? [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              buildConnectionsSection(title: l10n.navManage),
+                              const SizedBox(height: 14),
+                              othersSection,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(child: settingsSection),
+                      ],
+                    ),
+                  ]
+                : [
+                    buildConnectionsSection(),
+                    const SizedBox(height: 14),
+                    settingsSection,
+                    const SizedBox(height: 14),
+                    othersSection,
+                  ],
+          );
+        },
       ),
     );
   }

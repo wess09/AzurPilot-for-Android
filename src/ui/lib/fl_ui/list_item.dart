@@ -121,7 +121,7 @@ class ListItem<T> extends StatelessWidget {
     Widget? widget,
     WidgetBuilder? builder,
     ValueChanged<dynamic>? onChanged,
-    bool forceFull = true,
+    bool forceFull = false,
     bool enabled = true,
     this.horizontalTitleGap,
     this.minTileHeight,

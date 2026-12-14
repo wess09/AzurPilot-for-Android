@@ -1255,24 +1255,29 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               else ...[
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
-                  child: p.SegmentedControl<String>(
-                    size: p.TonalButtonSize.section,
-                    stretches: compact,
-                    segments: [
-                      ('charts', l10n.tabCharts),
-                      ('report', l10n.tabReport),
-                      ('flows', l10n.tabFlows),
-                      ('meow', l10n.tabMeow),
-                    ],
-                    value: section,
-                    onChanged: (next) {
-                      setState(() {
-                        section = next;
-                        copiedHint = null;
-                      });
-                      _syncMeowPolling();
-                      unawaited(load());
-                    },
+                  child: Align(
+                    alignment: compact
+                        ? AlignmentDirectional.center
+                        : AlignmentDirectional.centerStart,
+                    child: p.SegmentedControl<String>(
+                      size: p.TonalButtonSize.section,
+                      stretches: compact,
+                      segments: [
+                        ('charts', l10n.tabCharts),
+                        ('report', l10n.tabReport),
+                        ('flows', l10n.tabFlows),
+                        ('meow', l10n.tabMeow),
+                      ],
+                      value: section,
+                      onChanged: (next) {
+                        setState(() {
+                          section = next;
+                          copiedHint = null;
+                        });
+                        _syncMeowPolling();
+                        unawaited(load());
+                      },
+                    ),
                   ),
                 ),
                 if (error != null)
@@ -1843,11 +1848,8 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
     final maxVal = hasData ? values.fold<double>(0.0, math.max) : 0.0;
     final latestVal = hasData ? values.last : 0.0;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        p.generateSection(
-          title: l10n.filterConditions,
+    final filterSection = p.generateSection(
+      title: l10n.filterConditions,
           items: [
             fl.ListItem<String>.options(
               title: Text(l10n.resourceType),
@@ -1883,9 +1885,10 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               onChanged: (next) => setState(() => chartsViewMode = next),
             ),
           ],
-        ),
-        if (!hasData)
-          p.generateSection(
+        );
+
+    final chartDetail = !hasData
+        ? p.generateSection(
             title: l10n.categoryTrendDetail(_resourceLabel(l10n, resource)),
             items: [
               fl.ListItem(
@@ -1896,9 +1899,8 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
               ),
             ],
           )
-        else if (chartsViewMode != 'line') ...[
-          const SizedBox(height: 12),
-          TrendChartPanel(
+        : chartsViewMode != 'line'
+        ? TrendChartPanel(
             title: l10n.categoryTrendDetail(_resourceLabel(l10n, resource)),
             multiSelect: false,
             initialMode: chartsViewMode,
@@ -1909,10 +1911,8 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                 points: points,
               ),
             ],
-          ),
-        ] else ...[
-          const SizedBox(height: 12),
-          DashCard(
+          )
+        : DashCard(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2001,9 +2001,29 @@ class _StatsPageState extends State<StatsPage> with WidgetsBindingObserver {
                 ),
               ],
             ),
-          ),
-        ],
-      ],
+          );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 760) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 300, child: filterSection),
+              const SizedBox(width: 16),
+              Expanded(child: chartDetail),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            filterSection,
+            const SizedBox(height: 12),
+            chartDetail,
+          ],
+        );
+      },
     );
   }
 
