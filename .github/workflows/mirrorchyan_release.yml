@@ -64,7 +64,7 @@ jobs:
           cp tools/mirrorchyan/upload.py mirrorchyan_uploading.py
           test -s mirrorchyan_uploading.py
           python -m pip install requests requests-toolbelt
-      - uses: MirrorChyan/uploading-action@65d6a715a242c8c37216347e238b99a4928717f4 # v1
+      - uses: MirrorChyan/uploading-action@v1
         with:
           filetype: local
           filename: downloads/${{ matrix.filename }}
