@@ -59,14 +59,25 @@ private const val VERSION_BASE = "1.3"
 private const val VERSION_SCHEME_START_COUNT = 303L
 
 /**
- * 返回 `1.3.<X>` 版本名；运行时版本由 rootfs 清单独立记录。
+ * 返回版本名：优先环境变量 `APP_VERSION_NAME`，其次当前 HEAD 上的版本 Tag（去掉 `v` 前缀），
+ * 最后回退到 `1.3.<X>`；运行时版本由 rootfs 清单独立记录。
  *
- * Returns a `1.3.<X>` version name; the runtime version is tracked by the rootfs manifest.
+ * Returns the APK version name: `APP_VERSION_NAME` first, then an exact version tag on `HEAD`
+ * (without the leading `v`), falling back to `1.3.<X>`.
  */
+private val VERSION_TAG_REGEX = Regex("^v?([0-9]+\\.[0-9]+\\.[0-9]+(?:[.-][0-9A-Za-z.-]+)?)$")
+
 internal fun Project.gitVersionName(): String {
     System.getenv("APP_VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    val workingDir = versionGitWorkingDir()
+    val tags = providers.exec {
+        workingDir(workingDir)
+        commandLine("git", "tag", "--points-at", "HEAD", "--sort=-creatordate")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+    tags.firstNotNullOfOrNull { VERSION_TAG_REGEX.matchEntire(it)?.groupValues?.get(1) }?.let { return it }
     val commits = providers.exec {
-        workingDir(versionGitWorkingDir())
+        workingDir(workingDir)
         commandLine("git", "rev-list", "--count", "HEAD")
         isIgnoreExitValue = true
     }.standardOutput.asText.get().trim().toLongOrNull() ?: 0L

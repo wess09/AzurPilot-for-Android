@@ -2,7 +2,8 @@ name: AzurPilot for Android build
 
 on:
   push:
-    branches: [main]
+    tags:
+      - 'v[0-9]*'
   workflow_dispatch:
     inputs:
       azurpilot_ref:
@@ -15,6 +16,11 @@ on:
         type: string
       publish_update:
         description: Publish APK to the in-app dev update channel
+        required: false
+        default: false
+        type: boolean
+      build_apk:
+        description: Build APK during manual workflow_dispatch
         required: false
         default: false
         type: boolean
@@ -71,8 +77,11 @@ jobs:
         env:
           INPUT_REF: ${{ inputs.azurpilot_ref }}
           INPUT_PUBLISH: ${{ inputs.publish_update }}
+          INPUT_BUILD_APK: ${{ inputs.build_apk }}
           INPUT_FORCE: ${{ inputs.force }}
           EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
           SIGNING_KEY: ${{ secrets.AZURPILOT_ANDROID_KEYSTORE_BASE64 }}
           SIGNING_PASSWORD: ${{ secrets.AZURPILOT_ANDROID_KEYSTORE_PASSWORD }}
           SIGNING_ALIAS: ${{ secrets.AZURPILOT_ANDROID_KEY_ALIAS }}
@@ -113,53 +122,62 @@ jobs:
             previous_version_name="$(jq -r '.versionName // empty' tools/.cache/previous-release/latest.json)"
             previous_host_commit="$(jq -r '.androidHostCommit // empty' tools/.cache/previous-release/latest.json)"
           fi
-          # 只有 Android 工程变更才前进应用包版本。
-          version_code="$(git log -1 --format=%ct HEAD)"
+          # 只有打版本 Tag（或手动显式指定 build_apk/force）才编译并发布 APK；
+          # 定时任务与日常 push 不再触发 APK 编译，Runtime 定时构建保持不变。
+          commit_time="$(git log -1 --format=%ct HEAD)"
           version_count="$(git rev-list --count HEAD)"
-          version_name="1.3.$(( version_count > 303 ? version_count - 303 : 0 ))"
-          if [[ "$previous_version_code" =~ ^[0-9]+$ && "$previous_version_name" =~ ^1\.(1|2|3)\.([0-9]+)$ &&
-                "$app_commit" =~ ^[0-9a-f]{40}$ ]] &&
-              git cat-file -e "${app_commit}^{commit}" 2>/dev/null &&
-              git merge-base --is-ancestor "$app_commit" HEAD; then
-            if git diff --quiet "$app_commit" HEAD -- app flutter_ui src tools/build/android .github/workflows/rootfs.yml; then
-              app_inputs_changed=false
-              version_code="$previous_version_code"
-              version_name="$previous_version_name"
+          fallback_version_name="1.3.$(( version_count > 303 ? version_count - 303 : 0 ))"
+          is_tag_release=false
+          if [[ "$EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            is_tag_release=true
+          fi
+
+          if [[ "$is_tag_release" == true ]]; then
+            tag_version="${GITHUB_REF_NAME#v}"
+            if [[ ! "$tag_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+              echo "Invalid release tag version: $GITHUB_REF_NAME" >&2
+              exit 1
+            fi
+            build_apk=true
+            build_runtime=false
+            version_name="$tag_version"
+            if [[ "$previous_version_code" =~ ^[0-9]+$ && "$previous_version_code" -ge "$commit_time" ]]; then
+              version_code="$(( previous_version_code + 1 ))"
             else
-              # 既要高于上一发布版，也要不低于当前提交时间。只取上一版 +1 会让
-              # 历史上由本地构建（按提交时间编号）安装的包拒绝 CI 更新为“降级”。
-              version_code="$(( previous_version_code >= version_code ? previous_version_code + 1 : version_code ))"
-              # 版本格式为 1.3.<X>；X 由 GitVersion.kt 的 VERSION_SCHEME_START_COUNT
-              # 对提交数做基线平移，版本计算本身不因发布次数递增。
-              version_name="$version_name"
-              app_commit="$GITHUB_SHA"
+              version_code="$commit_time"
             fi
-          else
             app_commit="$GITHUB_SHA"
-          fi
-          # Runtime（含合并分发的 OCR 模型）输入变化才重烤镜像；基线不可比较时宁可重建。
-          # Rebuild the runtime archive (with the merged OCR models) only when its inputs
-          # change; rebuild whenever the baseline is not comparable.
-          build_runtime=true
-          if [[ "$previous_host_commit" =~ ^[0-9a-f]{40}$ ]] &&
-              git cat-file -e "${previous_host_commit}^{commit}" 2>/dev/null &&
-              git merge-base --is-ancestor "$previous_host_commit" HEAD; then
-            if git diff --quiet "$previous_host_commit" HEAD -- \
-                rootfs runtime src/coreml/assets/ocr tools/android tools/build/android .github/workflows/rootfs.yml; then
-              build_runtime=false
+          else
+            build_apk=false
+            if [[ "$INPUT_BUILD_APK" == true || "$INPUT_FORCE" == true ]]; then
+              build_apk=true
             fi
-          fi
-          build_apk=true
-          if [[ "$previous_host_commit" =~ ^[0-9a-f]{40}$ ]] &&
-              git cat-file -e "${previous_host_commit}^{commit}" 2>/dev/null &&
-              git merge-base --is-ancestor "$previous_host_commit" HEAD; then
-            if git diff --quiet "$previous_host_commit" HEAD -- \
-                app flutter_ui src tools/build/android .github/workflows/rootfs.yml; then
-              build_apk=false
+            if [[ "$build_apk" == true ]]; then
+              version_name="$fallback_version_name"
+              if [[ "$previous_version_code" =~ ^[0-9]+$ && "$previous_version_code" -ge "$commit_time" ]]; then
+                version_code="$(( previous_version_code + 1 ))"
+              else
+                version_code="$commit_time"
+              fi
+              app_commit="$GITHUB_SHA"
+            else
+              version_code="${previous_version_code:-$commit_time}"
+              version_name="${previous_version_name:-$fallback_version_name}"
+              app_commit="${app_commit:-$GITHUB_SHA}"
             fi
+
+            # Runtime（含合并分发的 OCR 模型）输入变化才重烤镜像；基线不可比较时宁可重建。
+            build_runtime=true
+            if [[ "$previous_host_commit" =~ ^[0-9a-f]{40}$ ]] &&
+                git cat-file -e "${previous_host_commit}^{commit}" 2>/dev/null &&
+                git merge-base --is-ancestor "$previous_host_commit" HEAD; then
+              if git diff --quiet "$previous_host_commit" HEAD -- \
+                  rootfs runtime src/coreml/assets/ocr tools/android tools/build/android .github/workflows/rootfs.yml; then
+                build_runtime=false
+              fi
+            fi
+            build_runtime="$([[ "$INPUT_FORCE" == true || "$previous_ap_commit" != "$ref" ]] && echo true || echo "$build_runtime")"
           fi
-          build_runtime="$([[ "$INPUT_FORCE" == true || "$previous_ap_commit" != "$ref" ]] && echo true || echo "$build_runtime")"
-          build_apk="$([[ "$INPUT_FORCE" == true ]] && echo true || echo "$build_apk")"
           # Runtime 版本号 avp2.<abi>.<N>.<commit>.<image> 的 N：只有烤进归档的输入变化才递增
           # （依赖 frozen .venv、注入锚点、overlays/seeds/构建脚本、OCR 模型、宿主契约校验）；
           # 纯上游源码更新走热更通道，N 不变。基线不可比较或手动强制时宁可多更一次。
@@ -695,7 +713,7 @@ jobs:
           APK_BUILT: ${{ needs.apk.result == 'success' }}
         run: bash tools/ci/b2-upload.sh
       - name: Trigger MirrorChyan upload
-        if: ${{ github.repository == 'wess09/AzurPilot-for-Android' && github.ref == 'refs/heads/main' && (steps.rootfs.outputs.fresh == 'true' || needs.apk.result == 'success') }}
+        if: ${{ github.repository == 'wess09/AzurPilot-for-Android' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && (steps.rootfs.outputs.fresh == 'true' || needs.apk.result == 'success') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
