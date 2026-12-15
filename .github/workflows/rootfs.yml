@@ -565,6 +565,7 @@ jobs:
               export "RUNTIME_JSON_$key=$json"
             done
           fi
+          apk_assets=()
           if [[ "$SIGNING_READY" == true && "$APK_BUILT" == true ]]; then
             apk="dist/azurpilot-update.apk"
             test -s "$apk"
@@ -572,6 +573,7 @@ jobs:
             asset="AzurPilot-Android-${VERSION_NAME}-update-${sha:0:16}.apk"
             cp "$apk" "$asset"
             payloads+=("$asset")
+            apk_assets+=("$asset")
             size="$(stat -c %s "$asset")"
             url="https://github.com/${GITHUB_REPOSITORY}/releases/download/azurpilot-android-latest/$asset"
             export APK_JSON
@@ -584,6 +586,7 @@ jobs:
               update_asset="AzurPilot-Android-${VERSION_NAME}-${abi}-update-${usha:0:16}.apk"
               cp "$update" "$update_asset"
               payloads+=("$update_asset")
+              apk_assets+=("$update_asset")
               usize="$(stat -c %s "$update_asset")"
               uurl="https://github.com/${GITHUB_REPOSITORY}/releases/download/azurpilot-android-latest/$update_asset"
               ujson="$(jq -n --arg url "$uurl" --arg sha256 "$usha" --argjson size "$usize" '{url:$url,sha256:$sha256,size:$size}')"
@@ -699,6 +702,17 @@ jobs:
           gh release upload azurpilot-android-latest "${metadata[@]}" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload azurpilot-android-latest latest.json --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit azurpilot-android-latest --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+          # 打版本 Tag 触发时，同时在对应的 Tag Release 下放一份本次编译的 APK 产物与校验文件。
+          if [[ "${GITHUB_REF_TYPE:-}" == tag && "${GITHUB_REF_NAME:-}" != azurpilot-android-latest && ${#apk_assets[@]} -gt 0 ]]; then
+            tag_name="$GITHUB_REF_NAME"
+            sha256sum "${apk_assets[@]}" > APK-SHA256SUMS
+            gh release view "$tag_name" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+              gh release create "$tag_name" --repo "$GITHUB_REPOSITORY" \
+                --title "AzurPilot for Android ${VERSION_NAME}" \
+                --generate-notes
+            gh release upload "$tag_name" "${apk_assets[@]}" APK-SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          fi
       - name: Publish artifacts
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.B2_APPLICATION_KEY_ID }}
