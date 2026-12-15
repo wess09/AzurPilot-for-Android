@@ -288,7 +288,20 @@ class Host extends ChangeNotifier {
     if (raw == null || raw.isEmpty) return const [];
     final decoded = jsonDecode(raw);
     if (decoded is Map && decoded['components'] is List) {
-      return decoded['components'] as List;
+      final components = decoded['components'] as List;
+      final licenses = decoded['licenses'];
+      // Android stores shared license texts once, keyed by each component's licenseId.
+      for (final component in components.whereType<Map<String, dynamic>>()) {
+        final id = component['licenseId'];
+        if (id is! String) continue;
+        final license = licenses is Map ? licenses[id] : null;
+        if (license is Map) {
+          component['spdx'] ??= license['spdxId'];
+          component['licenseText'] ??= license['text'];
+        }
+        component['license'] ??= component['spdx'] ?? id;
+      }
+      return components;
     }
     if (decoded is List) return decoded;
     return const [];
