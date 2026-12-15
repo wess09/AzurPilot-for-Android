@@ -840,6 +840,9 @@ class Core(
                 // A request timeout must not cancel the periodic check coroutine.
                 currentCoroutineContext().ensureActive()
                 throw IOException("查询热更新版本超时", timeout)
+            } catch (failure: ApiException) {
+                if (failure.code == "TIMEOUT") throw IOException("查询热更新版本超时", failure)
+                throw failure
             }
             if (!apply || initial["enabled"] != JsonPrimitive(true) || initial["available"] != JsonPrimitive(true) ||
                 initial["requiresRuntimeUpdate"] == JsonPrimitive(true)) return initial
@@ -894,7 +897,7 @@ class Core(
     private suspend fun requireTransientDisconnect(failure: Exception) {
         currentCoroutineContext().ensureActive()
         if (failure is IOException || failure is TimeoutCancellationException) return
-        if (failure is ApiException && failure.code in setOf("OFFLINE", "DISCONNECTED", "HEARTBEAT_TIMEOUT")) return
+        if (failure is ApiException && failure.code in setOf("OFFLINE", "DISCONNECTED", "HEARTBEAT_TIMEOUT", "TIMEOUT")) return
         throw failure
     }
 

@@ -141,7 +141,8 @@ class WebSocketClientTest {
     @Test fun requestTimeoutDoesNotPoisonFollowingRequests(): Unit = runBlocking {
         Fixture().use { fixture ->
             fixture.connect()
-            assertFailsWith<TimeoutCancellationException> { fixture.client.request("hold") }
+            val failure = assertFailsWith<ApiException> { fixture.client.request("hold") }
+            assertEquals("TIMEOUT", failure.code)
             assertEquals(JsonObject(emptyMap()), fixture.client.request("echo"))
         }
     }
@@ -219,5 +220,21 @@ class WebSocketClientTest {
         }
         val loopback = Endpoint("local", "ws://127.0.0.1:25548/api/v1/ws", null, local = true)
         assertTrue(loopback.local)
+    }
+
+    @Test fun requestTimeoutThrowsApiExceptionInsteadOfCancellation(): Unit = runBlocking {
+        Fixture().use { fixture ->
+            val client = WebSocketClient(fixture.scope, fixture.http, requestTimeoutMs = 80, handshakeTimeoutMs = 1500, retryDelayMs = 50, heartbeatIntervalMs = 5_000)
+            try {
+                client.connect(fixture.endpoint())
+                withTimeout(3000) { client.state.first { it is ConnectionState.Connected } }
+                val failure = assertFailsWith<ApiException> {
+                    client.request("hold")
+                }
+                assertEquals("TIMEOUT", failure.code)
+            } finally {
+                client.disconnect()
+            }
+        }
     }
 }
