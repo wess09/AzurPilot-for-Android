@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-s3() { aws s3 "$@" --endpoint-url "$B2_ENDPOINT" --only-show-errors; }
+# B2 会限流并发分片；让 CLI 的并发上限连同重试一起生效。
+# The CRT client ignores max_concurrent_requests; keep B2 multipart uploads bounded.
+b2_cache="$PWD/tools/.cache/b2"
+mkdir -p "$b2_cache"
+cat > "$b2_cache/aws-config" <<'EOF'
+[default]
+s3 =
+    preferred_transfer_client = classic
+    max_concurrent_requests = 2
+    multipart_chunksize = 64MB
+EOF
+s3() { AWS_CONFIG_FILE="$b2_cache/aws-config" aws s3 "$@" --endpoint-url "$B2_ENDPOINT" --only-show-errors; }
 exists() { aws s3api head-object --bucket "$B2_BUCKET" --key "$1" --endpoint-url "$B2_ENDPOINT" >/dev/null; }
 
 sanitize_b2_detail() {
@@ -86,6 +97,27 @@ key_of() { jq -r "$1" latest-b2.json | sed "s#^$CDN_BASE/##"; }
 if [[ "$ROOTFS_FRESH" == true ]]; then
   for abi in arm64-v8a x86_64; do
     put_payload "tools/.cache/publish-rootfs/$abi/rootfs.tar.xz" "$(key_of ".runtimes[\"$abi\"].url")"
+  done
+elif [[ "$APK_BUILT" == true ]]; then
+  # 上次发布可能只完成了 GitHub 上传。仅对明确的 404 补传原始运行时，不重建、不换版本。
+  # Recover an interrupted mirror sync only on a missing object, never on an auth or network error.
+  for abi in arm64-v8a x86_64; do
+    key="$(key_of ".runtimes[\"$abi\"].url")"
+    if detail="$(exists "$key" 2>&1)"; then continue; fi
+    case "$detail" in
+      *'(404)'*|*'(NoSuchKey)'*|*'(NotFound)'*) ;;
+      *) retry_b2 verify exists "$key"; continue ;;
+    esac
+
+    sha="$(jq -er --arg abi "$abi" '.runtimes[$abi].sha256' latest.json)"
+    asset="rootfs-$abi-${sha:0:16}.tar.xz"
+    url="https://github.com/$GITHUB_REPOSITORY/releases/download/azurpilot-android-latest/$asset"
+    [[ "$sha" =~ ^[0-9a-f]{64}$ && "$key" == "runtime/$asset" ]] || exit 1
+    jq -e --arg abi "$abi" --arg url "$url" '.runtimes[$abi].url == $url' latest.json >/dev/null
+    curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 600 \
+      "$url" --output "$b2_cache/$asset"
+    printf '%s  %s\n' "$sha" "$b2_cache/$asset" | sha256sum --check --strict
+    put_payload "$b2_cache/$asset" "$key"
   done
 fi
 
