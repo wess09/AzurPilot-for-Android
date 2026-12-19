@@ -1684,6 +1684,18 @@ COMPONENTS_DATA = [
         "isCore": True
     },
     {
+        "id": "easytier",
+        "name": "EasyTier",
+        "group": "cn.easytier",
+        "artifact": "easytier-core",
+        "version": "2.6.4",
+        "licenseId": "LGPL-3.0",
+        "url": "https://github.com/EasyTier/EasyTier/tree/v2.6.4",
+        "description": "Peer discovery and NAT traversal for mobile AP connections",
+        "category": "core",
+        "isCore": True
+    },
+    {
         "id": "proot",
         "name": "PRoot",
         "group": "net.proot",

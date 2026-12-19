@@ -47,6 +47,59 @@ class PairingClientTest {
     private fun health(id: String = device) = buildJsonObject { put("status", "ok"); put("protocolVersion", 1); put("device_id", id) }
     private fun entry(base: String) = base.replaceFirst("https://", "wss://") + "/d/$device/api/v1/ws"
 
+    @Test fun parallelPeersKeepOnlyTheFirstHealthyDevice(): Unit = runBlocking {
+        Fixture().use { f ->
+            MockWebServer().use { slow ->
+                MockWebServer().use { ready ->
+                    slow.start()
+                    ready.start()
+                    f.enqueue(f.registry, record(p2p = true))
+                    slow.enqueue(MockResponse.Builder().headersDelay(8, TimeUnit.SECONDS).body("{}").build())
+                    f.enqueue(ready, health())
+                    val closed = CopyOnWriteArrayList<Int>()
+                    val client = PairingClient(f.http, f.base, easyTierOnly = true, openPeer = { _, _ ->
+                        listOf(slow.port, ready.port, -1).map { port ->
+                            object : PeerTransport {
+                                override val localUrl = "http://127.0.0.1:$port/"
+                                override fun close() { closed.add(port) }
+                            }
+                        }
+                    })
+                    withTimeout(4000) {
+                        client.endpoint("pc", entry(f.base), token, false).resolve().use { route ->
+                            assertEquals("ws://127.0.0.1:${ready.port}/api/v1/ws", route.url)
+                            assertEquals(listOf(slow.port, -1), closed.toList())
+                        }
+                    }
+                    assertEquals(listOf(slow.port, -1, ready.port), closed.toList())
+                }
+            }
+        }
+    }
+
+    @Test fun easyTierOnlyNeverProbesDirectOrTunnelEvenWhenPeerFails(): Unit = runBlocking {
+        Fixture().use { f ->
+            val direct = "http://[2606:4700::1234]:25548/"
+            val activeTunnel = f.tunnel.url("/").toString()
+            f.enqueue(f.tunnel, health())
+            var attempts = 0
+            val client = PairingClient(f.http, f.base, easyTierOnly = true, openPeer = { _, _ ->
+                attempts++
+                throw IOException("no peer")
+            })
+            val endpoint = client.endpoint("pc", entry(f.base), token, false)
+            for (enabled in listOf(true, false)) {
+                f.enqueue(f.registry, record(activeTunnel, listOf(direct), p2p = enabled))
+                val error = assertFailsWith<ApiException> { endpoint.resolve(setOf("p2p")) }
+                assertEquals(if (enabled) "EASYTIER_FAILED" else "EASYTIER_UNAVAILABLE", error.code)
+            }
+            assertEquals(1, attempts)
+            assertTrue(f.directProbes.isEmpty())
+            assertEquals(0, f.tunnel.requestCount)
+            assertEquals(2, f.registry.requestCount)
+        }
+    }
+
     @Test fun prefersPublicIpv6BeforeP2pOrCloudflare(): Unit = runBlocking {
         Fixture().use { f ->
             val address = "http://[2606:4700::1234]:25548/"
@@ -75,10 +128,10 @@ class PairingClientTest {
                 var closed = false
                 val client = PairingClient(f.http, f.base, openPeer = { _, signaling ->
                     assertEquals("answer-sdp", signaling.answer(signaling.offer("offer-sdp")))
-                    object : PeerTransport {
+                    listOf(object : PeerTransport {
                         override val localUrl = "http://127.0.0.1:${peer.port}/"
                         override fun close() { closed = true }
-                    }
+                    })
                 })
                 val endpoint = client.endpoint("pc", entry(f.base), token, false)
                 endpoint.resolve().use { route ->
@@ -93,6 +146,24 @@ class PairingClientTest {
                 assertEquals(f.tunnel.url("/api/v1/ws").toString().replaceFirst("https://", "wss://"),
                     endpoint.resolve(setOf(direct, "p2p")).url)
             }
+        }
+    }
+
+    @Test fun failedEasyTierUsesAlreadyRunningTunnel(): Unit = runBlocking {
+        Fixture().use { f ->
+            var attempted = false
+            val client = PairingClient(f.http, f.base, openPeer = { credential, _ ->
+                assertEquals(token, credential)
+                attempted = true
+                throw IOException("no direct peer")
+            })
+            f.enqueue(f.registry, record(f.tunnel.url("/").toString(), p2p = true))
+            f.enqueue(f.tunnel, health())
+            client.endpoint("pc", entry(f.base), token, false).resolve().use {
+                assertEquals(f.tunnel.url("/api/v1/ws").toString().replaceFirst("https://", "wss://"), it.url)
+            }
+            assertTrue(attempted)
+            assertEquals(1, f.registry.requestCount)
         }
     }
 

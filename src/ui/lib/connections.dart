@@ -32,7 +32,12 @@ class _ConnectionsState extends State<Connections> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.host,
+    builder: (context, _) => _panel(context),
+  );
+
+  Widget _panel(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final cs = p.Theme.of(context).colorScheme;
     return Panel(
@@ -72,7 +77,7 @@ class _ConnectionsState extends State<Connections> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      l10n.connectionsHint,
+                      widget.host.transport ?? l10n.connectionsHint,
                       style: p.AppTextStyle.caption1
                           .of(context)
                           .copyWith(color: cs.onSurfaceVariant),

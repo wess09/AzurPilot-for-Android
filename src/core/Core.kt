@@ -1117,6 +1117,9 @@ class Core(
             (communication.state.value as? ConnectionState.Failed)?.let {
                 put("connectionError", it.message); put("connectionErrorCode", it.code)
             }
+            if (!config.local && connection is ConnectionState.Connected) {
+                connection.transport?.let { put("transport", it) }
+            }
             put("connection", when (connection) {
                 is ConnectionState.Connected -> "connected"; is ConnectionState.Connecting -> "connecting"
                 is ConnectionState.AuthenticationRequired -> "authenticationRequired"; is ConnectionState.Failed -> "failed"; else -> "disconnected"

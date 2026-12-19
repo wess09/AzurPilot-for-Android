@@ -96,7 +96,7 @@ class WebSocketClient(
                             }
                         }
                         if (!current(session)) break
-                        _state.value = ConnectionState.Connected(endpoint.id)
+                        _state.value = ConnectionState.Connected(endpoint.id, selected.transport)
                         attempt = 0
                         // AP 在业务请求时检查配对是否撤销，WebSocket 控制帧不能代替此检查。
                         coroutineScope {

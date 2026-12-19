@@ -29,9 +29,10 @@ class PairedTarget(val name: String, val entry: String, internal val credential:
 /** P2P 转发在本机回环地址提供 AP 协议。 / A P2P proxy exposes the AP protocol on loopback. */
 interface PeerTransport : AutoCloseable {
     val localUrl: String
+    val isAlive: Boolean get() = true
 }
 
-/** 只交换 WebRTC 信令，不携带 AP 登录凭据。 / Exchanges WebRTC signaling without AP login credentials. */
+/** 只交换 P2P 信令，不携带 AP 登录凭据。 / Exchanges P2P signaling without AP login credentials. */
 class PeerSignaling internal constructor(
     val offer: suspend (String) -> String,
     val answer: suspend (String) -> String,
@@ -46,7 +47,8 @@ class PairingClient(
     registry: String = "https://remote.azurpilot.com",
     private val tunnelTimeoutMs: Long = 120_000,
     private val pollIntervalMs: Long = 1_000,
-    private val openPeer: (suspend (stunHost: String, signaling: PeerSignaling) -> PeerTransport)? = null,
+    private val easyTierOnly: Boolean = false,
+    private val openPeer: (suspend (credential: String, signaling: PeerSignaling) -> List<PeerTransport>)? = null,
 ) {
     private val registry = registry.trimEnd('/').toHttpUrl().also {
         require(it.isHttps && it.encodedPath == "/" && it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null)
@@ -81,19 +83,27 @@ class PairingClient(
         require(url.startsWith(prefix) && identity.matches(device) && url == "$prefix$device/api/v1/ws") {
             "仅支持通过 Cloudflare 二维码配对的远程连接"
         }
-        return Endpoint(id, url, password, false) { excluded -> resolve(device, excluded) }
+        return Endpoint(id, url, password, false) { excluded -> resolve(device, excluded, password.orEmpty()) }
     }
 
-    private suspend fun resolve(device: String, excluded: Set<String>): ConnectionRoute {
+    private suspend fun resolve(device: String, excluded: Set<String>, credential: String): ConnectionRoute {
         val api = "$registry/api/v1/devices/$device"
         suspend fun readRecord(): JsonObject = json("$api/resolve").also {
             if (it.string("device_id") != device) throw ApiException("IDENTITY_MISMATCH", "远程设备身份不匹配")
         }
 
         val record = readRecord()
+        // The diagnostic APK must never reach a public AP address or a Quick Tunnel.
+        if (easyTierOnly) {
+            if (record["p2p"] != JsonPrimitive(true)) {
+                throw ApiException("EASYTIER_UNAVAILABLE", "电脑端未启用 P2P，请检查 AP 版本和远程设置")
+            }
+            return peer(credential, api, device)
+                ?: throw ApiException("EASYTIER_FAILED", "EasyTier 打洞失败，测试包已禁用公网直连和隧道回退")
+        }
         direct(record, device, excluded)?.let { return it }
         if ("p2p" !in excluded && record["p2p"] == JsonPrimitive(true)) {
-            peer(record, api, device)?.let { return it }
+            peer(credential, api, device)?.let { return it }
         }
         return withTimeoutOrNull(tunnelTimeoutMs) {
             tunnel(record, device)?.let { return@withTimeoutOrNull it }
@@ -116,7 +126,8 @@ class PairingClient(
         val pending = candidates.map { address ->
             async {
                 if (candidateHealthy(address, device)) {
-                    ConnectionRoute(address.websocketUrl(), retryKey = address.toString(), bypassProxy = true)
+                    ConnectionRoute(address.websocketUrl(), retryKey = address.toString(), bypassProxy = true,
+                        transport = if (':' in address.host) "IPv6" else "IPv4")
                 } else null
             }
         }.toMutableList()
@@ -133,27 +144,36 @@ class PairingClient(
         null
     }
 
-    private suspend fun peer(record: JsonObject, api: String, device: String): ConnectionRoute? {
+    private suspend fun peer(credential: String, api: String, device: String): ConnectionRoute? {
         val connect = openPeer ?: return null
-        val stunHost = (record["stun"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val signaling = PeerSignaling(
-            offer = { sdp -> json("$api/signal", buildJsonObject { put("offer", sdp) }).string("id") },
+            offer = { payload -> json("$api/signal", buildJsonObject { put("offer", payload) }).string("id") },
             answer = { id -> pollAnswer(api, id) },
         )
-        var transport: PeerTransport? = null
+        var opened = emptyList<PeerTransport>()
+        var winner: PeerTransport? = null
         try {
-            val route = withTimeoutOrNull(65_000) {
-                val opened = connect(stunHost, signaling)
-                transport = opened
-                val address = opened.localUrl.toHttpUrlOrNull()
-                if (address == null || address.host != "127.0.0.1" || !address.isRoot() ||
-                    !candidateHealthy(address, device)) return@withTimeoutOrNull null
-                ConnectionRoute(address.websocketUrl(), "p2p", bypassProxy = true, release = opened::close)
-            }
-            if (route != null) transport = null
+            opened = connect(credential, signaling)
+            val selected = coroutineScope {
+                val pending = opened.map { peer -> async { probePeer(peer, device) } }.toMutableList()
+                while (pending.isNotEmpty()) {
+                    val (probe, ready) = select<Pair<Deferred<PeerTransport?>, PeerTransport?>> {
+                        pending.forEach { candidate -> candidate.onAwait { candidate to it } }
+                    }
+                    pending.remove(probe)
+                    if (ready != null) {
+                        pending.forEach { it.cancel() }
+                        return@coroutineScope ready
+                    }
+                }
+                null
+            } ?: return null
+            val route = ConnectionRoute(selected.localUrl.toHttpUrl().websocketUrl(), "p2p", bypassProxy = true,
+                transport = "EasyTier P2P", release = selected::close)
+            winner = selected
             return route
         } catch (_: TimeoutCancellationException) {
-            // WebRTC 各阶段另有超时；超时后继续尝试 Cloudflare。
+            // P2P 各阶段另有超时；超时后继续尝试 Cloudflare。
             currentCoroutineContext().ensureActive()
             return null
         } catch (cancelled: CancellationException) {
@@ -161,13 +181,29 @@ class PairingClient(
         } catch (_: Exception) {
             return null
         } finally {
-            transport?.close()
+            opened.filterNot { it === winner }.forEach { it.close() }
         }
+    }
+
+    private suspend fun probePeer(peer: PeerTransport, device: String): PeerTransport? {
+        val address = peer.localUrl.toHttpUrlOrNull() ?: return null
+        if (address.host !in setOf("127.0.0.1", "127.0.0.2") || !address.isRoot()) return null
+        val started = System.nanoTime()
+        while (peer.isAlive) {
+            // Finish a fresh probe even if the UDP tunnel opened right at the deadline.
+            // Relay discovery should fail fast. A long probe made an app restart
+            // appear frozen even though the relay was already reachable.
+            val last = System.nanoTime() - started >= TimeUnit.SECONDS.toNanos(20)
+            if (candidateHealthy(address, device)) return peer
+            if (last) break
+            delay(300)
+        }
+        return null
     }
 
     private suspend fun pollAnswer(api: String, id: String): String {
         val url = "$api/signal".toHttpUrl().newBuilder().addPathSegment(id).build().toString()
-        return withTimeoutOrNull(25_000) {
+        return withTimeoutOrNull(20_000) {
             var answer: String?
             do {
                 answer = try { (json(url)["answer"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } }
@@ -202,7 +238,7 @@ class PairingClient(
             throw failure
         }
         checkHealth(health, device)
-        return ConnectionRoute(tunnel.websocketUrl())
+        return ConnectionRoute(tunnel.websocketUrl(), transport = "Cloudflare Tunnel")
     }
 
     private fun checkHealth(health: JsonObject, device: String) {

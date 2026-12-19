@@ -78,6 +78,7 @@ class _ManagementState extends State<Management> {
     return (
       host.local,
       state['connection'],
+      state['transport'],
       state['installed'],
       state['installation'],
       updates is Map ? updates['phase'] : null,
@@ -139,7 +140,7 @@ class _ManagementState extends State<Management> {
         ? l10n.localDevice
         : '${host.state['name'] ?? l10n.localDevice}';
     final connLabel = host.connected
-        ? '$connName · ${l10n.overviewConnected}'
+        ? '$connName · ${host.transport ?? l10n.overviewConnected}'
         : '$connName · ${_connectionLabel(l10n, '${host.state['connection'] ?? 'disconnected'}')}';
 
     Widget buildConnectionsSection({String? title}) => p.generateSection(
@@ -349,7 +350,7 @@ class _ConnectionsSubPage extends StatelessWidget {
                         : '${host.state['name'] ?? AppLocalizations.of(context).localDevice}',
                   ),
                   subtitle: Text(
-                    _connectionLabel(
+                    host.transport ?? _connectionLabel(
                       AppLocalizations.of(context),
                       '${host.state['connection'] ?? 'disconnected'}',
                     ),

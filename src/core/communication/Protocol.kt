@@ -30,6 +30,7 @@ class ConnectionRoute internal constructor(
     val url: String,
     internal val retryKey: String? = null,
     internal val bypassProxy: Boolean = false,
+    internal val transport: String? = null,
     private val release: () -> Unit = {},
 ) : AutoCloseable {
     init {
@@ -45,7 +46,7 @@ class ConnectionRoute internal constructor(
 sealed interface ConnectionState {
     data object Disconnected : ConnectionState
     data class Connecting(val target: String, val attempt: Int) : ConnectionState
-    data class Connected(val target: String) : ConnectionState
+    data class Connected(val target: String, val transport: String? = null) : ConnectionState
     data class AuthenticationRequired(val target: String) : ConnectionState
     data class Failed(val target: String, val code: String, val message: String) : ConnectionState
 }

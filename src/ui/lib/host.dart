@@ -352,6 +352,9 @@ class Host extends ChangeNotifier {
       state['connection'] == 'connecting' ||
       (local && state['runtime'] == 'starting');
 
+  String? get transport =>
+      connected && !local ? state['transport'] as String? : null;
+
   bool get connected => state['connection'] == 'connected';
   bool get local => state['local'] == true;
 

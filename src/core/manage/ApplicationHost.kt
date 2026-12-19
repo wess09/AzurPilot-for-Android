@@ -7,7 +7,7 @@ import com.azurpilot.ghio.core.Core
 import com.azurpilot.ghio.core.communication.CommunicationPort
 import com.azurpilot.ghio.core.communication.WebSocketClient
 import com.azurpilot.ghio.core.communication.PairingClient
-import com.azurpilot.ghio.remoteaccess.WebRtcPeer2PeerConnectionFactory
+import com.azurpilot.ghio.remoteaccess.EasyTierPeer
 import com.azurpilot.ghio.core.runtime.RuntimePort
 import com.azurpilot.ghio.core.runtime.RuntimeProcess
 import com.azurpilot.ghio.coredevice.DeviceController
@@ -54,8 +54,8 @@ class ApplicationHost : Application() {
                 single { applicationScope }
                 single<CommunicationPort> { WebSocketClient(get()) }
                 single {
-                    val peer = WebRtcPeer2PeerConnectionFactory(androidContext())
-                    PairingClient(openPeer = peer::connect)
+                    val peer = EasyTierPeer(androidContext())
+                    PairingClient(easyTierOnly = BuildConfig.EASYTIER_ONLY, openPeer = peer::connect)
                 }
                 single<RuntimePort> { RuntimeProcess(get()) }
                 single { HostPreferences(androidContext()) }
