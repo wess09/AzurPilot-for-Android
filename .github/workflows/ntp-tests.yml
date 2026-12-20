@@ -5,6 +5,7 @@ on:
     paths:
       - 'runtime/overlays/**'
       - 'test/runtime/test_android_ntp.py'
+      - 'test/runtime/test_android_mcp.py'
       - 'test/runtime/test_android_equipment.py'
       - 'runtime/build/build-azurpilot.sh'
       - 'src/tools/build/android/build.gradle.kts'
@@ -35,13 +36,24 @@ jobs:
           repository: wess09/AzurPilot
           ref: ${{ steps.core.outputs.ref }}
           path: upstream-core
-          sparse-checkout: module/config
+          sparse-checkout: |
+            module/config
+            module/api
+            module/base
+            module/device
+            module/mcp
+            module/runtime
+            module/statistics
       - name: Test NTP against pinned core
         env:
           AZURPILOT_SOURCE: ${{ github.workspace }}/upstream-core
         run: python3 test/runtime/test_android_ntp.py -v
+      - name: Test Android MCP mount contract
+        env:
+          AZURPILOT_SOURCE: ${{ github.workspace }}/upstream-core
+        run: python3 test/runtime/test_android_mcp.py -v
       - name: Check Python and shell syntax
         run: |
-          python3 -m py_compile runtime/overlays/android_ntp.py runtime/overlays/sitecustomize.py
+          python3 -m py_compile runtime/overlays/android_ntp.py runtime/overlays/sitecustomize.py test/runtime/test_android_mcp.py
           bash -n runtime/build/build-azurpilot.sh
           git diff --check

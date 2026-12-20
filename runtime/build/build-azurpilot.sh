@@ -126,6 +126,29 @@ git -C "$ROOTFS_DIR/opt/azurpilot" remote add origin "$SOURCE_REPO"
 git -C "$ROOTFS_DIR/opt/azurpilot" fetch --depth 1 origin "$SOURCE_REF"
 git -C "$ROOTFS_DIR/opt/azurpilot" checkout -q --detach FETCH_HEAD
 SOURCE_COMMIT="$(git -C "$ROOTFS_DIR/opt/azurpilot" rev-parse HEAD)"
+# MCP is part of the Android runtime contract. Never allow a sparse or partial
+# upstream checkout to silently produce a WebUI without /mcp/sse.
+git -C "$ROOTFS_DIR/opt/azurpilot" config core.sparseCheckout false
+git -C "$ROOTFS_DIR/opt/azurpilot" sparse-checkout disable 2>/dev/null || true
+MCP_MODULES=(
+    module/mcp/__init__.py
+    module/mcp/device_contract.py
+    module/mcp/device_worker.py
+    module/mcp/execution.py
+    module/mcp/lifecycle.py
+    module/mcp/registry.py
+    module/mcp/server_sse.py
+    module/mcp/statistics.py
+    module/mcp/tools.py
+)
+for mcp_file in "${MCP_MODULES[@]}"; do
+    [[ -f "$ROOTFS_DIR/opt/azurpilot/$mcp_file" ]] || {
+        echo "MCP source missing from upstream checkout: $mcp_file" >&2
+        exit 1
+    }
+done
+echo 'MCP_SOURCE_OK'
+
 
 install -m 0644 "$REPO_ROOT/runtime/seeds/deploy-azurpilot.yaml" "$ROOTFS_DIR/opt/azurpilot/config/deploy.yaml"
 install -m 0755 "$REPO_ROOT/runtime/seeds/seed_azurpilot.py" "$ROOTFS_DIR/opt/azurpilot/seed_azurpilot.py"
@@ -151,6 +174,11 @@ for overlay in \
 done
 
 guest /bin/sh -c 'cd /opt/azurpilot && .venv/bin/python -m module.config.config_updater'
+
+# Verify the complete MCP tree before packaging the Android Runtime.
+install -m 0755 "$REPO_ROOT/runtime/build/verify-mcp-runtime.py" "$ROOTFS_DIR/opt/azurpilot/verify-mcp-runtime.py"
+guest /bin/sh -c 'cd /opt/azurpilot && .venv/bin/python verify-mcp-runtime.py --source /opt/azurpilot'
+
 
 FRONTEND="$ROOTFS_DIR/opt/azurpilot/frontend"
 guest /bin/sh -c 'cd /opt/azurpilot/frontend && npm ci --cache /opt/npm-cache --no-audit --no-fund && npm run build'
@@ -178,6 +206,7 @@ python3 "$REPO_ROOT/runtime/prepare.py" --ap "$ROOTFS_DIR/opt/azurpilot" --site 
 python3 "$REPO_ROOT/runtime/build/compact-ocr-models.py" "$ROOTFS_DIR" \
     "$REPO_ROOT/src/coreml/assets/ocr/manifest.json"
 rm -f "$ROOTFS_DIR/opt/azurpilot/azurpilot-ocr-gate.py"
+rm -f "$ROOTFS_DIR/opt/azurpilot/verify-mcp-runtime.py"
 mkdir -p "$ROOTFS_DIR/opt/azurpilot/log"
 
 # OCR 模型与 Runtime 合并分发：APK 不再内置权重，把六个 MNN 转换文件放进归档根部
