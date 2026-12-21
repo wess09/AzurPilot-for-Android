@@ -1,16 +1,9 @@
-import 'dart:convert';
-
 import 'package:azurpilot_ui/app.dart';
-import 'package:azurpilot_ui/fl_ui/fl_ui.dart' as fl;
 import 'package:azurpilot_ui/host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart' as p;
-
-// 1x1 transparent PNG bytes in base64 for remote preview.capture tests.
-const _kOneByOnePngBase64 =
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 Map<String, dynamic> _deviceState({
   bool local = true,
@@ -418,79 +411,63 @@ void main() {
   );
 
   testWidgets(
-    'Remote DevicePage uses fl.Scaffold, enforces preview.capture guard, and cancels poll on dispose',
+    'Remote DevicePage shares the viewport, routes multitouch and releases the session',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-
-      // 1. Guarded when disconnected or instance == null: must NOT call preview.capture.
-      final disconnectedHost = _DeviceTestHost(
-        _deviceState(local: false, connected: false, instance: null),
-      );
-      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: disconnectedHost));
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(Host.channel, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'play.open' => 42,
+          'play.status' => {'size': [960, 540], 'path': 'IPv6 UDP', 'error': ''},
+          _ => null,
+        };
+      });
+      final host = _DeviceTestHost(_deviceState(local: false, connected: false));
+      await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('设备').last);
+      await _tapNavTab(tester, '设备');
       await tester.pumpAndSettle();
+      expect(calls.where((c) => c.method == 'play.open'), isEmpty);
 
-      expect(find.byType(fl.Scaffold), findsOneWidget);
-      expect(find.text('远程连接仅支持画面预览，触控控制请在宿主设备使用'), findsOneWidget);
+      host.update(_deviceState(local: false));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(844, 390);
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c.method == 'play.open').single.arguments, 'Alas');
+      final canvas = find.byType(Texture);
+      expect(tester.widget<Texture>(canvas).textureId, 42);
+      expect(tester.getSize(canvas).aspectRatio, closeTo(16 / 9, .001));
+      final center = tester.getCenter(canvas);
+      final a = await tester.startGesture(center, pointer: 1);
+      final b = await tester.startGesture(center + const Offset(32, 0), pointer: 2);
+      await a.moveBy(const Offset(20, 0));
+      await b.up();
+      await a.up();
+      await tester.pump();
+      final events = calls.where((c) => c.method == 'play.input')
+          .map((c) => (c.arguments as Map)['points'] as List).toList();
+      expect(events.map((e) => e.length), [3, 6, 6, 3, 0]);
+      expect(events.first[1], closeTo(32768, 1));
+      expect(events.first[2], closeTo(32768, 1));
+      expect(host.commandCalls.where((c) => c.$1.startsWith('touch')), isEmpty);
+      expect(calls.where((c) => c.method == 'device.preview.attach'), isEmpty);
+
+      host.update(_deviceState(local: false, instance: 'Second'));
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c.method == 'play.open').last.arguments, 'Second');
+      host.update(_deviceState(local: false, connected: false));
+      await tester.pumpAndSettle();
+      expect(find.byType(Texture), findsNothing);
+      expect(calls.where((c) => c.method == 'play.close'), hasLength(2));
+      final before = calls.length;
       await tester.pump(const Duration(seconds: 6));
-      await tester.pumpAndSettle();
-      expect(
-        disconnectedHost.apiCalls.where((c) => c.$1 == 'preview.capture'),
-        isEmpty,
-      );
-
-      // Unmount previous AzurPilot so connectedHost starts cleanly on Overview -> Device.
+      expect(calls.length, before);
+      expect(host.apiCalls.where((c) => c.$1 == 'preview.capture'), isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-
-      // 2. When connected + instance present, preview.capture sends strict InstanceParams.
-      final connectedHost = _DeviceTestHost(
-        _deviceState(local: false, connected: true, instance: 'Alas'),
-      );
-      connectedHost.onApi = (method, params) async {
-        if (method == 'preview.capture') {
-          return {'image': _kOneByOnePngBase64};
-        }
-        return <String, dynamic>{};
-      };
-
-      await tester.pumpWidget(
-        AzurPilot(
-        showStartupNotice: false,
-        key: const ValueKey('remote_connected'),
-        host: connectedHost,
-      ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('设备').last);
-      await tester.pumpAndSettle();
-
-      final captures = connectedHost.apiCalls
-          .where((c) => c.$1 == 'preview.capture')
-          .toList();
-      expect(captures, isNotEmpty);
-      expect(captures.last.$2, {'instance': 'Alas'});
-
-      // Disconnecting stops further preview.capture calls.
-      final countBeforeDisconnect = captures.length;
-      connectedHost.update(
-        _deviceState(local: false, connected: false, instance: null),
-      );
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 6));
-      await tester.pumpAndSettle();
-      expect(
-        connectedHost.apiCalls.where((c) => c.$1 == 'preview.capture').length,
-        countBeforeDisconnect,
-      );
-
-      // Disposing widget cancels timers cleanly without exceptions.
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 6));
       expect(tester.takeException(), isNull);
     },
   );

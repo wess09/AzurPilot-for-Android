@@ -64,6 +64,14 @@ class MainActivity : FlutterFragmentActivity() {
     private var events: EventChannel? = null
     private val previewMutex = Mutex()
     private var preview: PreviewTexture? = null
+    private var player: EmulatorPlayer? = null
+    private var playGeneration = 0
+
+    private fun endPlay() {
+        playGeneration++
+        player?.close()
+        player = null
+    }
     private var engine: FlutterEngine? = null
     private var permission: MethodChannel.Result? = null
     private var uiErrorDialog: AlertDialog? = null
@@ -201,6 +209,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
     override fun onStop() {
+        endPlay()
         if (!core.appLock.isAuthenticating) core.appLock.lock()
         super.onStop()
     }
@@ -386,6 +395,33 @@ class MainActivity : FlutterFragmentActivity() {
         lifecycleScope.launch {
             try {
                 when (call.method) {
+                    "play.open" -> {
+                        endPlay()
+                        val generation = playGeneration
+                        val (key, response) = core.openEmulator(call.arguments as String)
+                        check(playGeneration == generation && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+                        val entry = requireNotNull(engine).renderer.createSurfaceTexture()
+                        try {
+                            val session = EmulatorPlayer(this@MainActivity, entry, key,
+                                response.getValue("payload").jsonPrimitive.content)
+                            player = session
+                            session.start()
+                            result.success(entry.id())
+                        } catch (e: Exception) {
+                            entry.release()
+                            throw e
+                        }
+                    }
+                    "play.status" -> result.success(player?.status())
+                    "play.input" -> {
+                        player?.input(requireNotNull(call.argument<List<Int>>("points")),
+                            call.argument<Int>("key") ?: 0, call.argument<Boolean>("move") == true)
+                        result.success(null)
+                    }
+                    "play.close" -> {
+                        endPlay()
+                        result.success(null)
+                    }
                     "device.screenshot" -> {
                         check(core.view.value["local"]?.jsonPrimitive?.boolean == true)
                         result.success(core.device.screenshot())
@@ -427,6 +463,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        endPlay()
         notificationPermissionResult?.error("CANCELLED", "界面已关闭", null)
         notificationPermissionResult = null
         pickConfigFileResult?.error("CANCELLED", "界面已关闭", null)

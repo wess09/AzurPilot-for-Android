@@ -503,7 +503,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   }
 
   void _updateOrientation() => _setLandscape(
-    selected == 3 && host.local && host.state['loaded'] == true,
+    selected == 3 && host.state['loaded'] == true,
   );
 
   void _setLandscape(bool locked) {

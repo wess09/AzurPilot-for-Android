@@ -23,13 +23,8 @@ class EasyTierPeer(private val context: Context) {
     private fun tracePunches(process: Process, lane: Int) {
         thread(name = "EasyTier diagnostics", isDaemon = true) {
             try {
-                var linesSeen = 0
                 process.inputStream.bufferedReader().useLines { lines ->
                     for (line in lines) {
-                        if (linesSeen++ < 8 || line.contains("ERROR") || line.contains("failed") ||
-                            line.contains("unknown") || line.contains("invalid") || line.contains("Caused") ||
-                            line.contains("expected") || line.contains("line ")
-                        ) Log.i("AP-EasyTier", "#$lane native: ${line.take(240)}")
                         if ("udp_hole_punch" !in line) continue
                         when {
                             "hole punching get tunnel success" in line -> Log.i("AP-EasyTier", "#$lane UDP tunnel established")
@@ -91,16 +86,21 @@ class EasyTierPeer(private val context: Context) {
         }
     }
 
-    private fun startPeer(lane: Int, secret: String, port: Int, seeds: List<String>): PeerTransport {
+    fun media(secret: String, port: Int) =
+        startPeer(1, secret, port, listOf("106.15.105.212"), udp = true)
+
+    private fun startPeer(lane: Int, secret: String, port: Int, seeds: List<String>, udp: Boolean = false): PeerTransport {
         Log.i("AP-EasyTier", "#$lane start mesh")
         val name = secret.encodeToByteArray().toByteString().sha256().hex().take(32)
         var transport: PeerTransport? = null
         try {
             // 127.0.0.1 triggers SO_BINDTODEVICE on lo in upstream Linux builds.
-            val local = ServerSocket(0, 1, InetAddress.getByName("127.0.0.2")).use { it.localPort }
-            val mesh = MeshBootstrap()
+            val address = InetAddress.getByName("127.0.0.2")
+            val local = if (udp) java.net.DatagramSocket(0, address).use { it.localPort }
+                else ServerSocket(0, 1, address).use { it.localPort }
+            val mesh = if (udp) null else MeshBootstrap()
             try {
-                mesh.start(0, true)
+                mesh?.start(0, true)
                 Log.i("AP-EasyTier", "#$lane mesh ready")
                 val config = """
                     hostname = "AOS"
@@ -110,16 +110,15 @@ class EasyTierPeer(private val context: Context) {
                     [network_identity]
                     network_name = "$name"
                     network_secret = "$secret"
-                    [[peer]]
-                    uri = "${mesh.uri}"
+                    ${mesh?.let { "[[peer]]\nuri = \"${it.uri}\"" } ?: ""}
                     ${seeds.joinToString("\n") { "[[peer]]\nuri = \"tcp://$it:11010\"" }}
                     [[port_forward]]
                     bind_addr = "127.0.0.2:$local"
                     dst_addr = "10.181.0.1:$port"
-                    proto = "tcp"
+                    proto = "${if (udp) "udp" else "tcp"}"
                     [flags]
-                        enable_ipv6 = ${!BuildConfig.EASYTIER_IPV4_ONLY && lane !in setOf(2, 4)}
-                        default_protocol = "${if (lane in setOf(3, 4)) "tcp" else "udp"}"
+                    enable_ipv6 = ${!BuildConfig.EASYTIER_IPV4_ONLY && lane !in setOf(2, 4)}
+                    default_protocol = "${if (lane in setOf(3, 4)) "tcp" else "udp"}"
                     disable_tcp_hole_punching = false
                     disable_udp_hole_punching = false
                     disable_sym_hole_punching = false
@@ -139,7 +138,7 @@ class EasyTierPeer(private val context: Context) {
                     action = 1
                     source_ips = ["10.181.0.1/32"]
                     source_ports = ["$port"]
-                    protocol = 1
+                    protocol = ${if (udp) 2 else 1}
                 """.trimIndent()
                 val libs = File(context.applicationInfo.nativeLibraryDir)
                 val nativeX86 = File(libs, "libeasytier_x86_64.so")
@@ -158,14 +157,14 @@ class EasyTierPeer(private val context: Context) {
                     override val isAlive get() = process.isAlive
                     override fun close() {
                         process.destroyForcibly()
-                        mesh.stop()
+                        mesh?.stop()
                     }
                 }
                 if (BuildConfig.EASYTIER_ONLY) tracePunches(process, lane)
                 process.outputStream.bufferedWriter().use { it.write(config) }
                 Log.i("AP-EasyTier", "#$lane config sent, alive=${process.isAlive}")
             } finally {
-                if (transport == null) mesh.stop()
+                if (transport == null) mesh?.stop()
             }
             return checkNotNull(transport)
         } catch (failure: Throwable) {

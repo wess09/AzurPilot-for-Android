@@ -20,6 +20,7 @@ import com.azurpilot.ghio.domain.RemoteBackend
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import okio.ByteString.Companion.toByteString
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.FlowPreview
@@ -1009,6 +1010,27 @@ class Core(
         "AZURPILOT_INFERENCE_TOKEN" to models.token,
         "COLUMNS" to "80",
     )
+    suspend fun openEmulator(name: String): Pair<String, JsonObject> {
+        val saved = preferences.state.value
+        val current = target
+        check(!saved.local && instance == name)
+        val credential = requireNotNull(saved.password)
+        val key = credential.encodeToByteArray().toByteString().sha256()
+        val nonce = UUID.randomUUID().toString().replace("-", "")
+        val offer = "play:$nonce:$name"
+        val response = communication.request("emulator.open", buildJsonObject {
+            put("instance", name)
+            put("nonce", nonce)
+            put("proof", offer.encodeToByteArray().toByteString().hmacSha256(key).hex())
+        }).jsonObject
+        check(current == target && instance == name)
+        val payload = response.getValue("payload").jsonPrimitive.content
+        val root = "$offer:${payload.substringBefore(':')}".encodeToByteArray().toByteString().hmacSha256(key)
+        check(payload.encodeToByteArray().toByteString().hmacSha256(root).hex() ==
+            response.getValue("proof").jsonPrimitive.content)
+        return root.hex() to response
+    }
+
     private suspend fun activate(
         configuration: HostConfiguration,
         persist: Boolean = true,
