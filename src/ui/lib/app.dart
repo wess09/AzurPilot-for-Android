@@ -35,6 +35,7 @@ import 'overview.dart';
 import 'recovery.dart';
 import 'runtime_install.dart' show localizeUpdateError;
 import 'stats.dart';
+import 'update_dialog.dart';
 import 'words.dart';
 import 'press_buttons.dart';
 
@@ -375,31 +376,29 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       // Mark only after the dialog is actually shown so a skipped frame can retry.
       _updatePromptVersion = version;
       final l10n = AppLocalizations.of(context);
-      unawaited(p.showFloatingDialog<void>(
-        context: Navigator.of(context, rootNavigator: true).context,
-        child: Builder(
-          builder: (dialogContext) => p.AlertDialog(
-            title: l10n.updateDialogTitle,
-            child: Text(l10n.updateDialogBody(version)),
-            // 两个选项同款 TextButton：AlertDialog 自己负责宽度与主按钮填充，
-            // 换成 FilledButton 会保留自身内边距，视觉上比同排按钮窄一截。
-            // Two plain TextButtons: AlertDialog owns width and the filled primary.
-            actions: [
-              AppTextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: Text(l10n.updateLater),
+      final currentVersion = '${updates['currentApp'] ?? ''}';
+      unawaited(
+        showUpdateReadyDialog(
+          context,
+          currentVersion: currentVersion,
+          targetVersion: version,
+          description: l10n.updateAppReadyHint,
+          actionLabel: l10n.updateInstallButton,
+        ).then((confirmed) {
+          if (confirmed == true && mounted && context.mounted) {
+            unawaited(
+              startUpdateWithDialog(
+                context,
+                host: host,
+                command: 'updateApp',
+                currentVersion: currentVersion,
+                targetVersion: version,
+                formatError: localizeUpdateError,
               ),
-              AppTextButton(
-                onPressed: () {
-                  Navigator.of(dialogContext).pop();
-                  unawaited(host.command('updateApp'));
-                },
-                child: Text(l10n.updateNow),
-              ),
-            ],
-          ),
-        ),
-      ));
+            );
+          }
+        }),
+      );
     });
   }
 

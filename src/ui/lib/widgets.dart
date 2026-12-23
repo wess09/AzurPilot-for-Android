@@ -61,6 +61,10 @@ Future<void> checkThenPromptDialog(
   required String Function(Map<String, dynamic> response) upToDate,
   required String Function(Map<String, dynamic> response) prompt,
   required String confirmLabel,
+  Future<bool?> Function(BuildContext context, Map<String, dynamic> response)?
+  onPrompt,
+  Future<void> Function(BuildContext context, Map<String, dynamic> response)?
+  onApply,
 }) async {
   final navigator = Navigator.of(context, rootNavigator: true);
   final l10n = AppLocalizations.of(context);
@@ -102,27 +106,33 @@ Future<void> checkThenPromptDialog(
   }
   if (!navigator.mounted) return;
   if (available) {
-    final confirmed = await p.showFloatingDialog<bool>(
-      context: navigator.context,
-      child: p.AlertDialog(
-        title: prompt(response),
-        actions: [
-          AppTextButton(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          AppTextButton(
-            onPressed: () => navigator.pop(true),
-            child: Text(confirmLabel),
-          ),
-        ],
-      ),
-    );
+    final confirmed = onPrompt != null
+        ? await onPrompt(navigator.context, response)
+        : await p.showFloatingDialog<bool>(
+            context: navigator.context,
+            child: p.AlertDialog(
+              title: prompt(response),
+              actions: [
+                AppTextButton(
+                  onPressed: () => navigator.pop(false),
+                  child: Text(l10n.cancel),
+                ),
+                AppTextButton(
+                  onPressed: () => navigator.pop(true),
+                  child: Text(confirmLabel),
+                ),
+              ],
+            ),
+          );
     if (confirmed == true) {
-      try {
-        await host.call(applyCommand);
-      } catch (_) {
-        // 应用失败由横幅呈现，不再静默吞掉。
+      if (onApply != null && navigator.mounted) {
+        await onApply(navigator.context, response);
+      } else {
+        try {
+          await host.call(applyCommand);
+        } catch (_) {
+          // 应用失败由横幅呈现，不再静默吞掉。
+        }
       }
     }
     return;

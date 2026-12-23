@@ -2714,6 +2714,48 @@ abstract class AppLocalizations {
   /// **'AzurPilot {version} 已发布，是否立即更新？'**
   String updateDialogBody(String version);
 
+  /// No description provided for @updateDownloadingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在下载更新'**
+  String get updateDownloadingTitle;
+
+  /// No description provided for @updateReadyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新已就绪'**
+  String get updateReadyTitle;
+
+  /// No description provided for @updateReadySubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新已下载，点击安装'**
+  String get updateReadySubtitle;
+
+  /// No description provided for @updateAppReadyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'AzurPilot 将关闭以安装更新，完成后自动重新打开'**
+  String get updateAppReadyHint;
+
+  /// No description provided for @updateRuntimeReadyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行环境将解压并自动重启服务'**
+  String get updateRuntimeReadyHint;
+
+  /// No description provided for @updateInstallButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'安装更新'**
+  String get updateInstallButton;
+
+  /// No description provided for @updateFailedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新失败'**
+  String get updateFailedTitle;
+
   /// No description provided for @updateLater.
   ///
   /// In zh, this message translates to:

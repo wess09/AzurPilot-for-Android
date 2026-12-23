@@ -1419,6 +1419,29 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get updateDownloadingTitle => 'Downloading update';
+
+  @override
+  String get updateReadyTitle => 'Update ready';
+
+  @override
+  String get updateReadySubtitle => 'Update downloaded, tap to install';
+
+  @override
+  String get updateAppReadyHint =>
+      'AzurPilot will close to install the update and reopen automatically.';
+
+  @override
+  String get updateRuntimeReadyHint =>
+      'The runtime will unpack and restart the service automatically.';
+
+  @override
+  String get updateInstallButton => 'Install update';
+
+  @override
+  String get updateFailedTitle => 'Update failed';
+
+  @override
   String get updateLater => 'Remind me later';
 
   @override

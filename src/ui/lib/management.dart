@@ -14,6 +14,7 @@ import 'host.dart';
 import 'l10n.dart';
 import 'press_buttons.dart';
 import 'runtime_install.dart';
+import 'update_dialog.dart';
 import 'widgets.dart';
 
 /// 管理页：按 FlClash 工具页分组导航到连接、日志、存储、主题、显示、保活、更新与 OCR 子页面。
@@ -1445,7 +1446,34 @@ class _UpdatesSubPage extends StatelessWidget {
                                   AppLocalizations.of(context)
                                       .installAppUpdate('${response['app'] ?? ''}'),
                               confirmLabel:
-                                  AppLocalizations.of(context).updateNow,
+                                  AppLocalizations.of(context).updateInstallButton,
+                              onPrompt: (dialogContext, response) {
+                                final l10n = AppLocalizations.of(dialogContext);
+                                final latest = dataMap(host.state['updates']);
+                                final target =
+                                    '${response['app'] ?? latest['app'] ?? latest['latestApp'] ?? ''}';
+                                return showUpdateReadyDialog(
+                                  dialogContext,
+                                  currentVersion:
+                                      '${latest['currentApp'] ?? ''}',
+                                  targetVersion: target,
+                                  description: l10n.updateAppReadyHint,
+                                );
+                              },
+                              onApply: (dialogContext, response) {
+                                final latest = dataMap(host.state['updates']);
+                                final target =
+                                    '${response['app'] ?? latest['app'] ?? latest['latestApp'] ?? ''}';
+                                return startUpdateWithDialog(
+                                  dialogContext,
+                                  host: host,
+                                  command: 'updateApp',
+                                  currentVersion:
+                                      '${latest['currentApp'] ?? ''}',
+                                  targetVersion: target,
+                                  formatError: localizeUpdateError,
+                                );
+                              },
                             ),
                           ),
                   ),
@@ -1455,7 +1483,17 @@ class _UpdatesSubPage extends StatelessWidget {
                       title: Text(AppLocalizations.of(context).installAppUpdate('${updates['app']}')),
                       onTap: updates['busy'] == true
                           ? null
-                          : () => unawaited(host.command('updateApp')),
+                          : () => unawaited(
+                              startUpdateWithDialog(
+                                context,
+                                host: host,
+                                command: 'updateApp',
+                                currentVersion:
+                                    '${updates['currentApp'] ?? ''}',
+                                targetVersion: '${updates['app'] ?? ''}',
+                                formatError: localizeUpdateError,
+                              ),
+                            ),
                     ),
                   if (updates['needsInstallPermission'] == true)
                     fl.ListItem(

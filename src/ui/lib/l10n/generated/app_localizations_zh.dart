@@ -1350,6 +1350,27 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get updateDownloadingTitle => '正在下载更新';
+
+  @override
+  String get updateReadyTitle => '更新已就绪';
+
+  @override
+  String get updateReadySubtitle => '更新已下载，点击安装';
+
+  @override
+  String get updateAppReadyHint => 'AzurPilot 将关闭以安装更新，完成后自动重新打开';
+
+  @override
+  String get updateRuntimeReadyHint => '运行环境将解压并自动重启服务';
+
+  @override
+  String get updateInstallButton => '安装更新';
+
+  @override
+  String get updateFailedTitle => '更新失败';
+
+  @override
   String get updateLater => '稍后提醒';
 
   @override
@@ -4073,6 +4094,27 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String updateDialogBody(String version) {
     return 'AzurPilot $version 已發布，是否立即更新？';
   }
+
+  @override
+  String get updateDownloadingTitle => '正在下載更新';
+
+  @override
+  String get updateReadyTitle => '更新已就緒';
+
+  @override
+  String get updateReadySubtitle => '更新已下載，點擊安裝';
+
+  @override
+  String get updateAppReadyHint => 'AzurPilot 將關閉以安裝更新，完成後自動重新開啟';
+
+  @override
+  String get updateRuntimeReadyHint => '執行環境將解壓並自動重啟服務';
+
+  @override
+  String get updateInstallButton => '安裝更新';
+
+  @override
+  String get updateFailedTitle => '更新失敗';
 
   @override
   String get updateLater => '稍後提醒';

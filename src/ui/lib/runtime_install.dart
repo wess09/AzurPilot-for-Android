@@ -12,6 +12,7 @@ import 'host.dart';
 import 'l10n.dart';
 import 'management.dart' show MirrorSourceSection;
 import 'press_buttons.dart';
+import 'update_dialog.dart';
 import 'widgets.dart';
 
 final _updateNetworkErrorPattern = RegExp(
@@ -542,7 +543,15 @@ class RuntimeUpdatePanel extends StatelessWidget {
                       ? null
                       : () => unawaited(
                           runtimeUpdateAvailable
-                              ? host.command('updateRuntime')
+                              ? startUpdateWithDialog(
+                                  context,
+                                  host: host,
+                                  command: 'updateRuntime',
+                                  currentVersion: runningHash,
+                                  targetVersion:
+                                      '${updates['runtime'] ?? updates['latestRuntime'] ?? ''}',
+                                  formatError: localizeUpdateError,
+                                )
                               : checkThenPromptDialog(
                                   context,
                                   host: host,
@@ -559,7 +568,35 @@ class RuntimeUpdatePanel extends StatelessWidget {
                                           null,
                                   upToDate: (_) => l10n.upToDate,
                                   prompt: (_) => l10n.runtimeUpdatePrompt,
-                                  confirmLabel: l10n.updateRuntime,
+                                  confirmLabel: l10n.updateInstallButton,
+                                  onPrompt: (dialogContext, response) {
+                                    final latest = dataMap(
+                                      host.state['updates'],
+                                    );
+                                    final target =
+                                        '${response['runtime'] ?? latest['runtime'] ?? latest['latestRuntime'] ?? ''}';
+                                    return showUpdateReadyDialog(
+                                      dialogContext,
+                                      currentVersion: runningHash,
+                                      targetVersion: target,
+                                      description: l10n.updateRuntimeReadyHint,
+                                    );
+                                  },
+                                  onApply: (dialogContext, response) {
+                                    final latest = dataMap(
+                                      host.state['updates'],
+                                    );
+                                    final target =
+                                        '${response['runtime'] ?? latest['runtime'] ?? latest['latestRuntime'] ?? ''}';
+                                    return startUpdateWithDialog(
+                                      dialogContext,
+                                      host: host,
+                                      command: 'updateRuntime',
+                                      currentVersion: runningHash,
+                                      targetVersion: target,
+                                      formatError: localizeUpdateError,
+                                    );
+                                  },
                                 ),
                         ),
                 ),
