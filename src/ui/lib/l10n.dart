@@ -1,6 +1,11 @@
 import 'package:flutter/widgets.dart';
 
+import 'l10n/generated/app_localizations.dart';
 export 'l10n/generated/app_localizations.dart';
+
+extension TransportLabel on AppLocalizations {
+  String? transportLabel(String? value) => value == 'Relay' ? connectionRelay : value;
+}
 
 /// 宿主语言偏好与系统 locale 的解析工具。
 ///

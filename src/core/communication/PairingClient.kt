@@ -169,7 +169,20 @@ class PairingClient(
                 null
             } ?: return null
             val route = ConnectionRoute(selected.localUrl.toHttpUrl().websocketUrl(), "p2p", bypassProxy = true,
-                transport = "EasyTier P2P", release = selected::close)
+                transport = "EasyTier", probeTransport = {
+                    try {
+                        val status = json(selected.localUrl.toHttpUrl().resolve("/route").toString(), transport = probeClient)
+                        when (status.string("path")) {
+                            "direct" -> "P2P"
+                            "relay" -> "Relay"
+                            else -> "EasyTier"
+                        }
+                    } catch (_: IOException) {
+                        "EasyTier"
+                    } catch (_: ApiException) {
+                        "EasyTier"
+                    }
+                }, release = selected::close)
             winner = selected
             return route
         } catch (_: TimeoutCancellationException) {

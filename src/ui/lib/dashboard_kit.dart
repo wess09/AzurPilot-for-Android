@@ -78,13 +78,13 @@ class DashCard extends StatelessWidget {
   const DashCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+    this.padding,
     this.clipBehavior = Clip.none,
     this.onTap,
   });
 
   final Widget child;
-  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry? padding;
   final Clip clipBehavior;
   final VoidCallback? onTap;
 
@@ -92,9 +92,16 @@ class DashCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shape = p.AppShape.all(mobileRadius);
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width >= 840;
+    final compact = !wide && size.width >= 600 && size.width > size.height;
+    final shape = p.AppShape.all(wide || compact ? 32 : mobileRadius);
+    final insets = EdgeInsets.symmetric(
+      horizontal: wide ? 24 : 20,
+      vertical: wide ? 20 : (compact ? 16 : 18),
+    );
     final color = DashColors.of(context).card;
-    final content = Padding(padding: padding, child: child);
+    final content = Padding(padding: padding ?? insets, child: child);
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: color,

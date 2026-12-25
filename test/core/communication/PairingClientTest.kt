@@ -137,6 +137,14 @@ class PairingClientTest {
                 endpoint.resolve().use { route ->
                     assertEquals("ws://127.0.0.1:${peer.port}/api/v1/ws", route.url)
                     assertFalse(closed)
+                    assertEquals("EasyTier", route.transport)
+                    val probe = requireNotNull(route.probeTransport)
+                    for ((path, label) in listOf("relay" to "Relay", "direct" to "P2P", "relay" to "Relay", "unknown" to "EasyTier")) {
+                        f.enqueue(peer, buildJsonObject { put("path", path) })
+                        assertEquals(label, probe())
+                    }
+                    peer.enqueue(MockResponse(code = 404))
+                    assertEquals("EasyTier", probe())
                 }
                 assertTrue(closed)
                 assertEquals(listOf("/api/v1/devices/$device/resolve", "/api/v1/devices/$device/signal",

@@ -10,18 +10,6 @@ import 'host.dart';
 import 'l10n.dart';
 import 'widgets.dart' show formatBytes;
 
-/// Green accent used for the ready-to-install update card (matching FlClash).
-Color _updateSuccessColor(Brightness brightness) =>
-    brightness == Brightness.dark
-    ? const Color(0xFF22C55E)
-    : const Color(0xFF00A646);
-
-/// Solid fill color for the primary green action button.
-Color _updateSuccessButtonColor(Brightness brightness) =>
-    brightness == Brightness.dark
-    ? const Color(0xFF16A34A)
-    : const Color(0xFF00A646);
-
 /// Shortens commit hashes for display inside version pills / dial center.
 String formatUpdateVersionLabel(String? raw, {bool prefixV = false}) {
   final value = (raw ?? '').trim();
@@ -29,18 +17,17 @@ String formatUpdateVersionLabel(String? raw, {bool prefixV = false}) {
   final isHexHash =
       value.length >= 12 && RegExp(r'^[0-9a-fA-F]+$').hasMatch(value);
   final display = isHexHash ? value.substring(0, 7) : value;
-  if (prefixV && !isHexHash && !display.startsWith('v') && !display.startsWith('V')) {
+  if (prefixV &&
+      !isHexHash &&
+      !display.startsWith('v') &&
+      !display.startsWith('V')) {
     return 'v$display';
   }
   return display;
 }
 
 /// Visual stage for [UpdateDialogCard].
-enum UpdateDialogStage {
-  downloading,
-  ready,
-  error,
-}
+enum UpdateDialogStage { downloading, ready, error }
 
 /// FlClash-style radial 60-tick circular progress ring with centered percentage
 /// and version label.
@@ -270,8 +257,10 @@ class UpdateDialogCard extends StatelessWidget {
     this.onAction,
     this.onClose,
     this.centerLabel,
+    this.onKeepDownloading,
   });
 
+  final VoidCallback? onKeepDownloading;
   final UpdateDialogStage stage;
   final String title;
   final String subtitle;
@@ -293,16 +282,12 @@ class UpdateDialogCard extends StatelessWidget {
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
-    final cardColor = isDark
-        ? cs.surfaceContainerLow
-        : const Color(0xFFFCFAF8);
-    final successColor = _updateSuccessColor(theme.brightness);
-    final successButtonColor = _updateSuccessButtonColor(theme.brightness);
+    final cardColor = p.SurfaceLevel.card.colorOf(cs);
     final primaryAccent = accentColor ?? cs.primary;
 
     final bannerAccent = switch (stage) {
       UpdateDialogStage.downloading => primaryAccent,
-      UpdateDialogStage.ready => successColor,
+      UpdateDialogStage.ready => cs.primary,
       UpdateDialogStage.error => cs.error,
     };
     final bannerColor = Color.alphaBlend(
@@ -312,165 +297,180 @@ class UpdateDialogCard extends StatelessWidget {
 
     final isReady = stage == UpdateDialogStage.ready;
     final buttonBg = isReady
-        ? successButtonColor
+        ? cs.primary
         : Color.alphaBlend(
             cs.onSurface.withValues(alpha: isDark ? 0.10 : 0.055),
             cardColor,
           );
-    final buttonFg = isReady ? Colors.white : cs.onSurface;
+    final buttonFg = isReady ? cs.onPrimary : cs.onSurface;
     final desc = description?.trim() ?? '';
 
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: DefaultTextStyle.merge(
-          style: const TextStyle(decoration: TextDecoration.none),
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-            decoration: BoxDecoration(
-              color: cardColor,
-              borderRadius: BorderRadius.circular(32),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.06),
-                  blurRadius: 32,
-                  offset: const Offset(0, 10),
-                ),
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.04),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-              // Top tinted hero banner
-              Container(
-                height: 184,
-                decoration: BoxDecoration(
-                  color: bannerColor,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    if (onClose != null && stage != UpdateDialogStage.downloading)
-                      Positioned(
-                        top: 10,
-                        right: 10,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: onClose,
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: cs.onSurface.withValues(alpha: 0.0),
-                            ),
-                            child: Icon(
-                              Icons.close_rounded,
-                              size: 20,
-                              color: cs.onSurface.withValues(alpha: 0.68),
+        constraints: const BoxConstraints(maxWidth: 384),
+        child: SingleChildScrollView(
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(decoration: TextDecoration.none),
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              decoration: BoxDecoration(
+                color: cardColor,
+                borderRadius: BorderRadius.circular(32),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.06),
+                    blurRadius: 32,
+                    offset: const Offset(0, 10),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.04),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Top tinted hero banner
+                  Container(
+                    height: 184,
+                    decoration: BoxDecoration(
+                      color: bannerColor,
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        if (onClose != null &&
+                            stage != UpdateDialogStage.downloading)
+                          Positioned(
+                            top: 10,
+                            right: 10,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: onClose,
+                              child: Container(
+                                width: 32,
+                                height: 32,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: cs.onSurface.withValues(alpha: 0.0),
+                                ),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 20,
+                                  color: cs.onSurface.withValues(alpha: 0.68),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                    switch (stage) {
-                      UpdateDialogStage.downloading => UpdateDialProgress(
-                        progress: progress,
-                        color: primaryAccent,
-                        versionLabel: targetVersion,
-                        centerLabel: centerLabel,
-                      ),
-                      UpdateDialogStage.ready => _ReadyBannerContent(
-                        successColor: successColor,
-                        currentVersion: currentVersion,
-                        targetVersion: targetVersion,
-                        isDark: isDark,
-                        surfaceColor: isDark
-                            ? cs.surfaceContainerHighest
-                            : Colors.white,
-                        onSurfaceVariant: cs.onSurfaceVariant,
-                      ),
-                      UpdateDialogStage.error => Container(
-                        width: 68,
-                        height: 68,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: cs.error,
-                        ),
-                        child: const Icon(
-                          Icons.priority_high_rounded,
-                          size: 36,
-                          color: Colors.white,
-                        ),
-                      ),
-                    },
-                  ],
-                ),
-              ),
-              // Text content block
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 16, 8, 18),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        height: 1.25,
-                        letterSpacing: -0.2,
-                        color: cs.onSurface,
-                      ),
+                        switch (stage) {
+                          UpdateDialogStage.downloading => UpdateDialProgress(
+                            progress: progress,
+                            color: primaryAccent,
+                            versionLabel: targetVersion,
+                            centerLabel: centerLabel,
+                          ),
+                          UpdateDialogStage.ready => _ReadyBannerContent(
+                            successColor: cs.primary,
+                            currentVersion: currentVersion,
+                            targetVersion: targetVersion,
+                            iconColor: cs.onPrimary,
+                            surfaceColor: isDark
+                                ? cs.surfaceContainerHighest
+                                : Colors.white,
+                            onSurfaceVariant: cs.onSurfaceVariant,
+                          ),
+                          UpdateDialogStage.error => Container(
+                            width: 68,
+                            height: 68,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: cs.error,
+                            ),
+                            child: const Icon(
+                              Icons.priority_high_rounded,
+                              size: 36,
+                              color: Colors.white,
+                            ),
+                          ),
+                        },
+                      ],
                     ),
-                    if (subtitle.trim().isNotEmpty) ...[
-                      const SizedBox(height: 5),
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w400,
-                          height: 1.4,
-                          color: cs.onSurfaceVariant,
+                  ),
+                  // Text content block
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 16, 8, 18),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                            letterSpacing: -0.2,
+                            color: cs.onSurface,
+                          ),
                         ),
-                      ),
-                    ],
-                    if (desc.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        desc,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w400,
-                          height: 1.4,
-                          color: cs.onSurfaceVariant.withValues(alpha: 0.90),
-                        ),
-                      ),
-                    ],
+                        if (subtitle.trim().isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          Text(
+                            subtitle,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w400,
+                              height: 1.4,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        if (desc.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            desc,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w400,
+                              height: 1.4,
+                              color: cs.onSurfaceVariant.withValues(
+                                alpha: 0.90,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (onKeepDownloading != null) ...[
+                    _UpdatePillButton(
+                      label: AppLocalizations.of(context).keepDownloading,
+                      backgroundColor: cs.primary,
+                      foregroundColor: cs.onPrimary,
+                      onPressed: onKeepDownloading,
+                    ),
+                    const SizedBox(height: 8),
                   ],
-                ),
+                  _UpdatePillButton(
+                    label: actionLabel,
+                    backgroundColor: buttonBg,
+                    foregroundColor: onKeepDownloading == null
+                        ? buttonFg
+                        : cs.error,
+                    onPressed: onAction,
+                  ),
+                ],
               ),
-              // Bottom full-width stadium pill button
-              _UpdatePillButton(
-                label: actionLabel,
-                backgroundColor: buttonBg,
-                foregroundColor: buttonFg,
-                onPressed: onAction,
-              ),
-            ],
+            ),
           ),
-        ),
         ),
       ),
     );
@@ -482,7 +482,7 @@ class _ReadyBannerContent extends StatelessWidget {
     required this.successColor,
     required this.currentVersion,
     required this.targetVersion,
-    required this.isDark,
+    required this.iconColor,
     required this.surfaceColor,
     required this.onSurfaceVariant,
   });
@@ -490,7 +490,7 @@ class _ReadyBannerContent extends StatelessWidget {
   final Color successColor;
   final String? currentVersion;
   final String? targetVersion;
-  final bool isDark;
+  final Color iconColor;
   final Color surfaceColor;
   final Color onSurfaceVariant;
 
@@ -508,10 +508,10 @@ class _ReadyBannerContent extends StatelessWidget {
             shape: BoxShape.circle,
             color: successColor,
           ),
-          child: const Icon(
-            Icons.check_rounded,
+          child: Icon(
+            Icons.system_update_alt_rounded,
             size: 38,
-            color: Colors.white,
+            color: iconColor,
           ),
         ),
         if (from.isNotEmpty || to.isNotEmpty) ...[
@@ -689,8 +689,7 @@ Future<void> startUpdateWithDialog(
   required String command,
   String? targetVersion,
   String? currentVersion,
-  required String Function(AppLocalizations l10n, String rawError)
-  formatError,
+  required String Function(AppLocalizations l10n, String rawError) formatError,
 }) async {
   final navigator = Navigator.of(context, rootNavigator: true);
   final l10n = AppLocalizations.of(context);
@@ -755,6 +754,33 @@ class _LiveUpdateProgressDialog extends StatefulWidget {
 class _LiveUpdateProgressDialogState extends State<_LiveUpdateProgressDialog> {
   String? _error;
   bool _finished = false;
+  bool _confirmStop = false;
+  bool _stopping = false;
+
+  Future<void> _requestStop() async {
+    if (_stopping || _finished) return;
+    if (!_confirmStop) {
+      setState(() => _confirmStop = true);
+      return;
+    }
+    setState(() => _stopping = true);
+    try {
+      await widget.host.call('cancelUpdateDownload');
+    } catch (error) {
+      if (mounted && !_finished) {
+        p.BannerHost.maybeOf(context)?.show(
+          widget.formatError(widget.l10n, '$error'),
+          level: p.BannerLevel.error,
+        );
+      }
+    } finally {
+      if (mounted)
+        setState(() {
+          _confirmStop = false;
+          _stopping = false;
+        });
+    }
+  }
 
   @override
   void initState() {
@@ -774,8 +800,8 @@ class _LiveUpdateProgressDialogState extends State<_LiveUpdateProgressDialog> {
       });
       return;
     }
-    final stateError =
-        '${dataMap(widget.host.state['updates'])['error'] ?? ''}'.trim();
+    final stateError = '${dataMap(widget.host.state['updates'])['error'] ?? ''}'
+        .trim();
     if (stateError.isNotEmpty) {
       setState(() {
         _error = widget.formatError(widget.l10n, stateError);
@@ -815,12 +841,12 @@ class _LiveUpdateProgressDialogState extends State<_LiveUpdateProgressDialog> {
             '${widget.host.state['installation'] ?? ''}' == 'Extracting';
         final installing = phase == 'installing';
 
-        final extractDone =
-            dataNumber(widget.host.state['extractionBytes']).toDouble();
-        final extractTotal =
-            dataNumber(widget.host.state['extractionTotal']).toDouble();
-        final entries =
-            dataNumber(widget.host.state['extractionEntries']).toInt();
+        final extractDone = dataNumber(widget.host.state['extractionBytes'])
+            .toDouble();
+        final extractTotal = dataNumber(widget.host.state['extractionTotal'])
+            .toDouble();
+        final entries = dataNumber(widget.host.state['extractionEntries'])
+            .toInt();
 
         final double? progress = downloading
             ? (totalKnown ? (downloaded / total).clamp(0.0, 1.0) : null)
@@ -848,7 +874,7 @@ class _LiveUpdateProgressDialogState extends State<_LiveUpdateProgressDialog> {
                 : '',
           (_, true, _) =>
             entries > 0 ? l10n.runtimeInstallEntries(entries) : '',
-          (_, _, true) => l10n.updateReadySubtitle,
+          (_, _, true) => l10n.updateAppReadyHint,
           _ => '',
         };
 
@@ -858,14 +884,26 @@ class _LiveUpdateProgressDialogState extends State<_LiveUpdateProgressDialog> {
           prefixV: true,
         );
 
+        final asking = downloading && _confirmStop;
         return UpdateDialogCard(
           stage: UpdateDialogStage.downloading,
-          title: title,
-          subtitle: subtitle,
+          title: asking ? l10n.stopDownloadTitle : title,
+          subtitle: asking ? l10n.stopDownloadHint : subtitle,
           progress: progress,
           targetVersion: versionLabel,
-          actionLabel: l10n.cancel,
-          onAction: widget.onDismiss,
+          actionLabel: !downloading
+              ? l10n.hideProgress
+              : asking
+              ? l10n.stopDownload
+              : l10n.cancel,
+          onKeepDownloading: asking && !_stopping
+              ? () => setState(() => _confirmStop = false)
+              : null,
+          onAction: !downloading
+              ? widget.onDismiss
+              : _stopping
+              ? null
+              : _requestStop,
         );
       },
     );

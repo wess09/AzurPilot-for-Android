@@ -494,6 +494,44 @@ void main() {
     expect(commands, contains('updateRuntime'));
   });
 
+  testWidgets('stopping an update requires confirmation and waits for the host', (tester) async {
+    final host = TestHost();
+    final transfer = Completer<String>();
+    final calls = <String>[];
+    host.update({...baseState(), 'updates': {'busy': true, 'phase': 'downloading'}});
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      calls.add(call.method);
+      return call.method == 'updateApp' ? transfer.future : 'true';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(Host.channel, null));
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+    unawaited(startUpdateWithDialog(
+      tester.element(find.text('管理').last),
+      host: host,
+      command: 'updateApp',
+      formatError: (_, error) => error,
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label).last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    await tap('取消');
+    await tap('继续下载');
+    expect(calls, isNot(contains('cancelUpdateDownload')));
+    await tap('取消');
+    await tap('停止下载');
+    expect(calls.where((name) => name == 'cancelUpdateDownload'), hasLength(1));
+    expect(find.byType(UpdateDialogCard), findsOneWidget);
+    transfer.complete('null');
+    await tester.pumpAndSettle();
+    expect(find.byType(UpdateDialogCard), findsNothing);
+  });
+
   testWidgets('runtime page checks and applies source hot updates', (tester) async {
     await tester.binding.setSurfaceSize(const Size(900, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));

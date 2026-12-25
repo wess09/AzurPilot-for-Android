@@ -8,6 +8,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -20,30 +21,51 @@ class ArtifactDownloader(private val directory: File, private val client: OkHttp
     private val _progress = MutableStateFlow(Progress())
     val progress = _progress.asStateFlow()
 
+    // The same instance serves both APK and runtime transfers, serialized by Core.
+    private val active = java.util.concurrent.atomic.AtomicReference<Call?>()
+
+    fun cancelDownload(): Boolean {
+        val call = active.getAndSet(null) ?: return false
+        call.cancel()
+        return true
+    }
+
     suspend fun download(
         url: String,
         expectedHash: String,
         expectedSize: Long? = null,
-    ): File = withContext(Dispatchers.IO) {
+        onStarted: () -> Unit = {},
+    ): File? = withContext(Dispatchers.IO) {
         require(expectedHash.matches(Regex("[a-fA-F0-9]{64}")))
         val request = Request.Builder().url(url).build()
         require(request.url.isHttps) { "下载地址必须使用 HTTPS" }
         directory.mkdirs()
         val temporary = File(directory, expectedHash.lowercase() + ".partial")
         val target = target(request, expectedHash)
+        val call = client.newCall(request)
+        check(active.compareAndSet(null, call))
         try {
-            singleDownload(request, temporary, expectedSize, expectedHash)
+            onStarted()
+            try {
+                singleDownload(call, temporary, expectedSize, expectedHash)
+            } catch (failure: java.io.IOException) {
+                if (active.get() !== call) return@withContext null
+                throw failure
+            }
+            // Only one side can win the race between cancellation and installation.
+            if (!active.compareAndSet(call, null)) return@withContext null
             java.nio.file.Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             target
         } finally {
+            active.compareAndSet(call, null)
             temporary.delete()
         }
     }
 
     /** 单连接流式下载，边下边算摘要。 */
-    private suspend fun singleDownload(request: Request, temporary: File, expectedSize: Long?, expectedHash: String) {
+    private suspend fun singleDownload(call: Call, temporary: File, expectedSize: Long?, expectedHash: String) {
         _progress.value = Progress(0, expectedSize)
-        client.newCall(request).execute().use { response ->
+        call.execute().use { response ->
             if (!response.isSuccessful) error("下载失败：HTTP ${response.code}")
             val total = expectedSize ?: response.body.contentLength().takeIf { it >= 0 }
             val digest = MessageDigest.getInstance("SHA-256")

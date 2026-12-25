@@ -4,6 +4,9 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.security.MessageDigest
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import mockwebserver3.MockResponse
@@ -61,14 +64,31 @@ class ReleaseDeliveryTest {
         try {
             val bytes = image()
             server.enqueue(MockResponse.Builder().body(manifest(server.url("/").toString().trimEnd('/'), bytes).toString()).build())
+            val request = okhttp3.Request.Builder().url(server.url("/latest.json")).build()
+            val catalog = client.newCall(request).execute().use {
+                ReleaseCatalog.parse(Json.parseToJsonElement(it.body.string()).jsonObject, "x86_64", ReleaseSource.GITHUB)
+            }
+            val artifact = catalog.runtime
+            assertEquals("/latest.json", server.takeRequest().url.encodedPath)
+            val downloader = ArtifactDownloader(home.resolve("downloads"), client)
+            assertFalse(downloader.cancelDownload())
+            server.enqueue(MockResponse.Builder().body(Buffer().write(bytes))
+                .bodyDelay(20, java.util.concurrent.TimeUnit.SECONDS).build())
+            val transfer = async { downloader.download(artifact.url, artifact.sha256, artifact.size) }
+            withTimeout(5000) {
+                while (home.resolve("downloads").listFiles().orEmpty().none { it.extension == "partial" }) delay(10)
+                assertTrue(downloader.cancelDownload())
+                assertNull(transfer.await())
+            }
+            assertEquals("/x86.tar.xz", server.takeRequest().url.encodedPath)
+            assertTrue(home.resolve("downloads").listFiles().orEmpty().isEmpty())
             server.enqueue(MockResponse.Builder().body(Buffer().write(bytes)).build())
-            val artifact = ReleaseClient(client) { server.url("/latest.json").toString() }.read(ReleaseSource.GITHUB, "x86_64").runtime
-            val downloaded = ArtifactDownloader(home.resolve("downloads"), client).download(artifact.url, artifact.sha256, artifact.size)
+            val downloaded = assertNotNull(downloader.download(artifact.url, artifact.sha256, artifact.size))
+            assertFalse(downloader.cancelDownload())
             val installer = RuntimeInstaller(home.resolve("runtime"))
             installer.install(artifact.version) { downloaded.inputStream() }
             assertTrue(installer.installed)
             assertEquals("x86-runtime", installer.current.resolve(".host-installation").readText())
-            assertEquals("/latest.json", server.takeRequest().url.encodedPath)
             assertEquals("/x86.tar.xz", server.takeRequest().url.encodedPath)
             val user = home.resolve("azurpilot/config/user.json").apply { parentFile.mkdirs(); writeText("keep") }
             server.enqueue(MockResponse.Builder().body(Buffer().write(ByteArray(bytes.size) { 5 })).build())

@@ -530,17 +530,22 @@ class _OverviewState extends State<Overview> {
                                 shape: MaterialShapes.clover4Leaf,
                                 color: colors.tone,
                                 size: 46,
-                                child: Text(
-                                  !remote ? 'AP' : switch (host.transport) {
-                                    'EasyTier P2P' => 'P2P',
-                                    'Cloudflare Tunnel' => 'CF',
-                                    'IPv4' => 'IPv4',
-                                    'IPv6' => 'IPv6',
-                                    _ => '…',
-                                  },
-                                  style: p.AppTextStyle.caption1.of(
-                                    context,
-                                    emphasized: true,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    !remote ? 'AP' : switch (host.transport) {
+                                      'P2P' => 'P2P',
+                                      'Relay' => l10n.connectionRelay,
+                                      'EasyTier' => 'EasyTier',
+                                      'Cloudflare Tunnel' => 'CF',
+                                      'IPv4' => 'IPv4',
+                                      'IPv6' => 'IPv6',
+                                      _ => '…',
+                                    },
+                                    style: p.AppTextStyle.caption1.of(
+                                      context,
+                                      emphasized: true,
+                                    ),
                                   ),
                                 ),
                               ),

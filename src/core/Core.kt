@@ -148,7 +148,7 @@ class Core(
                     notice = failure.message
                 }
                 refreshedConnection = state
-                publish()
+                state.currentTransport.collect { publish() }
             }
         } }
         scope.launch { communication.events.collect { event ->
@@ -731,6 +731,7 @@ class Core(
                 }
             }
             "updateRuntime" -> operationMutex.withLock { requireLocal(); updates.updateRuntime(serviceEnvironment()) }
+            "cancelUpdateDownload" -> return JsonPrimitive(updates.cancelDownload())
             "updateApp" -> operationMutex.withLock { updates.updateApp() }
             "installPermission" -> updates.openInstallPermissionSettings()
             "hotUpdateStatus", "hotUpdateApply" -> return operationMutex.withLock {
@@ -1099,6 +1100,10 @@ class Core(
     private suspend fun subscribeInstance() = communication.subscribe(Subscription(instance,
         if (instance == null) setOf("instances") else setOf("instances", "overview", "logs")))
 
+    fun refreshOverlayPermission() {
+        publish()
+    }
+
     private fun publish() {
         publishRequests.tryEmit(Unit)
     }
@@ -1140,7 +1145,7 @@ class Core(
                 put("connectionError", it.message); put("connectionErrorCode", it.code)
             }
             if (!config.local && connection is ConnectionState.Connected) {
-                connection.transport?.let { put("transport", it) }
+                connection.currentTransport.value?.let { put("transport", it) }
             }
             put("connection", when (connection) {
                 is ConnectionState.Connected -> "connected"; is ConnectionState.Connecting -> "connecting"

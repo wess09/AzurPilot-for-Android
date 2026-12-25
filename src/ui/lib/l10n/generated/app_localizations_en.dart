@@ -717,8 +717,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get localDevice => 'Local device';
 
   @override
+  String get connectionRelay => 'Relay';
+
+  @override
   String get connectionsHint =>
-      'After QR pairing, direct connection is tried first, then P2P and Cloudflare.';
+      'After QR pairing, direct connection is tried first, then EasyTier and Cloudflare.';
 
   @override
   String get scanPairQr => 'Scan pairing QR code';
@@ -1422,21 +1425,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateDownloadingTitle => 'Downloading update';
 
   @override
-  String get updateReadyTitle => 'Update ready';
+  String get updateReadyTitle => 'Update available';
 
   @override
-  String get updateReadySubtitle => 'Update downloaded, tap to install';
+  String get updateReadySubtitle => 'Installation starts after download';
 
   @override
   String get updateAppReadyHint =>
-      'AzurPilot will close to install the update and reopen automatically.';
+      'Follow the system prompts to install the app.';
 
   @override
   String get updateRuntimeReadyHint =>
       'The runtime will unpack and restart the service automatically.';
 
   @override
-  String get updateInstallButton => 'Install update';
+  String get updateInstallButton => 'Download and install';
+
+  @override
+  String get stopDownloadTitle => 'Stop downloading?';
+
+  @override
+  String get stopDownloadHint => 'The partial download will be deleted.';
+
+  @override
+  String get keepDownloading => 'Keep downloading';
+
+  @override
+  String get stopDownload => 'Stop download';
+
+  @override
+  String get hideProgress => 'Hide progress';
 
   @override
   String get updateFailedTitle => 'Update failed';
@@ -2839,4 +2857,66 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get enterFraction => 'Enter a number between 0 and 1';
+
+  @override
+  String get floatingWindowSection => 'Floating Window';
+
+  @override
+  String get floatingBallTitle => 'Floating ball';
+
+  @override
+  String get floatingBallDesc =>
+      'Show a draggable floating ball for quick controls and live logs';
+
+  @override
+  String get borderOverlayTitle => 'Running border indicator';
+
+  @override
+  String get borderOverlayDesc =>
+      'Show an animated edge glow while automation is running';
+
+  @override
+  String get overlayPermissionRequired =>
+      'Please grant overlay permission first';
+
+  @override
+  String get overlayStatusRunning => 'Scheduler running';
+
+  @override
+  String get overlayStatusReady => 'Scheduler ready';
+
+  @override
+  String get overlayStatusBusy => 'Working…';
+
+  @override
+  String get overlayStatusDisconnected => 'Disconnected';
+
+  @override
+  String overlayCurrentTask(Object task) {
+    return 'Task · $task';
+  }
+
+  @override
+  String get overlayStartRunner => 'Start automation';
+
+  @override
+  String get overlayStopRunner => 'Stop automation';
+
+  @override
+  String get overlayScreensaver => 'Screensaver';
+
+  @override
+  String get overlayLockPosition => 'Lock';
+
+  @override
+  String get overlayUnlockPosition => 'Unlock';
+
+  @override
+  String get overlayBackToApp => 'Open app';
+
+  @override
+  String get overlayLiveLogs => 'Live logs';
+
+  @override
+  String get overlayNoLogs => 'No live logs yet';
 }

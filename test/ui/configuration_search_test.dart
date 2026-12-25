@@ -372,9 +372,9 @@ void main() {
   }
 
   testWidgets(
-    'Workspace tab transitions and showLeftRail flip with active AppBar search emit zero assertions',
+    'Workspace keeps navigation stable when leaving active search',
     (tester) async {
-      // Width 600 triggers showLeftRail=false on Config(1) and showLeftRail=true on Device(3).
+      // Portrait devices should keep the dock on every tab.
       for (final size in const [Size(390, 844), Size(600, 900), Size(1024, 900)]) {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
@@ -392,11 +392,12 @@ void main() {
         await tester.enterText(find.byType(p.SearchField), 'Research');
         await tester.pump();
 
-        // Switch immediately to Device (flips showLeftRail at 600px) mid-frame.
+        // Switch to Device mid-frame.
         await tapTab(tester, '设备');
         await tester.pump(const Duration(milliseconds: 80));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'Config -> Device ($size)');
+        expect(find.byType(p.NavigationSidebar), size.width >= 840 ? findsOneWidget : findsNothing);
 
         // Switch through Stats and back to Config, re-open search, then jump to Overview.
         await tapTab(tester, '统计');

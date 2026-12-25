@@ -96,10 +96,19 @@ class WebSocketClient(
                             }
                         }
                         if (!current(session)) break
-                        _state.value = ConnectionState.Connected(endpoint.id, selected.transport)
+                        val connected = ConnectionState.Connected(endpoint.id, selected.transport)
+                        _state.value = connected
                         attempt = 0
                         // AP 在业务请求时检查配对是否撤销，WebSocket 控制帧不能代替此检查。
                         coroutineScope {
+                            selected.probeTransport?.let { probe ->
+                                launch {
+                                    while (isActive) {
+                                        connected.currentTransport.value = probe()
+                                        delay(2_000)
+                                    }
+                                }
+                            }
                             val heartbeat = launch {
                                 while (isActive) {
                                     delay(heartbeatIntervalMs)

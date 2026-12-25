@@ -81,6 +81,13 @@ class UpdateManager(
     val state = _state.asStateFlow()
     val downloadProgress = downloader.progress
 
+    fun cancelDownload() = downloader.cancelDownload()
+
+    private suspend fun download(target: Artifact): File? =
+        downloader.download(target.url, target.sha256, target.size) {
+            _state.value = state.value.copy(phase = UpdateState.PHASE_DOWNLOADING)
+        }
+
     private fun preferredAbi(): String =
         Build.SUPPORTED_ABIS.firstOrNull { it == "arm64-v8a" || it == "x86_64" } ?: Build.SUPPORTED_ABIS.first()
 
@@ -94,7 +101,6 @@ class UpdateManager(
 
     /** 界面中的检查结果只用于展示，每次下载都重新获取所选源的整包信息。 */
     private suspend fun downloadTarget(resource: MirrorChyanResource, abi: String): Artifact {
-        _state.value = _state.value.copy(phase = UpdateState.PHASE_DOWNLOADING)
         val config = preferences.state.value
         return resolveDownload(resource, config, mirrorChyan) { readCatalog(config, abi) }
     }
@@ -159,7 +165,7 @@ class UpdateManager(
             (reinstall && RuntimeVersion.parse(installed) == next)) {
             "当前下载源暂未提供更新的运行环境"
         }
-        val archive = downloader.download(target.url, target.sha256, target.size)
+        val archive = download(target) ?: return@transaction
         _state.value = _state.value.copy(phase = UpdateState.PHASE_UNPACKING)
         try {
             runtime.update(target.version, archive, serviceEnvironment)
@@ -177,7 +183,7 @@ class UpdateManager(
         val abi = preferredAbi()
         val target = downloadTarget(MirrorChyanResource.updateApk(abi), abi)
         notifier.cancel()
-        val archive = downloader.download(target.url, target.sha256, target.size)
+        val archive = download(target) ?: return@transaction
         _state.value = _state.value.copy(phase = UpdateState.PHASE_INSTALLING)
         withContext(Dispatchers.IO) {
             val packageInfo = requireNotNull(

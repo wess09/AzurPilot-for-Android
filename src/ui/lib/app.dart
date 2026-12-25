@@ -586,8 +586,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
     final width = MediaQuery.sizeOf(context).width;
     final size = MediaQuery.sizeOf(context);
-    final sidebar = width >= 840 || (size.width > size.height && width >= 600);
-    final showLeftRail = sidebar || (selected == 3 && width >= 420);
+    final showLeftRail = width >= 840 || (size.width > size.height && width >= 600);
     final workspace = KeyedSubtree(key: const ValueKey('active-page'), child: page);
     final cs = p.Theme.of(context).colorScheme;
     return p.Surface(

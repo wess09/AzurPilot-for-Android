@@ -141,7 +141,7 @@ class _ManagementState extends State<Management> {
         ? l10n.localDevice
         : '${host.state['name'] ?? l10n.localDevice}';
     final connLabel = host.connected
-        ? '$connName · ${host.transport ?? l10n.overviewConnected}'
+        ? '$connName · ${l10n.transportLabel(host.transport) ?? l10n.overviewConnected}'
         : '$connName · ${_connectionLabel(l10n, '${host.state['connection'] ?? 'disconnected'}')}';
 
     Widget buildConnectionsSection({String? title}) => p.generateSection(
@@ -351,7 +351,7 @@ class _ConnectionsSubPage extends StatelessWidget {
                         : '${host.state['name'] ?? AppLocalizations.of(context).localDevice}',
                   ),
                   subtitle: Text(
-                    host.transport ?? _connectionLabel(
+                    AppLocalizations.of(context).transportLabel(host.transport) ?? _connectionLabel(
                       AppLocalizations.of(context),
                       '${host.state['connection'] ?? 'disconnected'}',
                     ),
@@ -1242,6 +1242,60 @@ class _ExtrasSubPageState extends State<_ExtrasSubPage> {
                   .pageListPadding(innerContext)
                   .add(const EdgeInsets.only(top: 18)),
               children: [
+                p.generateSection(
+                  title: l10n.floatingWindowSection,
+                  items: [
+                    fl.ListItem.toggle(
+                      title: Text(l10n.floatingBallTitle),
+                      subtitle: Text(l10n.floatingBallDesc),
+                      value: host.state['floatingBallEnabled'] == true,
+                      onChanged: (v) {
+                        unawaited(
+                          host.command('setUiPrefs', {
+                            'floatingBallEnabled': v,
+                          }),
+                        );
+                        if (v && host.state['canDrawOverlays'] != true) {
+                          p.BannerHost.maybeOf(context)?.show(
+                            l10n.overlayPermissionRequired,
+                            level: p.BannerLevel.info,
+                          );
+                          unawaited(host.openOverlaySettings());
+                        }
+                      },
+                    ),
+                    fl.ListItem.toggle(
+                      title: Text(l10n.borderOverlayTitle),
+                      subtitle: Text(l10n.borderOverlayDesc),
+                      value: host.state['borderOverlayEnabled'] == true,
+                      onChanged: (v) {
+                        unawaited(
+                          host.command('setUiPrefs', {
+                            'borderOverlayEnabled': v,
+                          }),
+                        );
+                        if (v && host.state['canDrawOverlays'] != true) {
+                          p.BannerHost.maybeOf(context)?.show(
+                            l10n.overlayPermissionRequired,
+                            level: p.BannerLevel.info,
+                          );
+                          unawaited(host.openOverlaySettings());
+                        }
+                      },
+                    ),
+                    fl.ListItem(
+                      leading: const Icon(Icons.layers_outlined, size: 20),
+                      title: Text(l10n.overlayPermission),
+                      trailing: Text(
+                        host.state['canDrawOverlays'] == true
+                            ? l10n.oobeGranted
+                            : l10n.oobePending,
+                      ),
+                      onTap: host.openOverlaySettings,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
                 p.generateSection(
                   title: l10n.screensaverWidgetsSection,
                   items: [

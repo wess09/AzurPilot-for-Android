@@ -47,7 +47,7 @@ class EasyTierDeviceTest {
             withTimeout(160000L + duration * 1000L) {
                 socket.connect(endpoint)
                 val result = socket.state.first { it !is ConnectionState.Connecting }
-                assertEquals(ConnectionState.Connected("test", "EasyTier P2P"), result)
+                assertEquals(ConnectionState.Connected("test", "EasyTier"), result)
                 repeat(3 + duration) { i ->
                     if (i >= 3) delay(1000)
                     assertEquals("true", socket.request("system.ping").jsonObject["pong"]?.jsonPrimitive?.content)

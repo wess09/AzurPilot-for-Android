@@ -208,6 +208,10 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
     }
+    override fun onResume() {
+        super.onResume()
+        core.refreshOverlayPermission()
+    }
     override fun onStop() {
         endPlay()
         if (!core.appLock.isAuthenticating) core.appLock.lock()

@@ -694,7 +694,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get localDevice => 'ローカル端末';
 
   @override
-  String get connectionsHint => 'QR ペアリング後は直接接続を優先し、P2P と Cloudflare を順に試します。';
+  String get connectionRelay => '中継';
+
+  @override
+  String get connectionsHint =>
+      'QR ペアリング後は直接接続を優先し、EasyTier と Cloudflare を順に試します。';
 
   @override
   String get scanPairQr => 'ペアリング QR をスキャン';
@@ -1368,19 +1372,34 @@ class AppLocalizationsJa extends AppLocalizations {
   String get updateDownloadingTitle => '更新をダウンロード中';
 
   @override
-  String get updateReadyTitle => '更新の準備完了';
+  String get updateReadyTitle => '新しいバージョンがあります';
 
   @override
-  String get updateReadySubtitle => '更新がダウンロードされました。タップしてインストール';
+  String get updateReadySubtitle => 'ダウンロード後にインストールを開始します';
 
   @override
-  String get updateAppReadyHint => 'AzurPilot は更新をインストールするために閉じ、完了後に自動で再起動します。';
+  String get updateAppReadyHint => 'システムの案内に従ってインストールしてください。';
 
   @override
   String get updateRuntimeReadyHint => 'Runtime を展開してサービスを自動で再起動します。';
 
   @override
-  String get updateInstallButton => '更新をインストール';
+  String get updateInstallButton => 'ダウンロードしてインストール';
+
+  @override
+  String get stopDownloadTitle => 'ダウンロードを停止しますか？';
+
+  @override
+  String get stopDownloadHint => 'ダウンロード済みの部分は削除されます。';
+
+  @override
+  String get keepDownloading => 'ダウンロードを続ける';
+
+  @override
+  String get stopDownload => '停止する';
+
+  @override
+  String get hideProgress => '進捗を隠す';
 
   @override
   String get updateFailedTitle => '更新に失敗しました';
@@ -2766,4 +2785,63 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get enterFraction => '0 から 1 までの数値を入力してください';
+
+  @override
+  String get floatingWindowSection => 'フローティングウィンドウ';
+
+  @override
+  String get floatingBallTitle => 'フローティングボール';
+
+  @override
+  String get floatingBallDesc => 'ドラッグ可能なボールを表示し、タップで操作パネルとログを開きます';
+
+  @override
+  String get borderOverlayTitle => '稼働フレーム表示';
+
+  @override
+  String get borderOverlayDesc => '自動化稼働中に画面端へアニメーション枠を表示します';
+
+  @override
+  String get overlayPermissionRequired => '先に他のアプリの上に重ねて表示する権限を許可してください';
+
+  @override
+  String get overlayStatusRunning => 'スケジューラ稼働中';
+
+  @override
+  String get overlayStatusReady => 'スケジューラ待機中';
+
+  @override
+  String get overlayStatusBusy => '処理中…';
+
+  @override
+  String get overlayStatusDisconnected => '未接続';
+
+  @override
+  String overlayCurrentTask(Object task) {
+    return '実行中 · $task';
+  }
+
+  @override
+  String get overlayStartRunner => '自動化を開始';
+
+  @override
+  String get overlayStopRunner => '自動化を停止';
+
+  @override
+  String get overlayScreensaver => '省電力画面';
+
+  @override
+  String get overlayLockPosition => '位置を固定';
+
+  @override
+  String get overlayUnlockPosition => '固定を解除';
+
+  @override
+  String get overlayBackToApp => 'アプリへ戻る';
+
+  @override
+  String get overlayLiveLogs => 'ライブログ';
+
+  @override
+  String get overlayNoLogs => 'ライブログはまだありません';
 }

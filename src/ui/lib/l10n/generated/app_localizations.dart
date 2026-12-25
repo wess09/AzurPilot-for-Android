@@ -1418,10 +1418,16 @@ abstract class AppLocalizations {
   /// **'本机'**
   String get localDevice;
 
+  /// No description provided for @connectionRelay.
+  ///
+  /// In zh, this message translates to:
+  /// **'中转'**
+  String get connectionRelay;
+
   /// No description provided for @connectionsHint.
   ///
   /// In zh, this message translates to:
-  /// **'扫码配对后，优先尝试直连，再尝试 P2P 和 Cloudflare'**
+  /// **'扫码配对后，优先尝试直连，再尝试 EasyTier 和 Cloudflare'**
   String get connectionsHint;
 
   /// No description provided for @scanPairQr.
@@ -2723,19 +2729,19 @@ abstract class AppLocalizations {
   /// No description provided for @updateReadyTitle.
   ///
   /// In zh, this message translates to:
-  /// **'更新已就绪'**
+  /// **'发现新版本'**
   String get updateReadyTitle;
 
   /// No description provided for @updateReadySubtitle.
   ///
   /// In zh, this message translates to:
-  /// **'更新已下载，点击安装'**
+  /// **'下载完成后将开始安装'**
   String get updateReadySubtitle;
 
   /// No description provided for @updateAppReadyHint.
   ///
   /// In zh, this message translates to:
-  /// **'AzurPilot 将关闭以安装更新，完成后自动重新打开'**
+  /// **'安装时请按系统提示操作'**
   String get updateAppReadyHint;
 
   /// No description provided for @updateRuntimeReadyHint.
@@ -2747,8 +2753,38 @@ abstract class AppLocalizations {
   /// No description provided for @updateInstallButton.
   ///
   /// In zh, this message translates to:
-  /// **'安装更新'**
+  /// **'下载并安装'**
   String get updateInstallButton;
+
+  /// No description provided for @stopDownloadTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止下载？'**
+  String get stopDownloadTitle;
+
+  /// No description provided for @stopDownloadHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'已下载的部分将被清除'**
+  String get stopDownloadHint;
+
+  /// No description provided for @keepDownloading.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续下载'**
+  String get keepDownloading;
+
+  /// No description provided for @stopDownload.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止下载'**
+  String get stopDownload;
+
+  /// No description provided for @hideProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏进度'**
+  String get hideProgress;
 
   /// No description provided for @updateFailedTitle.
   ///
@@ -5294,6 +5330,120 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请输入 0 到 1 之间的小数'**
   String get enterFraction;
+
+  /// No description provided for @floatingWindowSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'悬浮窗'**
+  String get floatingWindowSection;
+
+  /// No description provided for @floatingBallTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'悬浮球'**
+  String get floatingBallTitle;
+
+  /// No description provided for @floatingBallDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示可拖拽悬浮球，点击展开快捷控制与实时日志'**
+  String get floatingBallDesc;
+
+  /// No description provided for @borderOverlayTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行边框提示'**
+  String get borderOverlayTitle;
+
+  /// No description provided for @borderOverlayDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动化运行时在屏幕边缘显示动态光效边框'**
+  String get borderOverlayDesc;
+
+  /// No description provided for @overlayPermissionRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先授予悬浮窗权限'**
+  String get overlayPermissionRequired;
+
+  /// No description provided for @overlayStatusRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'调度器运行中'**
+  String get overlayStatusRunning;
+
+  /// No description provided for @overlayStatusReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'调度器已就绪'**
+  String get overlayStatusReady;
+
+  /// No description provided for @overlayStatusBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在处理…'**
+  String get overlayStatusBusy;
+
+  /// No description provided for @overlayStatusDisconnected.
+  ///
+  /// In zh, this message translates to:
+  /// **'未连接运行环境'**
+  String get overlayStatusDisconnected;
+
+  /// No description provided for @overlayCurrentTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前任务 · {task}'**
+  String overlayCurrentTask(Object task);
+
+  /// No description provided for @overlayStartRunner.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始挂机'**
+  String get overlayStartRunner;
+
+  /// No description provided for @overlayStopRunner.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止挂机'**
+  String get overlayStopRunner;
+
+  /// No description provided for @overlayScreensaver.
+  ///
+  /// In zh, this message translates to:
+  /// **'息屏运行'**
+  String get overlayScreensaver;
+
+  /// No description provided for @overlayLockPosition.
+  ///
+  /// In zh, this message translates to:
+  /// **'锁定位置'**
+  String get overlayLockPosition;
+
+  /// No description provided for @overlayUnlockPosition.
+  ///
+  /// In zh, this message translates to:
+  /// **'解除锁定'**
+  String get overlayUnlockPosition;
+
+  /// No description provided for @overlayBackToApp.
+  ///
+  /// In zh, this message translates to:
+  /// **'回到应用'**
+  String get overlayBackToApp;
+
+  /// No description provided for @overlayLiveLogs.
+  ///
+  /// In zh, this message translates to:
+  /// **'实时日志'**
+  String get overlayLiveLogs;
+
+  /// No description provided for @overlayNoLogs.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无实时日志'**
+  String get overlayNoLogs;
 }
 
 class _AppLocalizationsDelegate

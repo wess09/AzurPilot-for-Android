@@ -688,7 +688,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get localDevice => '本机';
 
   @override
-  String get connectionsHint => '扫码配对后，优先尝试直连，再尝试 P2P 和 Cloudflare';
+  String get connectionRelay => '中转';
+
+  @override
+  String get connectionsHint => '扫码配对后，优先尝试直连，再尝试 EasyTier 和 Cloudflare';
 
   @override
   String get scanPairQr => '扫描配对二维码';
@@ -1353,19 +1356,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateDownloadingTitle => '正在下载更新';
 
   @override
-  String get updateReadyTitle => '更新已就绪';
+  String get updateReadyTitle => '发现新版本';
 
   @override
-  String get updateReadySubtitle => '更新已下载，点击安装';
+  String get updateReadySubtitle => '下载完成后将开始安装';
 
   @override
-  String get updateAppReadyHint => 'AzurPilot 将关闭以安装更新，完成后自动重新打开';
+  String get updateAppReadyHint => '安装时请按系统提示操作';
 
   @override
   String get updateRuntimeReadyHint => '运行环境将解压并自动重启服务';
 
   @override
-  String get updateInstallButton => '安装更新';
+  String get updateInstallButton => '下载并安装';
+
+  @override
+  String get stopDownloadTitle => '停止下载？';
+
+  @override
+  String get stopDownloadHint => '已下载的部分将被清除';
+
+  @override
+  String get keepDownloading => '继续下载';
+
+  @override
+  String get stopDownload => '停止下载';
+
+  @override
+  String get hideProgress => '隐藏进度';
 
   @override
   String get updateFailedTitle => '更新失败';
@@ -2748,6 +2766,65 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get enterFraction => '请输入 0 到 1 之间的小数';
+
+  @override
+  String get floatingWindowSection => '悬浮窗';
+
+  @override
+  String get floatingBallTitle => '悬浮球';
+
+  @override
+  String get floatingBallDesc => '显示可拖拽悬浮球，点击展开快捷控制与实时日志';
+
+  @override
+  String get borderOverlayTitle => '运行边框提示';
+
+  @override
+  String get borderOverlayDesc => '自动化运行时在屏幕边缘显示动态光效边框';
+
+  @override
+  String get overlayPermissionRequired => '请先授予悬浮窗权限';
+
+  @override
+  String get overlayStatusRunning => '调度器运行中';
+
+  @override
+  String get overlayStatusReady => '调度器已就绪';
+
+  @override
+  String get overlayStatusBusy => '正在处理…';
+
+  @override
+  String get overlayStatusDisconnected => '未连接运行环境';
+
+  @override
+  String overlayCurrentTask(Object task) {
+    return '当前任务 · $task';
+  }
+
+  @override
+  String get overlayStartRunner => '开始挂机';
+
+  @override
+  String get overlayStopRunner => '停止挂机';
+
+  @override
+  String get overlayScreensaver => '息屏运行';
+
+  @override
+  String get overlayLockPosition => '锁定位置';
+
+  @override
+  String get overlayUnlockPosition => '解除锁定';
+
+  @override
+  String get overlayBackToApp => '回到应用';
+
+  @override
+  String get overlayLiveLogs => '实时日志';
+
+  @override
+  String get overlayNoLogs => '暂无实时日志';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -3434,7 +3511,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get localDevice => '本機';
 
   @override
-  String get connectionsHint => '掃碼配對後，優先嘗試直連，再嘗試 P2P 和 Cloudflare';
+  String get connectionRelay => '中繼';
+
+  @override
+  String get connectionsHint => '掃碼配對後，優先嘗試直連，再嘗試 EasyTier 和 Cloudflare';
 
   @override
   String get scanPairQr => '掃描配對 QR 碼';
@@ -4099,19 +4179,34 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get updateDownloadingTitle => '正在下載更新';
 
   @override
-  String get updateReadyTitle => '更新已就緒';
+  String get updateReadyTitle => '發現新版本';
 
   @override
-  String get updateReadySubtitle => '更新已下載，點擊安裝';
+  String get updateReadySubtitle => '下載完成後將開始安裝';
 
   @override
-  String get updateAppReadyHint => 'AzurPilot 將關閉以安裝更新，完成後自動重新開啟';
+  String get updateAppReadyHint => '安裝時請依照系統提示操作';
 
   @override
   String get updateRuntimeReadyHint => '執行環境將解壓並自動重啟服務';
 
   @override
-  String get updateInstallButton => '安裝更新';
+  String get updateInstallButton => '下載並安裝';
+
+  @override
+  String get stopDownloadTitle => '停止下載？';
+
+  @override
+  String get stopDownloadHint => '已下載的部分將被清除';
+
+  @override
+  String get keepDownloading => '繼續下載';
+
+  @override
+  String get stopDownload => '停止下載';
+
+  @override
+  String get hideProgress => '隱藏進度';
 
   @override
   String get updateFailedTitle => '更新失敗';
@@ -5495,4 +5590,63 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get enterFraction => '請輸入 0 到 1 之間的小數';
+
+  @override
+  String get floatingWindowSection => '懸浮視窗';
+
+  @override
+  String get floatingBallTitle => '懸浮球';
+
+  @override
+  String get floatingBallDesc => '顯示可拖曳懸浮球，點擊展開快捷控制與即時日誌';
+
+  @override
+  String get borderOverlayTitle => '執行邊框提示';
+
+  @override
+  String get borderOverlayDesc => '自動化執行時於螢幕邊緣顯示動態光效邊框';
+
+  @override
+  String get overlayPermissionRequired => '請先授予懸浮視窗權限';
+
+  @override
+  String get overlayStatusRunning => '排程器執行中';
+
+  @override
+  String get overlayStatusReady => '排程器已就緒';
+
+  @override
+  String get overlayStatusBusy => '處理中…';
+
+  @override
+  String get overlayStatusDisconnected => '未連線執行環境';
+
+  @override
+  String overlayCurrentTask(Object task) {
+    return '目前任務 · $task';
+  }
+
+  @override
+  String get overlayStartRunner => '開始掛機';
+
+  @override
+  String get overlayStopRunner => '停止掛機';
+
+  @override
+  String get overlayScreensaver => '息屏執行';
+
+  @override
+  String get overlayLockPosition => '鎖定位置';
+
+  @override
+  String get overlayUnlockPosition => '解除鎖定';
+
+  @override
+  String get overlayBackToApp => '回到應用';
+
+  @override
+  String get overlayLiveLogs => '即時日誌';
+
+  @override
+  String get overlayNoLogs => '暫無即時日誌';
 }

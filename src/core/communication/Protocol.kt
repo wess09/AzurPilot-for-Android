@@ -31,6 +31,7 @@ class ConnectionRoute internal constructor(
     internal val retryKey: String? = null,
     internal val bypassProxy: Boolean = false,
     internal val transport: String? = null,
+    internal val probeTransport: (suspend () -> String)? = null,
     private val release: () -> Unit = {},
 ) : AutoCloseable {
     init {
@@ -46,7 +47,10 @@ class ConnectionRoute internal constructor(
 sealed interface ConnectionState {
     data object Disconnected : ConnectionState
     data class Connecting(val target: String, val attempt: Int) : ConnectionState
-    data class Connected(val target: String, val transport: String? = null) : ConnectionState
+    data class Connected(val target: String, val transport: String? = null) : ConnectionState {
+        // Route changes do not start a new WebSocket session or reload AP data.
+        internal val currentTransport = kotlinx.coroutines.flow.MutableStateFlow(transport)
+    }
     data class AuthenticationRequired(val target: String) : ConnectionState
     data class Failed(val target: String, val code: String, val message: String) : ConnectionState
 }

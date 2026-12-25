@@ -77,7 +77,7 @@ class _ConnectionsState extends State<Connections> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      widget.host.transport ?? l10n.connectionsHint,
+                      l10n.transportLabel(widget.host.transport) ?? l10n.connectionsHint,
                       style: p.AppTextStyle.caption1
                           .of(context)
                           .copyWith(color: cs.onSurfaceVariant),
