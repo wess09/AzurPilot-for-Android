@@ -9,11 +9,13 @@ import 'package:azurpilot_ui/press_buttons.dart';
 import 'package:azurpilot_ui/recovery.dart';
 import 'package:azurpilot_ui/runtime_install.dart';
 import 'package:azurpilot_ui/embedded_shizuku.dart';
+import 'package:azurpilot_ui/update_dialog.dart';
 import 'package:azurpilot_ui/words.dart';
 import 'package:flutter/services.dart';
 import 'package:azurpilot_ui/safe_prism_app.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:prism_ui/prism_ui.dart' as p;
 
 Map<String, dynamic> baseState() => {
@@ -468,17 +470,21 @@ void main() {
     await tester.tap(find.text('检查更新'));
     await tester.pumpAndSettle();
     expect(commands, contains('checkUpdates'));
-    expect(find.text('发现新的运行环境，是否立即更新？'), findsOneWidget);
+    final dialog = find.byType(UpdateDialogCard);
+    final card = tester.widget<UpdateDialogCard>(dialog);
+    expect(card.stage, UpdateDialogStage.ready);
+    expect(card.targetVersion, 'next');
+    final l10n = AppLocalizations.of(tester.element(dialog));
+    expect(find.text(l10n.updateRuntimeReadyHint), findsOneWidget);
+    expect(commands, isNot(contains('updateRuntime')));
 
-    // 取消不应触发更新。
-    // Cancelling must not start the update.
+    // 关闭弹窗不应触发更新。
+    // Closing the dialog must not start the update.
     await tester.tap(
-      find.descendant(
-        of: find.byType(p.AlertDialog),
-        matching: find.text('取消'),
-      ),
+      find.descendant(of: dialog, matching: find.byIcon(Icons.close_rounded)),
     );
     await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
     expect(commands, isNot(contains('updateRuntime')));
 
     // 已有可用更新时，行内按钮直接更新。
