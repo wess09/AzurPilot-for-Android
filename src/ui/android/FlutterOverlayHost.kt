@@ -6,13 +6,16 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Matrix
 import android.graphics.PixelFormat
+import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.TextureView
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
@@ -54,7 +57,7 @@ import timber.log.Timber
  */
 class FlutterOverlayHost(
     private val context: Context,
-    private val onCommand: (String, Map<String, Any?>) -> Unit,
+    private val onCommand: (String, JsonObject, (Throwable?) -> Unit) -> Unit,
     private val onOpenScreenSaver: () -> Unit,
 ) {
     companion object {
@@ -156,6 +159,27 @@ class FlutterOverlayHost(
 
         val textureView = FlutterTextureView(themedContext).apply {
             isOpaque = false
+        }
+        // A TextureView scales its previous buffer to the new bounds until the
+        // renderer submits a replacement. Keep that stale buffer off-screen.
+        val delegate = checkNotNull(textureView.surfaceTextureListener)
+        textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener by delegate {
+            private var previousFrame: Long? = null
+
+            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                // Size changes can trigger an update callback without a new buffer.
+                previousFrame = surface.timestamp
+                textureView.setTransform(Matrix().apply { setTranslate(width.toFloat(), height.toFloat()) })
+                delegate.onSurfaceTextureSizeChanged(surface, width, height)
+            }
+
+            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
+                delegate.onSurfaceTextureUpdated(surface)
+                val previous = previousFrame ?: return
+                if (surface.timestamp == previous) return
+                previousFrame = null
+                textureView.setTransform(null)
+            }
         }
         val fView = FlutterView(themedContext, textureView).apply {
             attachToFlutterEngine(newEngine)
@@ -307,9 +331,11 @@ class FlutterOverlayHost(
                 result.success(true)
             }
             "overlay.toggleRunner" -> {
-                val running = HostSnapshotReader.isRunnerRunning(latestSnapshot)
-                onCommand(if (running) "stopRunner" else "startRunner", emptyMap())
-                result.success(true)
+                val (method, args) = HostSnapshotReader.runnerToggle(latestSnapshot)
+                onCommand(method, args) { failure ->
+                    if (failure == null) result.success(true)
+                    else result.error("RUNNER_FAILED", failure.message, null)
+                }
             }
             "overlay.toggleLock" -> {
                 isLocked = !isLocked
@@ -465,6 +491,7 @@ class FlutterOverlayHost(
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
+            windowAnimations = 0
             gravity = Gravity.TOP or Gravity.START
             x = bx
             y = by
@@ -481,6 +508,7 @@ class FlutterOverlayHost(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
+            windowAnimations = 0
             gravity = Gravity.TOP or Gravity.START
             x = 0
             y = 0
@@ -556,7 +584,7 @@ class FlutterOverlayHost(
         }
 
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-            if (isExpanded) {
+            if (isExpanded || collapseFallbackRunnable != null) {
                 return super.dispatchTouchEvent(ev)
             }
             val lp = windowLayoutParams ?: return super.dispatchTouchEvent(ev)

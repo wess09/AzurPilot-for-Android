@@ -24,6 +24,13 @@ internal object HostSnapshotReader {
     fun isRunnerRunning(snapshot: JsonObject?): Boolean =
         str(overview(snapshot), "status") == "running"
 
+    // Resolve action and destination from one snapshot, including for local sessions.
+    fun runnerToggle(snapshot: JsonObject): Pair<String, JsonObject> {
+        val method = if (isRunnerRunning(snapshot)) "stopRunner" else "startRunner"
+        val args = JsonObject(snapshot.filterKeys { it == "target" || it == "instance" })
+        return method to args
+    }
+
     fun currentTaskName(snapshot: JsonObject?): String? {
         val tasks = overview(snapshot)?.get("tasks") as? JsonArray ?: return null
         val first = tasks.firstOrNull() as? JsonObject ?: return null

@@ -103,8 +103,10 @@ class ApplicationHost : Application() {
                         viewFlow = core.view,
                         borderManager = get(),
                         screenSaverManager = get(),
-                    ) { method, _ ->
-                        applicationScope.launch { runCatching { core.submit(method).await() } }
+                    ) { method, args, complete ->
+                        applicationScope.launch {
+                            complete(runCatching { core.submit(method, args).await() }.exceptionOrNull())
+                        }
                     }
                 }
             })

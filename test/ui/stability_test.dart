@@ -487,11 +487,46 @@ void main() {
     expect(dialog, findsNothing);
     expect(commands, isNot(contains('updateRuntime')));
 
-    // 已有可用更新时，行内按钮直接更新。
-    // Once an update is known, the row itself applies it.
+    // Cached updates must also wait for explicit consent.
     await tester.tap(find.text('更新运行环境'));
     await tester.pumpAndSettle();
-    expect(commands, contains('updateRuntime'));
+    expect(commands, isNot(contains('updateRuntime')));
+    await tester.tap(find.text('下载并安装'));
+    await tester.pumpAndSettle();
+    expect(commands.where((c) => c == 'updateRuntime'), hasLength(1));
+  });
+
+  testWidgets('cached app download is gated by confirmation', (tester) async {
+    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = TestHost()..update({...baseState(), 'updates': {
+      'checked': true, 'app': '2.1.3', 'currentApp': '2.1.2',
+    }});
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var starts = 0;
+    messenger.setMockMethodCallHandler(Host.channel, (call) async {
+      if (call.method == 'updateApp') starts++;
+      return 'null';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(Host.channel, null));
+    await tester.pumpWidget(AzurPilot(showStartupNotice: false, host: host));
+    await tester.pumpAndSettle();
+    for (final label in ['管理', '软件更新', '安装应用更新 (2.1.3)']) {
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+    expect(starts, 0);
+    await tester.tap(find.descendant(of: find.byType(UpdateDialogCard), matching: find.byIcon(Icons.close_rounded)));
+    await tester.pumpAndSettle();
+    expect(starts, 0);
+    await tester.tap(find.text('安装应用更新 (2.1.3)'));
+    await tester.pumpAndSettle();
+    expect(starts, 0);
+    await tester.tap(find.text('下载并安装'));
+    await tester.pumpAndSettle();
+    expect(starts, 1);
   });
 
   testWidgets('stopping an update requires confirmation and waits for the host', (tester) async {
@@ -570,6 +605,11 @@ void main() {
     // 检查发现新版本会直接弹窗询问，确认后才应用。
     // A check that finds an update asks first; applying only happens on confirm.
     expect(find.text('发现新的增量更新，是否立即应用？'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(p.AlertDialog), matching: find.text('取消')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('应用增量更新'));
+    await tester.pumpAndSettle();
+    expect(commands, isNot(contains('hotUpdateApply')));
     await tester.tap(
       find.descendant(
         of: find.byType(p.AlertDialog),

@@ -35,11 +35,16 @@ void main() {
       final mode = dark ? 'dark' : 'light';
       final host = TestHost();
       final download = Completer<String>();
+      final runtimeDownload = Completer<String>();
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(
         Host.channel,
-        (call) async => call.method == 'updateApp' ? download.future : 'null',
+        (call) async => switch (call.method) {
+          'updateApp' => download.future,
+          'updateRuntime' => runtimeDownload.future,
+          _ => 'null',
+        },
       );
       final state = {
         ...baseState(),
@@ -131,9 +136,54 @@ void main() {
         ),
       );
       await snap('download');
+      expect(find.text('v2.1.2'), findsOneWidget);
       await t.tap(find.text('取消').last);
       await snap('stop');
       download.complete('null');
+      await t.pumpAndSettle();
+      const target = 'avp2.arm64-v8a.145.a279a8a423e6.6dbce9f';
+      unawaited(
+        showUpdateReadyDialog(
+          ctx,
+          currentVersion: 'avp2.arm64-v8a.144.2ac8f2ae6a7e.6dbce9f',
+          targetVersion: target,
+          description: '运行环境将解压并自动重启服务',
+        ),
+      );
+      await snap('runtime-ready');
+      expect(find.text('#144'), findsOneWidget);
+      expect(find.text('#145'), findsOneWidget);
+      Navigator.of(ctx, rootNavigator: true).pop();
+      await t.pumpAndSettle();
+      host.update({
+        ...state,
+        'updates': {
+          'busy': true,
+          'phase': 'downloading',
+          'runtime': target,
+          'downloadedBytes': 80320922,
+          'totalBytes': 1239100000,
+        },
+      });
+      unawaited(
+        startUpdateWithDialog(
+          ctx,
+          host: host,
+          command: 'updateRuntime',
+          targetVersion: target,
+          formatError: (_, e) => e,
+        ),
+      );
+      await snap('runtime-progress');
+      expect(find.text('6%'), findsOneWidget);
+      expect(find.textContaining('avp2.'), findsNothing);
+      expect(
+        t
+            .widget<UpdateDialProgress>(find.byType(UpdateDialProgress))
+            .versionLabel,
+        isNull,
+      );
+      runtimeDownload.complete('null');
       await t.pumpAndSettle();
       const c = MethodChannel('azurpilot/overlay');
       final calls = <String>[];
@@ -184,6 +234,7 @@ void main() {
           ),
           (_) {},
         );
+        if (expanded) await t.pump();
         await snap(expanded ? variant : 'ball-$variant');
         if (dark && variant == 'panel') {
           await snap('morph-start');
@@ -390,6 +441,30 @@ void main() {
     final logs = await rec.endRecording().toImage(828, 512);
     File('$dir/logs.png').writeAsBytesSync(
       (await logs.toByteData(format: ui.ImageByteFormat.png))!.buffer
+          .asUint8List(),
+    );
+    rec = ui.PictureRecorder();
+    c = Canvas(rec);
+    c.drawColor(const Color(0xff151518), BlendMode.src);
+    for (final (index, name) in [
+      'runtime-ready-dark',
+      'runtime-progress-dark',
+    ].indexed) {
+      final codec = await ui.instantiateImageCodec(
+        File('$dir/$name.png').readAsBytesSync(),
+      );
+      final img = (await codec.getNextFrame()).image;
+      c.drawImageRect(
+        img,
+        const Rect.fromLTWH(40, 440, 780, 840),
+        Rect.fromLTWH(index * 390.0, 0, 390, 420),
+        Paint()..filterQuality = FilterQuality.high,
+      );
+      codec.dispose();
+    }
+    final runtime = await rec.endRecording().toImage(780, 420);
+    File('$dir/runtime-dialogs.png').writeAsBytesSync(
+      (await runtime.toByteData(format: ui.ImageByteFormat.png))!.buffer
           .asUint8List(),
     );
   });

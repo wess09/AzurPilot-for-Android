@@ -50,6 +50,30 @@ Future<void> showInfoDialog(
   );
 }
 
+Future<bool?> showUpdateConfirmation(BuildContext context, {
+  required String title,
+  required String confirmLabel,
+}) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final l10n = AppLocalizations.of(context);
+  return p.showFloatingDialog<bool>(
+    context: navigator.context,
+    child: p.AlertDialog(
+      title: title,
+      actions: [
+        AppTextButton(
+          onPressed: () => navigator.pop(false),
+          child: Text(l10n.cancel),
+        ),
+        AppTextButton(
+          onPressed: () => navigator.pop(true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+}
+
 /// 检查更新并就地给出结论，绝不让点击看起来毫无反应：
 /// 立刻弹「检查中」→ 有更新弹「是否更新」→ 没更新弹「已是最新」→ 出错弹原因。
 Future<void> checkThenPromptDialog(
@@ -108,22 +132,8 @@ Future<void> checkThenPromptDialog(
   if (available) {
     final confirmed = onPrompt != null
         ? await onPrompt(navigator.context, response)
-        : await p.showFloatingDialog<bool>(
-            context: navigator.context,
-            child: p.AlertDialog(
-              title: prompt(response),
-              actions: [
-                AppTextButton(
-                  onPressed: () => navigator.pop(false),
-                  child: Text(l10n.cancel),
-                ),
-                AppTextButton(
-                  onPressed: () => navigator.pop(true),
-                  child: Text(confirmLabel),
-                ),
-              ],
-            ),
-          );
+        : await showUpdateConfirmation(navigator.context,
+            title: prompt(response), confirmLabel: confirmLabel);
     if (confirmed == true) {
       if (onApply != null && navigator.mounted) {
         await onApply(navigator.context, response);

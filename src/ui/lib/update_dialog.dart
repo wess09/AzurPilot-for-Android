@@ -10,10 +10,18 @@ import 'host.dart';
 import 'l10n.dart';
 import 'widgets.dart' show formatBytes;
 
-/// Shortens commit hashes for display inside version pills / dial center.
+// Runtime archives include the ABI and two hashes. Only the sequence is user-facing.
+final _runtimeBuild = RegExp(r'^v?avp2\.[\w-]+\.(\d+)\.');
+
+/// Compact version labels for the confirmation dialog and app downloads.
 String formatUpdateVersionLabel(String? raw, {bool prefixV = false}) {
   final value = (raw ?? '').trim();
   if (value.isEmpty) return '';
+  final build = _runtimeBuild.firstMatch(value);
+  if (build != null) return '#${build[1]}';
+  if (RegExp(r'^[0-9a-f]{7,40}(-[0-9a-f]{6,40})+$').hasMatch(value)) {
+    return value.substring(0, 7);
+  }
   final isHexHash =
       value.length >= 12 && RegExp(r'^[0-9a-fA-F]+$').hasMatch(value);
   final display = isHexHash ? value.substring(0, 7) : value;
@@ -681,6 +689,39 @@ Future<bool?> showUpdateReadyDialog(
   );
 }
 
+/// A cached update still requires explicit consent before the host starts work.
+Future<void> confirmAvailableUpdate(
+  BuildContext context, {
+  required Host host,
+  required String command,
+  required String currentVersion,
+  required String targetVersion,
+  required String Function(AppLocalizations, String) formatError,
+}) async {
+  final l10n = AppLocalizations.of(context);
+  final confirmed = await showUpdateReadyDialog(
+    context,
+    currentVersion: currentVersion,
+    targetVersion: targetVersion,
+    description: command == 'updateRuntime'
+        ? l10n.updateRuntimeReadyHint
+        : l10n.updateAppReadyHint,
+  );
+  if (confirmed != true ||
+      !context.mounted ||
+      dataMap(host.state['updates'])['busy'] == true) {
+    return;
+  }
+  await startUpdateWithDialog(
+    context,
+    host: host,
+    command: command,
+    currentVersion: currentVersion,
+    targetVersion: targetVersion,
+    formatError: formatError,
+  );
+}
+
 /// Opens the live FlClash-style downloading dialog bound to [host] and
 /// dispatches [command] (`updateApp` or `updateRuntime`).
 Future<void> startUpdateWithDialog(
@@ -713,6 +754,7 @@ Future<void> startUpdateWithDialog(
       builder: (dialogContext) => _LiveUpdateProgressDialog(
         host: host,
         commandFuture: completer.future,
+        isRuntime: command == 'updateRuntime',
         targetVersion: targetVersion,
         currentVersion: currentVersion,
         l10n: l10n,
@@ -731,6 +773,7 @@ class _LiveUpdateProgressDialog extends StatefulWidget {
   const _LiveUpdateProgressDialog({
     required this.host,
     required this.commandFuture,
+    required this.isRuntime,
     required this.l10n,
     required this.formatError,
     required this.onDismiss,
@@ -740,6 +783,7 @@ class _LiveUpdateProgressDialog extends StatefulWidget {
 
   final Host host;
   final Future<Object?> commandFuture;
+  final bool isRuntime;
   final String? targetVersion;
   final String? currentVersion;
   final AppLocalizations l10n;
@@ -878,11 +922,12 @@ class _LiveUpdateProgressDialogState extends State<_LiveUpdateProgressDialog> {
           _ => '',
         };
 
-        final versionLabel = formatUpdateVersionLabel(
-          widget.targetVersion ??
-              '${updates['app'] ?? updates['runtime'] ?? ''}',
-          prefixV: true,
-        );
+        final appVersion = widget.targetVersion ?? '${updates['app'] ?? ''}';
+        final versionLabel =
+            !widget.isRuntime &&
+                RegExp(r'^[vV]?\d+\.\d+\.\d+$').hasMatch(appVersion.trim())
+            ? formatUpdateVersionLabel(appVersion, prefixV: true)
+            : null;
 
         final asking = downloading && _confirmStop;
         return UpdateDialogCard(

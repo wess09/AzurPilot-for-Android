@@ -411,6 +411,15 @@ class RuntimeUpdatePanel extends StatelessWidget {
       await host.command('rollbackRuntime', {'version': version, 'revision': revision});
   }
 
+  Future<void> _confirmHotUpdate(BuildContext context, AppLocalizations l10n) async {
+    final confirmed = await showUpdateConfirmation(
+      context, title: l10n.hotUpdatePrompt, confirmLabel: l10n.hotUpdateApply,
+    );
+    if (confirmed == true && context.mounted) {
+      await host.command('hotUpdateApply');
+    }
+  }
+
   static String _shortHash(Object? raw) {
     final value = '${raw ?? ''}'.trim();
     if (value.isEmpty) return '';
@@ -463,10 +472,14 @@ class RuntimeUpdatePanel extends StatelessWidget {
             ? l10n.hotUpdateRuntimeRequired
             : null;
         final phase = '${updates['phase'] ?? ''}'.trim();
-        // 优先展示正在运行的 Runtime 热更 commit 短哈希，缺省回退已安装 Runtime 版本短哈希。
-        final runningHash = _shortHash(
-          hotUpdate['localHead'] ?? host.state['runtimeVersion'],
+        // 优先展示热更新提交，缺省时仅显示可识别的运行环境构建号。
+        final installedVersion = formatUpdateVersionLabel(
+          '${updates['installedRuntime'] ?? host.state['runtimeVersion'] ?? ''}',
         );
+        final localHead = _shortHash(hotUpdate['localHead']);
+        final runningHash = localHead.isNotEmpty
+            ? localHead
+            : installedVersion.startsWith('#') ? installedVersion : '';
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -543,11 +556,11 @@ class RuntimeUpdatePanel extends StatelessWidget {
                       ? null
                       : () => unawaited(
                           runtimeUpdateAvailable
-                              ? startUpdateWithDialog(
+                              ? confirmAvailableUpdate(
                                   context,
                                   host: host,
                                   command: 'updateRuntime',
-                                  currentVersion: runningHash,
+                                  currentVersion: installedVersion,
                                   targetVersion:
                                       '${updates['runtime'] ?? updates['latestRuntime'] ?? ''}',
                                   formatError: localizeUpdateError,
@@ -577,7 +590,7 @@ class RuntimeUpdatePanel extends StatelessWidget {
                                         '${response['runtime'] ?? latest['runtime'] ?? latest['latestRuntime'] ?? ''}';
                                     return showUpdateReadyDialog(
                                       dialogContext,
-                                      currentVersion: runningHash,
+                                      currentVersion: installedVersion,
                                       targetVersion: target,
                                       description: l10n.updateRuntimeReadyHint,
                                     );
@@ -592,7 +605,7 @@ class RuntimeUpdatePanel extends StatelessWidget {
                                       dialogContext,
                                       host: host,
                                       command: 'updateRuntime',
-                                      currentVersion: runningHash,
+                                      currentVersion: installedVersion,
                                       targetVersion: target,
                                       formatError: localizeUpdateError,
                                     );
@@ -641,7 +654,7 @@ class RuntimeUpdatePanel extends StatelessWidget {
                     onTap: hotUpdateActionReady
                         ? () => unawaited(
                             hotUpdateAvailable
-                                ? host.command('hotUpdateApply')
+                                ? _confirmHotUpdate(context, l10n)
                                 : checkThenPromptDialog(
                                     context,
                                     host: host,

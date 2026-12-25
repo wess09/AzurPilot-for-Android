@@ -1538,7 +1538,7 @@ class _UpdatesSubPage extends StatelessWidget {
                       onTap: updates['busy'] == true
                           ? null
                           : () => unawaited(
-                              startUpdateWithDialog(
+                              confirmAvailableUpdate(
                                 context,
                                 host: host,
                                 command: 'updateApp',

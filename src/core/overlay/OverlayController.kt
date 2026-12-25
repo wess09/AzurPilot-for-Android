@@ -30,7 +30,7 @@ class OverlayController(
     private val viewFlow: StateFlow<JsonObject>,
     private val borderManager: BorderOverlayManager,
     private val screenSaverManager: ScreenSaverOverlayManager,
-    private val onCommand: (String, Map<String, Any?>) -> Unit,
+    private val onCommand: (String, JsonObject, (Throwable?) -> Unit) -> Unit,
 ) {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var observeJob: Job? = null

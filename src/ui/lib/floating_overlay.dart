@@ -125,6 +125,9 @@ class _AzurPilotOverlayAppState extends State<AzurPilotOverlayApp>
 
   _OverlayState _state = const _OverlayState();
   bool _panelMounted = false;
+  bool _runnerPending = false;
+  String? _runnerError;
+  bool _receivedState = false;
   bool _showLogs = false;
   bool _ballPressed = false;
 
@@ -188,6 +191,10 @@ class _AzurPilotOverlayAppState extends State<AzurPilotOverlayApp>
     final wasExpanded = _state.expanded;
 
     setState(() {
+      _receivedState = true;
+      if (next.expanded != wasExpanded || next.running != _state.running) {
+        _runnerError = null;
+      }
       _state = next;
       if (next.expanded) {
         _panelMounted = true;
@@ -212,10 +219,12 @@ class _AzurPilotOverlayAppState extends State<AzurPilotOverlayApp>
       _spinController.value = 0;
     }
 
-    if (next.expanded && !wasExpanded) {
-      _panelController.forward(from: _panelController.value);
-    } else if (!next.expanded && wasExpanded) {
-      _panelController.reverse();
+    if (!next.expanded && wasExpanded) {
+      if (_panelController.isDismissed) {
+        _onPanelAnimStatus(AnimationStatus.dismissed);
+      } else {
+        _panelController.reverse();
+      }
     }
   }
 
@@ -236,6 +245,23 @@ class _AzurPilotOverlayAppState extends State<AzurPilotOverlayApp>
         return Brightness.light;
       default:
         return WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    }
+  }
+
+  Future<void> _toggleRunner(AppLocalizations l10n) async {
+    if (_runnerPending || _state.busy) return;
+    setState(() {
+      _runnerPending = true;
+      _runnerError = null;
+    });
+    try {
+      await _channel.invokeMethod<void>('overlay.toggleRunner');
+    } on PlatformException catch (e) {
+      if (mounted) {
+        setState(() => _runnerError = e.message ?? l10n.opFailedRetry);
+      }
+    } finally {
+      if (mounted) setState(() => _runnerPending = false);
     }
   }
 
@@ -274,9 +300,7 @@ class _AzurPilotOverlayAppState extends State<AzurPilotOverlayApp>
               color: theme.colorScheme.onSurface,
               decoration: TextDecoration.none,
             ),
-            child: _panelMounted
-                ? _buildExpandedOverlay(context, theme, brightness)
-                : _buildFloatingBall(theme),
+            child: _viewport(context, theme, brightness),
           ),
         );
       },
@@ -285,6 +309,35 @@ class _AzurPilotOverlayAppState extends State<AzurPilotOverlayApp>
         pageBuilder: (_, _, _) => const SizedBox.shrink(),
       ),
     );
+  }
+
+  // Android window metrics and the channel payload arrive independently.
+  // Never paint the ball in a full-screen texture, or the panel in 68 dp.
+  Widget _viewport(
+    BuildContext context,
+    p.ThemeData theme,
+    Brightness brightness,
+  ) {
+    if (!_receivedState) return const SizedBox.shrink();
+    final small = MediaQuery.sizeOf(context).longestSide <= 100;
+    if (small) {
+      return !_state.expanded && _state.ballVisible
+          ? _buildFloatingBall(theme)
+          : const SizedBox.shrink();
+    }
+    if (!_panelMounted) return const SizedBox.shrink();
+    if (_state.expanded &&
+        !_panelController.isCompleted &&
+        _panelController.status != AnimationStatus.forward) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _state.expanded &&
+            MediaQuery.sizeOf(context).longestSide > 100) {
+          _panelController.forward();
+        }
+      });
+    }
+    return _buildExpandedOverlay(context, theme, brightness);
   }
 
   Widget _buildFloatingBall(p.ThemeData theme) {
@@ -388,7 +441,7 @@ class _AzurPilotOverlayAppState extends State<AzurPilotOverlayApp>
                             child: busy
                                 ? RotationTransition(
                                     key: const ValueKey('busy'),
-                                    turns: _spinController,
+                                    turns: ReverseAnimation(_spinController),
                                     child: Icon(
                                       Icons.sync_rounded,
                                       size: 24,
@@ -481,13 +534,8 @@ class _AzurPilotOverlayAppState extends State<AzurPilotOverlayApp>
       animation: _panelController,
       builder: (context, child) {
         final raw = _panelController.value;
-        final isForward = _panelController.status != AnimationStatus.reverse;
-        final scaleT = isForward
-            ? Curves.easeOutBack.transform(raw)
-            : Curves.easeInCubic.transform(raw);
-        final moveT = isForward
-            ? Curves.easeOutCubic.transform(raw)
-            : Curves.easeInCubic.transform(raw);
+        final scaleT = Curves.easeOutBack.transform(raw);
+        final moveT = Curves.easeOutCubic.transform(raw);
         final scrimT = Curves.easeOutCubic.transform(raw);
         final opacityT = (raw / 0.55).clamp(0.0, 1.0);
 
@@ -539,7 +587,7 @@ class _AzurPilotOverlayAppState extends State<AzurPilotOverlayApp>
 
   Widget _buildPanelCard(p.ColorScheme cs, AppLocalizations l10n) {
     final running = _state.running;
-    final busy = _state.busy;
+    final busy = _state.busy || _runnerPending;
     final ready = _state.connection == 'connected';
     final status = busy
         ? l10n.overlayStatusBusy
@@ -698,12 +746,20 @@ class _AzurPilotOverlayAppState extends State<AzurPilotOverlayApp>
                             : Icons.play_arrow_rounded,
                         onTap: busy
                             ? null
-                            : () => _invoke('overlay.toggleRunner'),
+                            : () => unawaited(_toggleRunner(l10n)),
                       ),
                     ),
                   ],
                 ),
               ),
+              if (_runnerError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
+                  child: Text(
+                    _runnerError!,
+                    style: TextStyle(color: cs.error, fontSize: 13),
+                  ),
+                ),
               Container(
                 height: 1,
                 margin: const EdgeInsets.symmetric(horizontal: 6),

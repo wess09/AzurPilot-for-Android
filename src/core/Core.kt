@@ -361,6 +361,11 @@ class Core(
                     check(device.state.value.ready) { "设备未就绪，请先完成授权" }
                 }
                 val selected = requireNotNull(instance) { "请先选择 AP 实例" }
+                args["instance"]?.jsonPrimitive?.contentOrNull?.let {
+                    check(it == selected && args["target"]?.jsonPrimitive?.content == target) {
+                        "连接目标或实例已改变，请重新操作"
+                    }
+                }
                 communication.request(if (method == "startRunner") "scheduler.start" else "scheduler.stop", buildJsonObject { put("instance", selected) })
             }
             "startDevice" -> {
